@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Windows is tested nightly and on demand, not on every push, since changes are tested locally before they're pushed.
+  # (Hosted minutes cost nothing on a public repository; the private projects made from Headframe pay for Windows ones.)
+  # The report job opens an issue when a scheduled run fails. GitHub turns a public repository's schedule off after 60
+  # days with no activity; the Actions tab turns it back on.
+  schedule:
+    - cron: "17 9 * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,9 +23,10 @@ defaults:
   run:
     shell: bash
 
-# A new push to a pull request cancels the run still going on the one before it. Runs on main all finish.
+# A new push to a pull request cancels the run still going on the one before it. Runs on main all finish, and a
+# scheduled run never waits on, or replaces, a push's run of the same commit.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -46,14 +53,16 @@ jobs:
           drillcore where
 
   test:
-    # The oldest Python supported and the newest, on Linux and Windows. macOS isn't tested: it isn't required, and its
-    # hosted runners are scarce enough on a personal account to leave cells waiting or cancelled.
+    # The oldest Python supported and the newest, on Linux, and on Windows too when the run is scheduled or started by
+    # hand. macOS isn't tested: it isn't required, and its hosted runners are scarce enough on a personal account to
+    # leave cells waiting or cancelled.
     name: test (${{ matrix.os }}, ${{ matrix.python }})
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Windows joins Linux on the schedule and on a run by hand; a push or a pull request tests on Linux.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
         python: ["3.11", "3.14"]
         # One cell judges coverage.
         include:
@@ -161,3 +170,34 @@ jobs:
             fi
           done
           echo "Every job passed."
+
+  # A scheduled run has nobody watching it, so its result goes to an issue: a failure opens one, or comments on the one
+  # still open, and a pass closes it. A run cancelled by hand reports nothing, and one started by hand is watched by
+  # whoever started it.
+  report:
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    needs: [all-passed]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.all-passed.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          title="Scheduled CI failed"
+          open=$(gh issue list --state open --limit 500 --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ "$RESULT" = success ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "The scheduled run passed again: $RUN"; fi
+          elif [ -n "$open" ]; then
+            gh issue comment "$open" --body "The scheduled run failed again: $RUN"
+          else
+            gh issue create --title "$title" --body "The scheduled run, which also tests on Windows, failed: $RUN
+
+          It closes itself when a scheduled run passes. To try again sooner, run CI by hand from the Actions tab."
+          fi
