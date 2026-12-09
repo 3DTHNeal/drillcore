@@ -278,7 +278,12 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
     print(f"{len(failed)} failed" + (f", {waived} waived" if waived else "") + (f", {plural(warned, 'warning')}" if warned else "")
           + f"; {changes.summary()}")
     print(f"wrote {ws.data / research.REPORT}")
-    if unjudged and not judged:
+    # A run that judged nothing shows nothing, whether no note was found, no line cited a source, or none was fetched.
+    if not sourcedb.note_files(ws):
+        print(f"There are no notes in {sourcedb.notes_folder(ws)}, so there was nothing to check. Put them there as Markdown "
+              f"files, or name another folder with [notes] folder in {ws.config_path}.", file=sys.stderr)
+        return 1
+    if not judged:
         print(f"Nothing in the notes was judged against a source, so this run shows nothing about them. Cite a source on "
               f"each row, then run `{identity.SLUG} fetch`.", file=sys.stderr)
         return 1
