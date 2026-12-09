@@ -505,7 +505,8 @@ class Commands(Shed):
     def test_commands_say_what_is_missing(self):
         _, err, code = self.run_here("search", "anything")
         self.assertEqual(code, 1)
-        self.assertIn("drillcore index", err)
+        self.assertIn("no text to search yet", err)
+        self.assertIn("drillcore fetch", err)
         _, err, code = self.run_here("import-text")
         self.assertEqual(code, 1)
         self.assertIn("browser_capture.jsonl", err)

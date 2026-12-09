@@ -313,11 +313,16 @@ def cmd_assay(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
 
 
 def cmd_search(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
-    try:
-        found = sourcedb.search(con, args.terms, sourcedb.citing(ws, con))
-    except sqlite3.OperationalError:
-        print(f"There's no index to search yet. Run `{identity.SLUG} index` first.", file=sys.stderr)
-        return 1
+    # An index older than the text would miss what was loaded since, and a figure would look absent from every source.
+    if not sourcedb.index_is_current(con):
+        documents, _ = sourcedb.build_index(con)
+        if not documents:
+            print(f"There's no text to search yet. Run `{identity.SLUG} fetch`, or `{identity.SLUG} import-text` for pages "
+                  "gathered by hand.", file=sys.stderr)
+            return 1
+        print(f"The index was older than the text, so it was built again first ({plural(documents, 'document')}).",
+              file=sys.stderr)
+    found = sourcedb.search(con, args.terms, sourcedb.citing(ws, con))
     # A passage is a source's own words. Each is printed on one line with what a terminal would act on taken out, and
     # marked as the source's, so neither a terminal nor whoever reads this takes it as anything but text to check.
     for hit in found:

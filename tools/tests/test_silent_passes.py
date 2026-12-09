@@ -56,6 +56,49 @@ class CheckWithNothingToJudge(Workspaces):
         self.assertIn("Nothing in the notes was judged against a source", err)
 
 
+class SearchOfAStaleIndex(Workspaces):
+    """A search reads text loaded since the last `index`, and says it built the index again to do so."""
+
+    def load(self, url: str, text: str) -> None:
+        import contextlib
+
+        from drillcore import sourcedb, workspace
+        with contextlib.closing(sourcedb.connect(workspace.find())) as con:
+            sourcedb.keep_text(con, url, sourcedb.Extracted(None, text, "html"))
+            con.commit()
+
+    def test_search_before_the_first_index_finds_what_was_loaded(self):
+        self.load("https://example.com/a.html", "Orders were 386,154 units.")
+        out, err, code = run_cli("search", "386,154")
+        self.assertEqual(code, 0)
+        self.assertIn("1 document(s) matched", out)
+        self.assertIn("built again", err)
+
+    def test_search_after_new_text_finds_it(self):
+        self.load("https://example.com/a.html", "Orders were 386,154 units.")
+        run_cli("index")
+        self.load("https://example.com/b.html", "Staff were 1,757 at year end.")
+        out, err, _ = run_cli("search", "1,757")
+        self.assertIn("1 document(s) matched", out)
+        self.assertIn("built again", err)
+
+    def test_text_replaced_in_place_is_searched_as_it_is_now(self):
+        self.load("https://example.com/a.html", "Orders were 386,154 units.")
+        run_cli("index")
+        self.load("https://example.com/a.html", "Orders were 999,999 units.")
+        out, _, _ = run_cli("search", "386,154")
+        self.assertIn("0 document(s) matched", out)
+        out, _, _ = run_cli("search", "999,999")
+        self.assertIn("1 document(s) matched", out)
+
+    def test_a_current_index_isnt_built_again(self):
+        self.load("https://example.com/a.html", "Orders were 386,154 units.")
+        run_cli("index")
+        out, err, _ = run_cli("search", "386,154")
+        self.assertIn("1 document(s) matched", out)
+        self.assertNotIn("built again", err)
+
+
 class MisspelledSettings(Workspaces):
     """Every key and type workspace.toml may hold is known, so a slip in one is reported, never read as nothing."""
 

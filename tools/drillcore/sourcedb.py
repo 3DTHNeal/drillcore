@@ -72,6 +72,15 @@ CREATE TABLE IF NOT EXISTS local_files (
 CREATE TABLE IF NOT EXISTS documents (
     url TEXT PRIMARY KEY, title TEXT, text TEXT, text_chars INTEGER, extractor TEXT
 );
+-- Whether the full-text index is older than the text: set by any change to documents, cleared by build_index. With no
+-- row, as in a database made before this table, the index is taken to be out of date.
+CREATE TABLE IF NOT EXISTS index_state (id INTEGER PRIMARY KEY CHECK (id = 1), stale INTEGER NOT NULL);
+CREATE TRIGGER IF NOT EXISTS documents_added AFTER INSERT ON documents
+    BEGIN INSERT OR REPLACE INTO index_state VALUES (1, 1); END;
+CREATE TRIGGER IF NOT EXISTS documents_changed AFTER UPDATE ON documents
+    BEGIN INSERT OR REPLACE INTO index_state VALUES (1, 1); END;
+CREATE TRIGGER IF NOT EXISTS documents_removed AFTER DELETE ON documents
+    BEGIN INSERT OR REPLACE INTO index_state VALUES (1, 1); END;
 CREATE TABLE IF NOT EXISTS companies (
     cik INTEGER PRIMARY KEY, name TEXT, facts_loaded INTEGER DEFAULT 0, filings_loaded INTEGER DEFAULT 0, note TEXT
 );
@@ -1351,9 +1360,18 @@ def build_index(con: sqlite3.Connection) -> tuple[int, int]:
     con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5("
                 "url UNINDEXED, title, text, content='documents', content_rowid='rowid')")
     con.execute("INSERT INTO documents_fts(documents_fts) VALUES ('rebuild')")
+    con.execute("INSERT OR REPLACE INTO index_state VALUES (1, 0)")
     con.commit()
     documents, characters = con.execute("SELECT COUNT(*), COALESCE(SUM(text_chars), 0) FROM documents").fetchone()
     return int(documents), int(characters)
+
+
+def index_is_current(con: sqlite3.Connection) -> bool:
+    """Whether the full-text index holds the text as it is now: built, and no document added, changed or removed since."""
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'documents_fts'").fetchone():
+        return False
+    state = con.execute("SELECT stale FROM index_state WHERE id = 1").fetchone()
+    return state is not None and not state[0]
 
 
 @dataclass(frozen=True)
