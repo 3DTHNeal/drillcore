@@ -34,6 +34,11 @@ from .codefacts import Code, Signature, Symbol
 from .sourcedb import shown
 
 PASS, WARN, FAIL = "pass", "warn", "fail"
+# A span or line longer than these isn't read as a claim or as prose, so a hostile doc can't make reading it cost much.
+LONGEST_SPAN = 1000
+LONGEST_LINE = 4000
+# A word that denies what follows it in the clause: "never raises", "no longer defaults to".
+DENIAL = re.compile(r"\b(?:not|never|no\s+longer|doesn['’]t|don['’]t|won['’]t|isn['’]t|can['’]?not|can['’]t|neither|nor)\b", re.I)
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*([\w+-]*)")
 SPAN = re.compile(r"(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 HEADING = re.compile(r"^ {0,3}#{1,6}\s")
@@ -57,7 +62,7 @@ OTHER_PROGRAMS = frozenset({"pip", "pip3", "git", "gh", "cd", "ls", "dir", "cp",
                             "where", "which", "code", "open", "start", "setx", "Set-Location", "New-Item"})
 # Words after a name that tie a value to it in prose.
 DEFAULTS = re.compile(r"\(?\bdefault(?:s|ing)?\b(?:\s+(?:value\s+)?(?:to|is|of))?\s*[:=]?\s*"
-                      r"(?:`(?P<span>[^`]+)`|(?P<word>[^\s,;)`]+?))(?=[.,;)]?(?:\s|$))")
+                      r"(?:`(?P<span>[^`]+)`|(?P<word>[^\s,;)`]+?))(?=[.,;)]*(?:\s|$))")
 RETURNS = re.compile(r"\breturns?\b(?:\s+(?:a|an|the))?\s+`(?P<value>[^`]+)`")
 RAISES = re.compile(r"\braises?\b(?:\s+(?:a|an|the))?\s+`(?P<value>[^`]+)`")
 SENTENCE_END = re.compile(r"[.!?](?:\s|$)")
@@ -127,9 +132,12 @@ class _Typing(ast.NodeTransformer):
 
 def _annotation(text: str) -> str:
     parsed = _expression(text)
-    if parsed is None:
-        return " ".join(text.split())
-    return ast.unparse(_Typing().visit(parsed))
+    if parsed is not None:
+        try:
+            return ast.unparse(_Typing().visit(parsed))
+        except (RecursionError, MemoryError):
+            pass
+    return " ".join(text.split())
 
 
 def same_annotation(doc: str, code: str) -> bool:
@@ -183,7 +191,13 @@ def folded(text: str) -> tuple[bool, object]:
 def same_value(doc: str, code_value: str, code: Code | None = None) -> bool:
     """Whether a value the doc writes is the one the code writes: the same expression, the same literal, a string
     written without its quotes, or the value of the constant the code names."""
-    doc = doc.strip()
+    try:
+        return _same_value(doc.strip(), code_value, code)
+    except (RecursionError, MemoryError):
+        return False
+
+
+def _same_value(doc: str, code_value: str, code: Code | None) -> bool:
     doc_tree, code_tree = _expression(doc), _expression(code_value)
     if doc_tree is not None and code_tree is not None and ast.dump(doc_tree) == ast.dump(code_tree):
         return True
@@ -191,7 +205,8 @@ def same_value(doc: str, code_value: str, code: Code | None = None) -> bool:
     numbers = all(type(v) in (int, float) for v in (doc_literal, code_literal))
     if code_ok and doc_ok and (type(doc_literal) is type(code_literal) or numbers) and doc_literal == code_literal:
         return True
-    if code_ok and isinstance(code_literal, str) and doc == code_literal:
+    # A string the doc writes without its quotes, as prose does: defaults to g/t. A number written bare is a number.
+    if code_ok and isinstance(code_literal, str) and doc == code_literal and not (doc_ok and not isinstance(doc_literal, str)):
         return True
     if code is not None and isinstance(code_tree, ast.Name | ast.Attribute):
         for constant in code.lookup(ast.unparse(code_tree)):
@@ -222,7 +237,7 @@ def judge_name(code: Code, name: str) -> tuple[str, str]:
         if name in code.identifiers or name in code.strings:
             return PASS, "a name or string the code uses"
         if name in code.string_words:
-            return PASS, "a word in a string the code writes"
+            return WARN, "the code writes this only inside a longer string, such as a query or a message"
         return WARN, "the code never writes this name or string"
     if _standard(name) and not code.lookup(name.split(".")[0]):
         return PASS, "in Python's standard library"
@@ -232,7 +247,7 @@ def judge_name(code: Code, name: str) -> tuple[str, str]:
     return WARN, "the code uses each part of this name, but defines nothing at this dotted path"
 
 
-def _signature_problems(doc: Signature, code_sig: Signature) -> list[str]:
+def _signature_problems(code: Code, doc: Signature, code_sig: Signature) -> list[str]:
     problems: list[str] = []
     by_name = {p.name: (index, p) for index, p in enumerate(code_sig.params)}
     var = {p.kind: p for p in code_sig.params if p.kind in ("var_positional", "var_keyword")}
@@ -255,13 +270,13 @@ def _signature_problems(doc: Signature, code_sig: Signature) -> list[str]:
         if param.default is not None:
             if actual.default is None:
                 problems.append(f"{param.name} has no default")
-            elif not same_value(param.default, actual.default):
+            elif not same_value(param.default, actual.default, code):
                 problems.append(f"{param.name} defaults to {actual.default}, not {param.default}")
         if param.annotation is not None and actual.annotation is not None and not same_annotation(param.annotation, actual.annotation):
             problems.append(f"{param.name} is annotated {actual.annotation}, not {param.annotation}")
     for actual in code_sig.params:
         if actual.name not in named and actual.default is None and actual.kind not in ("var_positional", "var_keyword"):
-            problems.append(f"leaves out {actual.name}, which has no default")
+            problems.append(f"needs {actual.name}, which has no default and the doc leaves out")
     if doc.returns is not None:
         if code_sig.returns is None:
             problems.append("has no return annotation to hold the return type to")
@@ -277,13 +292,16 @@ def _call_problems(code: Code, call: ast.Call, code_sig: Signature) -> list[str]
     positional = [p for p in params if p.kind in ("positional_only", "positional")]
     problems: list[str] = []
     if len(call.args) > len(positional) and not any(p.kind == "var_positional" for p in params):
-        problems.append(f"takes at most {len(positional)} positional arguments, not {len(call.args)}")
+        problems.append(f"takes at most {len(positional)} positional argument{'' if len(positional) == 1 else 's'}, "
+                        f"not {len(call.args)}")
     given = {p.name for p in positional[:len(call.args)]}
     keywords = {p.name for p in params if p.kind in ("positional", "keyword_only")}
     for word in call.keywords:
         if word.arg is None:
             continue
-        if word.arg in keywords:
+        if word.arg in given:
+            problems.append(f"gets {word.arg} twice, by position and by keyword")
+        elif word.arg in keywords:
             given.add(word.arg)
         elif not any(p.kind == "var_keyword" for p in params):
             problems.append(f"has no parameter {word.arg} to pass by keyword")
@@ -294,14 +312,19 @@ def _call_problems(code: Code, call: ast.Call, code_sig: Signature) -> list[str]
 
 
 def _best(candidates: list[Symbol], problems_of: Callable[[Signature], list[str]]) -> tuple[str, str]:
+    """The verdict against the definition the claim fits best. When the name is ambiguous, defined in more than one
+    place, and the claim fits one but not another, it's a warning naming both: the doc may mean either."""
     judged = [(problems_of(s.signature), s) for s in candidates if s.signature is not None]
     if not judged:
         return WARN, "the code defines it, but not how it's called"
     problems, symbol = min(judged, key=lambda pair: len(pair[0]))
     where = f"{symbol.name} at {symbol.file}:{symbol.line}"
-    if not problems:
-        return PASS, where
-    return FAIL, f"{where} " + "; ".join(problems)
+    if problems:
+        return FAIL, f"{where} " + "; ".join(problems)
+    others = [s for found, s in judged if found and s.name != symbol.name]
+    if others:
+        return WARN, f"fits {where}, but not {others[0].name} at {others[0].file}:{others[0].line}, also of that name"
+    return PASS, where
 
 
 def judge_signature(code: Code, text: str) -> tuple[str, str] | None:
@@ -331,15 +354,24 @@ def judge_signature(code: Code, text: str) -> tuple[str, str] | None:
         as_def = Signature(params, as_def.returns)
         # Bare names in brackets are a signature, even one naming a parameter the code lacks.
         reading = as_def
-        return _best(candidates, lambda sig: _signature_problems(reading, sig))
+        return _best(candidates, lambda sig: _signature_problems(code, reading, sig))
     call = _expression(f"{name}{matched['params']}")
     if isinstance(call, ast.Call):
-        return _best(candidates, lambda sig: _call_problems(code, call, sig))
+        written = matched["returns"]
+
+        def problems(sig: Signature) -> list[str]:
+            found = _call_problems(code, call, sig)
+            if written and sig.returns is None:
+                found.append("has no return annotation to hold the return type to")
+            elif written and sig.returns and not same_annotation(written, sig.returns):
+                found.append(f"returns {sig.returns}, not {written}")
+            return found
+        return _best(candidates, problems)
     return None
 
 
 def judge_constant(code: Code, name: str, value: str) -> tuple[str, str]:
-    constants = [s for s in code.lookup(name) if s.kind == "constant"]
+    constants = [s for s in code.lookup(name) if s.kind in ("constant", "variable")]
     if not constants:
         return FAIL, f"the code sets no constant {name}"
     for constant in constants:
@@ -382,6 +414,8 @@ def judge_flag(code: Code, flag: str) -> tuple[str, str]:
     found = code.flags.get(flag)
     if found:
         return PASS, f"{found.file}:{found.line}"
+    if flag in ("-h", "--help") and "ArgumentParser" in code.identifiers:
+        return PASS, "argparse adds it to every parser"
     return FAIL, "no add_argument call names this flag"
 
 
@@ -404,7 +438,7 @@ class _Reader:
     def span(self, line: int, text: str) -> None:
         """One inline code span."""
         text = text.strip()
-        if not text or "\n" in text:
+        if not text or "\n" in text or len(text) > LONGEST_SPAN:
             return
         assigned = ASSIGNED.fullmatch(text)
         if assigned and codefacts.CONSTANT.fullmatch(assigned["name"].rsplit(".", 1)[-1]):
@@ -438,26 +472,41 @@ class _Reader:
             self.named.append(found)
 
     def prose(self, number: int, line: str) -> None:
-        """Values tied to a name in prose: defaults, return types and exceptions raised."""
+        """Values tied to a name in prose: defaults, return types and exceptions raised. A clause that denies one
+        ("never raises", "no longer defaults to") is a warning, since what it says the code doesn't do isn't judged."""
+        if len(line) > LONGEST_LINE:
+            return
+        found: list[tuple[int, str, str, Callable[[int, str, str], None]]] = []
         for matched in DEFAULTS.finditer(line):
-            subject = self._name_before(line, matched.start())
-            value = (matched["span"] or matched["word"] or "").strip()
-            if subject and value:
-                self._default(number, subject, value)
-        for pattern, judge in ((RETURNS, self._returns), (RAISES, self._raises)):
+            found.append((matched.start(), "defaults to", (matched["span"] or matched["word"] or "").strip(), self._default))
+        judges: tuple[tuple[str, re.Pattern[str], Callable[[int, str, str], None]], ...] = (
+            ("returns", RETURNS, self._returns), ("raises", RAISES, self._raises))
+        for verb, pattern, judge in judges:
             for matched in pattern.finditer(line):
-                subject = self._name_before(line, matched.start())
-                if subject:
-                    judge(number, subject, matched["value"].strip())
+                found.append((matched.start(), verb, matched["value"].strip(), judge))
+        for at, verb, value, judge in sorted(found, key=lambda item: item[0]):
+            subject, clause = self._name_before(line, at)
+            if not subject or not value:
+                continue
+            if DENIAL.search(clause):
+                self.add(number, (WARN, "the sentence says the code doesn't do this, which isn't judged"),
+                         f"{subject} {verb} {value}")
+                continue
+            judge(number, subject, value)
 
     @staticmethod
-    def _name_before(line: str, at: int) -> str | None:
-        """The last code span before a place in the line, in the same sentence."""
-        before = line[:at]
+    def _name_before(line: str, at: int) -> tuple[str | None, str]:
+        """The last code span before a place in the line, in the same sentence, with what's between them. A span
+        written as a call, `average(values)`, names the function."""
+        before = line[max(0, at - LONGEST_SPAN * 2):at]
         ends = [m.end() for m in SENTENCE_END.finditer(before)]
         sentence = before[ends[-1]:] if ends else before
-        spans = SPAN.findall(sentence)
-        return spans[-1][1].strip() if spans else None
+        spans = list(SPAN.finditer(sentence))
+        if not spans:
+            return None, ""
+        text = spans[-1].group(2).strip()
+        call = CALL.fullmatch(text)
+        return (call["name"] if call else text), sentence[spans[-1].end():]
 
     def _default(self, line: int, subject: str, value: str) -> None:
         if FLAG.fullmatch(subject):
@@ -486,9 +535,10 @@ class _Reader:
                 break
         claim = f"{owners[0].name.rsplit('.', 1)[-1]}: {subject} defaults to {value}" if owners else f"{subject} defaults to {value}"
         if not owners:
-            owners = [s for found in self.code.symbols.values() for s in found
-                      if s.signature and any(p.name == subject for p in s.signature.params)]
-        if not owners:
+            anywhere = any(s.signature and any(p.name == subject for p in s.signature.params)
+                           for found in self.code.symbols.values() for s in found)
+            if anywhere:
+                self.add(line, (WARN, "no function named before it in this section has a parameter of that name"), claim)
             return
         for owner in owners:
             param = next(p for p in owner.signature.params if p.name == subject)  # type: ignore[union-attr]
@@ -582,6 +632,9 @@ class _Reader:
                     self.add(at, (PASS, "in the code") if ok else (FAIL, f"the code has no module {alias.name}"), claim)
                     if alias.asname:
                         aliases[alias.asname] = alias.name
+                    else:
+                        root = alias.name.split(".")[0]
+                        aliases[root] = root
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -677,6 +730,9 @@ def run(args: argparse.Namespace) -> int:
         code = codefacts.read(Path(args.code))
     except codefacts.NotCode as problem:
         print(problem, file=sys.stderr)
+        return 1
+    if not code.python_files:
+        print(f"{code.root} holds no Python files, so there's no code to check the documentation against.", file=sys.stderr)
         return 1
     print(f"code: {code.root} ({code.python_files} Python files, sha256 {code.digest[:12]})")
     for unread in code.unread:

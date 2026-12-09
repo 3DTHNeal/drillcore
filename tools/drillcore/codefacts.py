@@ -14,8 +14,9 @@ import ast
 import hashlib
 import os
 import re
+import stat
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 # Folders a code base keeps beside its code, which hold someone else's code or nothing worth checking a doc against.
@@ -23,10 +24,11 @@ SKIPPED = frozenset({".git", ".hg", ".svn", ".venv", "venv", "env", "node_module
                      ".ruff_cache", ".pytest_cache", ".tox", "build", "dist", "site-packages"})
 # A source file larger than this is listed as a file but not parsed, so a hostile tree can't make reading it cost much.
 MOST_BYTES = 2 * 1024 * 1024
-# The most files listed, for the same reason.
+# The most files listed, and the most bytes of Python parsed in all, for the same reason.
 MOST_FILES = 50_000
+MOST_TOTAL = 256 * 1024 * 1024
 # A name written in capitals, as a module-level constant is: MAX_SAMPLES.
-CONSTANT = re.compile(r"_*[A-Z][A-Z0-9_]*")
+CONSTANT = re.compile(r"_*[A-Z][A-Z0-9_]*|__[a-z][a-z0-9_]*__")
 WORD = re.compile(r"[A-Za-z_][\w-]*")
 
 
@@ -89,6 +91,11 @@ class Code:
     strings: set[str] = field(default_factory=set)
     # The words inside those strings, so a table a query names or a key a message names is found too.
     string_words: set[str] = field(default_factory=set)
+    # Names a module imports at its top level, to be bound to what they name once every module is read: (the name in
+    # the importing module, the dotted name it imports).
+    reexports: list[tuple[str, str]] = field(default_factory=list)
+    # Classes with no __init__ of their own, and the bases one may come from.
+    bases: list[tuple[Symbol, list[str]]] = field(default_factory=list)
     # Python files that couldn't be parsed or were too large, relative to the root.
     unread: list[str] = field(default_factory=list)
     python_files: int = 0
@@ -101,9 +108,13 @@ class Code:
         return self.symbols.get(name, [])
 
     def add(self, symbol: Symbol) -> None:
+        """Index a definition under every dotted ending of its name. A name bound again replaces what it was bound
+        to before, as it does when the code runs: the last `def f` or `MAX = ...` in a module is the one that counts."""
         parts = symbol.name.split(".")
         for start in range(len(parts)):
-            self.symbols.setdefault(".".join(parts[start:]), []).append(symbol)
+            key = ".".join(parts[start:])
+            kept = [s for s in self.symbols.get(key, []) if s.name != symbol.name]
+            self.symbols[key] = [*kept, symbol]
 
 
 def _unparse(node: ast.AST | None) -> str | None:
@@ -179,6 +190,18 @@ def _module_name(relative: str) -> str:
     return ".".join(parts)
 
 
+def _imported_from(module: str, relative: str, node: ast.ImportFrom) -> str | None:
+    """The dotted module an import names, with a relative one (`from .decoder import X`) read from where it is."""
+    if not node.level:
+        return node.module
+    package = module if relative.endswith("__init__.py") else module.rpartition(".")[0]
+    parts = package.split(".") if package else []
+    if node.level - 1 > len(parts):
+        return None
+    base = parts[:len(parts) - (node.level - 1)]
+    return ".".join([*base, *([node.module] if node.module else [])]) or None
+
+
 def _read_module(code: Code, relative: str, tree: ast.Module) -> None:
     module = _module_name(relative)
     if module:
@@ -191,17 +214,29 @@ def _read_module(code: Code, relative: str, tree: ast.Module) -> None:
                                 node.lineno, signature_of(node, method=in_class), raises=_raised(node)))
             elif isinstance(node, ast.ClassDef):
                 name = f"{prefix}.{node.name}".lstrip(".")
-                code.add(Symbol(name, "class", relative, node.lineno, class_signature(node)))
+                symbol = Symbol(name, "class", relative, node.lineno, class_signature(node))
+                code.add(symbol)
+                if symbol.signature is None and node.bases:
+                    code.bases.append((symbol, [_unparse(b) or "" for b in node.bases]))
                 define(node.body, name, True)
             elif isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
                 targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                 for target in targets:
-                    if isinstance(target, ast.Name) and CONSTANT.fullmatch(target.id):
-                        code.add(Symbol(f"{prefix}.{target.id}".lstrip("."), "constant", relative, node.lineno,
+                    if isinstance(target, ast.Name):
+                        kind = "constant" if CONSTANT.fullmatch(target.id) else "variable"
+                        code.add(Symbol(f"{prefix}.{target.id}".lstrip("."), kind, relative, node.lineno,
                                         value=_unparse(node.value)))
-            elif isinstance(node, ast.If | ast.Try):
+            elif isinstance(node, ast.ImportFrom) and not in_class:
+                source = _imported_from(module, relative, node)
+                for alias in node.names:
+                    if source and alias.name != "*":
+                        code.reexports.append((f"{prefix}.{alias.asname or alias.name}".lstrip("."), f"{source}.{alias.name}"))
+            elif isinstance(node, ast.If):
                 # Definitions guarded by a version or import check are still the module's.
                 define([*node.body, *node.orelse], prefix, in_class)
+            elif isinstance(node, ast.Try | ast.TryStar):
+                handlers = [statement for handler in node.handlers for statement in handler.body]
+                define([*node.body, *handlers, *node.orelse, *node.finalbody], prefix, in_class)
 
     define(tree.body, module, False)
     for node in ast.walk(tree):
@@ -254,6 +289,7 @@ def read(root: Path) -> Code:
     root = root.resolve()
     code = Code(root)
     digest = hashlib.sha256()
+    total = 0
     for count, (relative, path) in enumerate(_walk(root)):
         if count >= MOST_FILES:
             break
@@ -265,14 +301,41 @@ def read(root: Path) -> Code:
             continue
         code.python_files += 1
         try:
-            if path.stat().st_size > MOST_BYTES:
-                raise ValueError("too large")
+            status = path.stat()
+            if not stat.S_ISREG(status.st_mode) or status.st_size > MOST_BYTES:
+                raise ValueError("not a regular file, or too large")
             data = path.read_bytes()
             tree = ast.parse(data, filename=relative)
+            total += len(data)
+            if total > MOST_TOTAL:
+                raise ValueError("too much code")
+            _read_module(code, relative, tree)
         except (OSError, ValueError, SyntaxError, RecursionError, MemoryError):
             code.unread.append(relative)
             continue
         digest.update(relative.encode() + b"\0" + hashlib.sha256(data).digest())
-        _read_module(code, relative, tree)
+    _bind(code)
     code.digest = digest.hexdigest()
     return code
+
+
+def _bind(code: Code) -> None:
+    """Bind what modules import at their top level, so a package's `from .decoder import JSONDecoder` makes
+    `json.JSONDecoder` a name it defines, and give a class with no __init__ the one it inherits from a base the code
+    defines. Each runs a few times over, for a name imported through another import."""
+    for _ in range(3):
+        for name, target in code.reexports:
+            if code.symbols.get(name):
+                continue
+            found = [s for s in code.lookup(target) if s.name.endswith(target)]
+            if found:
+                code.add(replace(found[-1], name=name))
+    for _ in range(3):
+        for symbol, bases in code.bases:
+            if any(s.signature for s in code.lookup(symbol.name) if s.name == symbol.name):
+                continue
+            for base in bases:
+                inherited = [s for s in code.lookup(base) if s.kind == "class" and s.signature is not None]
+                if inherited:
+                    code.add(replace(symbol, signature=inherited[-1].signature))
+                    break

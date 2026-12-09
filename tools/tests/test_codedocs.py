@@ -3,6 +3,7 @@ import csv
 import os
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -248,10 +249,10 @@ class FalseAlarms(CodeTest):
     def test_tooling_paths_web_hosts_and_numbers_are_not_paths(self):
         self.assertEqual(self.verdicts("Run `.venv/bin/python` on `www.example.com/files/`, port `8017`, at `127.0.0.1`."), [])
 
-    def test_a_word_inside_a_string_the_code_writes_passes(self):
+    def test_a_word_only_inside_a_string_the_code_writes_is_a_warning(self):
         (self.root / "orebody" / "store.py").write_text('SQL = "CREATE TABLE IF NOT EXISTS rechecks (id)"\n', encoding="utf-8")
         self.code = codefacts.read(self.root)
-        self.assertEqual(self.status_of("Rows go in `rechecks`.", "rechecks"), "pass")
+        self.assertEqual(self.status_of("Rows go in `rechecks`.", "rechecks"), "warn")
 
     def test_a_call_of_a_name_the_code_holds_as_a_string_is_a_warning(self):
         (self.root / "orebody" / "formula.py").write_text('NAMED = {"cagr": "growth"}\n', encoding="utf-8")
@@ -283,6 +284,103 @@ class FalseAlarms(CodeTest):
         ```
         """
         self.assertEqual(self.verdicts(doc), [("fail", "--fast")])
+
+
+class ReviewFindings(CodeTest):
+    """What the adversarial and QA reviews found."""
+
+    def write(self, name: str, text: str) -> None:
+        (self.root / "orebody" / name).write_text(textwrap.dedent(text), encoding="utf-8")
+        self.code = codefacts.read(self.root)
+
+    def test_a_fifo_named_like_python_doesnt_hang(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no FIFOs here")
+        os.mkfifo(self.root / "orebody" / "pipe.py")
+        code = codefacts.read(self.root)
+        self.assertIn("orebody/pipe.py", code.unread)
+
+    def test_deep_expressions_are_unread_not_fatal(self):
+        self.write("deep.py", "X = " + "+".join(["1"] * 3000) + "\n")
+        self.assertTrue(self.code.lookup("average"))
+        report = codedocs.check("`MAX_SAMPLES = " + "+".join(["1"] * 3000) + "`", self.code)
+        self.assertEqual([f.status for f in report.findings], [])  # Too long to be read as a claim.
+        self.assertFalse(codedocs.same_value("+".join(["1"] * 3000), "1"))
+
+    def test_long_prose_lines_stay_quick(self):
+        started = time.monotonic()
+        codedocs.check("`average` " + "returns `int` " * 8000, self.code)
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_a_denial_is_a_warning_not_a_pass(self):
+        self.assertEqual(self.status_of("`Sample.grade` never raises `ValueError`.", "Sample.grade raises ValueError"), "warn")
+        self.assertEqual(self.status_of("`MAX_SAMPLES` no longer defaults to `500`.", "MAX_SAMPLES defaults to 500"), "warn")
+
+    def test_a_call_form_keeps_its_return_type(self):
+        self.assertEqual(self.status_of("`average([1.0]) -> str`", "average([1.0]) -> str"), "fail")
+
+    def test_the_last_binding_counts(self):
+        self.write("again.py", "LIMIT = 10\nLIMIT = 20\ndef twice(a, b=1): pass\ndef twice(a): pass\n")
+        self.assertEqual(self.status_of("`LIMIT = 10`", "LIMIT = 10"), "fail")
+        self.assertEqual(self.status_of("`twice(a, b=1)`", "twice(a, b=1)"), "fail")
+
+    def test_a_name_defined_twice_that_fits_one_is_a_warning(self):
+        self.write("other.py", "class Rival:\n    def grade(self, colour): pass\n")
+        self.assertEqual(self.status_of("`grade(element)`", "grade(element)"), "warn")
+
+    def test_a_default_with_no_owner_in_its_section_is_a_warning(self):
+        self.write("fetching.py", "def fetch(url): pass\ndef unrelated(timeout=30): pass\n")
+        self.assertEqual(self.status_of("`fetch(url)` takes a timeout. `timeout` defaults to `30`.", "timeout defaults to 30"), "warn")
+
+    def test_a_word_inside_a_docstring_isnt_a_definition_and_a_number_isnt_a_string(self):
+        self.write("text.py", 'LEVEL = "5"\n')
+        self.assertEqual(self.status_of("`LEVEL = 5`", "LEVEL = 5"), "fail")
+
+    def test_a_value_passed_twice_fails(self):
+        self.assertEqual(self.status_of("`average([1.0], values=[2.0])`", "average([1.0], values=[2.0])"), "fail")
+
+    def test_reexports_lowercase_names_and_except_blocks_are_definitions(self):
+        (self.root / "orebody" / "__init__.py").write_text("from .grading import average as mean\n", encoding="utf-8")
+        self.write("compat.py", """\
+            load_fast = None
+            __version__ = "1.6.0"
+            try:
+                import tomllib
+            except ImportError:
+                def fallback(): pass
+            """)
+        doc = "```python\nfrom orebody import mean\nfrom orebody.compat import load_fast, fallback\nmean([1.0], weights=None)\n```\n"
+        self.assertEqual({status for status, _ in self.verdicts(doc)}, {"pass"})
+        self.assertEqual(self.status_of('`__version__ = "1.6.0"`', '__version__ = "1.6.0"'), "pass")
+
+    def test_an_inherited_init_gives_the_signature(self):
+        self.write("kinds.py", "from orebody.grading import Sample\nclass Twin(Sample):\n    pass\n")
+        self.assertEqual(self.status_of("`Twin(core_id, depth=0.0)`", "Twin(core_id, depth=0.0)"), "pass")
+
+    def test_a_default_through_a_constant_is_the_constants_value(self):
+        self.assertEqual(self.status_of("`load(path, limit=500)`", "load(path, limit=500)"), "pass")
+
+    def test_help_is_a_flag_of_every_parser(self):
+        self.assertEqual(self.status_of("Pass `-h`.", "-h"), "pass")
+
+    def test_default_in_brackets_at_a_sentence_end(self):
+        self.assertEqual(self.status_of("Caps a load (`MAX_SAMPLES`, default: `500`).", "MAX_SAMPLES defaults to 500"), "pass")
+
+    def test_calls_through_a_plain_import(self):
+        doc = "```python\nimport orebody.grading\norebody.grading.average([1.0], weight=1)\n```\n"
+        self.assertIn(("fail", "orebody.grading.average([1.0], weight=1)"), self.verdicts(doc))
+
+    def test_prose_after_a_span_written_as_a_call(self):
+        self.assertEqual(self.status_of("`average(values)` returns an `int`.", "average returns int"), "fail")
+
+    def test_a_folder_with_no_python_is_refused(self):
+        empty = Path(self.tmp.name) / "empty"
+        empty.mkdir()
+        doc = Path(self.tmp.name) / "d.md"
+        doc.write_text("`x`\n", encoding="utf-8")
+        _, err, status = run_cli("codedocs", str(doc), "--code", str(empty))
+        self.assertEqual(status, 1)
+        self.assertIn("no Python", err)
 
 
 class PathsAndFlags(CodeTest):
