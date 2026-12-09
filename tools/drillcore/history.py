@@ -40,6 +40,8 @@ class Finding:
     lists it."""
     fingerprint: str
     shown: str
+    # What it is, as a count of unchanged ones names it: "1 failure and 2 warnings, unchanged since the last run".
+    kind: str = "finding"
 
 
 @dataclass
@@ -100,6 +102,22 @@ def compare(con: sqlite3.Connection, command: str, findings: list[Finding], waiv
     return changes
 
 
+def _counted(count: int, kind: str) -> str:
+    """A count with its kind, the first word made plural: "1 failure", "2 figures not confirmed"."""
+    first, _, rest = kind.partition(" ")
+    return f"{count} {first}{'' if count == 1 else 's'}" + (f" {rest}" if rest else "")
+
+
+def hidden(unchanged: list[Finding]) -> str:
+    """The line that stands for the unchanged findings a rerun doesn't list, naming how many of each kind, so a run
+    that fails on failures it doesn't show says so."""
+    kinds = Counter(finding.kind for finding in unchanged)
+    parts = [_counted(count, kind) for kind, count in kinds.items()]
+    said = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    one = len(unchanged) == 1
+    return f"{said}, unchanged since the last run, {'isn' if one else 'aren'}'t listed; --all lists {'it' if one else 'them'}."
+
+
 def report(changes: Changes, findings: list[Finding], show_all: bool, say: Callable[[str], None] = print) -> None:
     """Print a run's findings: the new ones first, then the unchanged ones when `show_all` or on a first run (else only
     their count), then the fixed ones."""
@@ -117,7 +135,7 @@ def report(changes: Changes, findings: list[Finding], show_all: bool, say: Calla
             for at in changes.unchanged:
                 say(findings[at].shown)
         else:
-            say(f"{len(changes.unchanged)} unchanged since the last run, not listed; --all lists them.")
+            say(hidden([findings[at] for at in changes.unchanged]))
     if changes.fixed:
         say(f"Fixed since the last run ({len(changes.fixed)}):")
         for shown in changes.fixed:

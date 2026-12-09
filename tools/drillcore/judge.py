@@ -1103,7 +1103,8 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
         if r.check != VERDICT:
             if r.verdict != PASS:
                 findings.append(history.Finding(history.fingerprint(r.check, r.verdict, r.item, r.detail),
-                                                f"  {r.verdict.upper()} {r.check} {r.draft}:{r.line} {r.item[:90]!r}: {r.detail}"))
+                                                f"  {r.verdict.upper()} {r.check} {r.draft}:{r.line} {r.item[:90]!r}: {r.detail}",
+                                                "failure" if r.verdict == FAIL else "warning"))
             elif r.line:
                 passed.append(f"  PASS {r.check} {r.draft}:{r.line} {r.item[:90]!r}: {r.detail}")
             continue

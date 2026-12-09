@@ -207,7 +207,7 @@ def cmd_figures(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse
             continue
         if decision:
             shown += f"\n    {waivers.lapsed_message(decision)}"
-        findings.append(history.Finding(known, shown))
+        findings.append(history.Finding(known, shown, "figure not confirmed"))
     changes = history.compare(con, "figures", findings, accepted)
     history.report(changes, findings, args.all)
     for line in waived:
@@ -272,24 +272,33 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
 
     failed = [r for r in results if r.verdict == research.FAIL]
     findings = [history.Finding(history.fingerprint("check", r.check, r.note, r.status, r.item),
-                                f"  FAIL {r.check} {at(r)} [{','.join(r.keys) or '-'}] {r.item[:90]!r}: {r.detail}")
+                                f"  FAIL {r.check} {at(r)} [{','.join(r.keys) or '-'}] {r.item[:90]!r}: {r.detail}", "failure")
                 for r in failed]
     accepted = [history.fingerprint("check", r.check, r.note, r.status, r.item) for r in results if r.verdict == research.WAIVED]
     changes = history.compare(con, "check", findings, accepted)
     history.report(changes, findings, args.all)
+    # Each group has a heading of its own, so nothing printed after the fixed ones reads as fixed too.
+    waived_lines = [f"  WAIVED {r.check} {at(r)} {r.item[:90]!r}: {r.waiver}" for r in results if r.verdict == research.WAIVED]
+    warning_lines = []
     for r in results:
         if r.verdict == research.WAIVED:
-            print(f"  WAIVED {r.check} {at(r)} {r.item[:90]!r}: {r.waiver}")
-        elif r.check == "waivers":
-            print(f"  WARNING {r.note}:{r.line_no} {r.detail}")
+            continue
+        if r.check == "waivers":
+            warning_lines.append(f"  WARNING {r.note}:{r.line_no} {r.detail}")
         elif r.status == "unused_rule":
-            print(f"  WARNING sections {r.detail}")
+            warning_lines.append(f"  WARNING sections {r.detail}")
         elif r.verdict == research.WARN:
-            print(f"  WARNING {r.check} {at(r)} [{','.join(r.keys) or '-'}] {r.item[:90]!r}: {r.detail}")
+            warning_lines.append(f"  WARNING {r.check} {at(r)} [{','.join(r.keys) or '-'}] {r.item[:90]!r}: {r.detail}")
+    for heading, lines in (("Waived", waived_lines), ("Warnings", warning_lines)):
+        if lines:
+            print(f"{heading} ({len(lines)}):")
+            for line in lines:
+                print(line)
     strict = args.strict or bool(ws.config().get("check", {}).get("strict", False))
     # Not judged is neither a pass nor a failure, so a strict run, where only a pass or a waiver will do, lists each.
     left_open = [r for r in results if r.verdict == research.NOT_JUDGED and r.status not in research.DECLARED]
-    if strict:
+    if strict and left_open:
+        print(f"Not judged ({len(left_open)}):")
         for r in left_open:
             print(f"  NOT JUDGED {r.check} {at(r)} [{','.join(r.keys) or '-'}] {(r.item or r.row_text)[:90]!r}: "
                   f"{r.detail or said(r.status)}")

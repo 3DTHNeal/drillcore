@@ -159,7 +159,7 @@ A waiver holds for what it was judged against. The first run that applies it rec
 
 ### What changed since the last run
 
-`check`, `figures` and `assay` keep each run's findings and compare the next run with them. New findings are listed first, fixed ones are named, and unchanged ones are counted but not listed. `--all` lists every finding. A finding is known by what it is, not its line number, so editing a note above it doesn't make it new.
+`check`, `figures` and `assay` keep each run's findings and compare the next run with them. New findings are listed first, fixed ones are named, and unchanged ones are counted but not listed, by kind, so a run that fails on failures it doesn't show says how many ("2 failures and 1 warning, unchanged since the last run, aren't listed"). Warnings and waived findings each print under a heading of their own. `--all` lists every finding. A finding is known by what it is, not its line number, so editing a note above it doesn't make it new.
 
 ## What a workspace looks like
 
