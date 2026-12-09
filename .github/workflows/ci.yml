@@ -46,13 +46,14 @@ jobs:
           drillcore where
 
   test:
-    # The oldest Python supported and the newest, on each system the setup guide covers.
+    # The oldest Python supported and the newest, on Linux and Windows. macOS isn't tested: it isn't required, and its
+    # hosted runners are scarce enough on a personal account to leave cells waiting or cancelled.
     name: test (${{ matrix.os }}, ${{ matrix.python }})
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.14"]
         # One cell judges coverage.
         include:
@@ -86,8 +87,8 @@ jobs:
           cache-dependency-path: tools/requirements*.txt
       - if: steps.passed.outputs.cache-hit != 'true'
         run: python -m pip install -r tools/requirements.txt -r tools/requirements-dev.txt
-      # Lets the privacy check's tests read a real PDF. Windows runners get pdftotext with Git; on macOS those tests
-      # skip, as they do on any machine without it.
+      # Lets the privacy check's tests read a real PDF. Windows runners get pdftotext with Git; those tests skip on
+      # any machine without it.
       - if: steps.passed.outputs.cache-hit != 'true' && runner.os == 'Linux'
         uses: ./.github/actions/pdftotext
       - if: steps.passed.outputs.cache-hit != 'true' && !matrix.coverage
@@ -143,7 +144,7 @@ jobs:
 
   # The one check main's ruleset needs to require. It passes only when every job above succeeded, so adding, renaming
   # or dropping a job or a matrix cell needs no change to the ruleset. Anything else fails it: a failure, a cancelled
-  # job, and a job GitHub gave up on, as it marks a macOS cell "abandoned" when no runner ever took it.
+  # job, and a job GitHub gave up on because no runner ever took it.
   all-passed:
     if: always()
     needs: [lint, test, bare-run, privacy]
