@@ -1103,13 +1103,15 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
         if r.check != VERDICT:
             if r.verdict != PASS:
                 findings.append(history.Finding(history.fingerprint(r.check, r.verdict, r.item, r.detail),
-                                                f"  {r.verdict.upper()} {r.check} {r.draft}:{r.line} {r.item[:90]!r}: {r.detail}"))
+                                                f"  {r.verdict.upper()} {r.check} {r.draft}:{r.line} {r.item[:90]!r}: {r.detail}",
+                                                "failure" if r.verdict == FAIL else "warning"))
             elif r.line:
                 passed.append(f"  PASS {r.check} {r.draft}:{r.line} {r.item[:90]!r}: {r.detail}")
             continue
         changes = history.compare(con, f"assay {r.draft}", findings)
         history.report(changes, findings, bool(getattr(args, "all", False)))
-        if getattr(args, "all", False):
+        if getattr(args, "all", False) and passed:
+            print(f"Passed with a reason ({len(passed)}):")
             for line in passed:
                 print(line)
         print(f"{r.draft}: {r.verdict.upper()} ({r.detail}), seal {r.item[:12]}")

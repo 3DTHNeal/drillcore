@@ -112,6 +112,7 @@ skip = []
 #   record = "Appendix B"                    # a heading in a draft, or a companions file
 #   log = "ai_use_log.md"                    # the log it's compiled from
 #   cuts = ["report/left_out.md"]            # what was left out on purpose, under headings naming the entry
+#   sessions = "transcripts"                 # a folder of the AI assistant's session transcripts, each prompt in the log or cuts
 
 # `assay`, `proof` and `overlap` don't read a draft's reference list as what the draft says, nor any section named here
 # by its heading, such as a log of prompts quoted word for word. `assay` still reads such a section for forbidden names,

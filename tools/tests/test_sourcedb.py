@@ -505,17 +505,18 @@ class Commands(Shed):
     def test_commands_say_what_is_missing(self):
         _, err, code = self.run_here("search", "anything")
         self.assertEqual(code, 1)
-        self.assertIn("drillcore index", err)
+        self.assertIn("no text to search yet", err)
+        self.assertIn("drillcore fetch", err)
         _, err, code = self.run_here("import-text")
         self.assertEqual(code, 1)
         self.assertIn("browser_capture.jsonl", err)
         (self.ws.root / "checks" / "xbrl_claims.csv").unlink()
         _, err, code = self.run_here("claims")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertIn("xbrl_claims.csv", err)
         self.ws.config_path.write_text('name = "Bare"\n', encoding="utf-8")
         _, err, code = self.run_here("sec")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertIn("[[sec.company]]", err)
 
     def test_fetch_says_what_it_got_and_why_one_failed(self):

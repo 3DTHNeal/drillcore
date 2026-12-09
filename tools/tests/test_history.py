@@ -55,15 +55,15 @@ class Compare(unittest.TestCase):
         changes = history.compare(self.con, "check", findings)
         said: list[str] = []
         history.report(changes, findings, False, said.append)
-        self.assertEqual(said, ["New since the last run (1):", "  c", "1 unchanged since the last run, not listed; --all lists them.",
+        self.assertEqual(said, ["New since the last run (1):", "  c", "1 finding, unchanged since the last run, isn't listed; --all lists it.",
                                 "Fixed since the last run (1):", "  a"])
         said.clear()
         history.report(changes, findings, True, said.append)
         self.assertEqual(said[2:4], ["Unchanged since the last run (1):", "  b"])
 
 
-class Commands(unittest.TestCase):
-    """`figures` and `assay` on a copy of the example, run twice."""
+class Example(unittest.TestCase):
+    """A copy of the example, its sources fetched."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -81,13 +81,17 @@ class Commands(unittest.TestCase):
         with mock.patch.dict(os.environ, {"DRILLCORE_HOME": str(self.root)}):
             return run_cli(*argv)
 
+
+class Commands(Example):
+    """`figures` and `assay` on a copy of the example, run twice."""
+
     def test_figures_lists_a_finding_once_then_counts_it_as_unchanged(self):
         out, _, _ = self.cli("figures")
         self.assertIn("not found [S1] 999.9", out)
         self.assertIn("first run recorded", out)
         out, _, _ = self.cli("figures")
         self.assertNotIn("not found [S1] 999.9", out)
-        self.assertIn("unchanged since the last run, not listed", out)
+        self.assertRegex(out, r"unchanged since the last run, (isn't|aren't) listed")
         out, _, _ = self.cli("figures", "--all")
         self.assertIn("not found [S1] 999.9", out)
 
@@ -135,6 +139,58 @@ class Commands(unittest.TestCase):
         self.assertIn("0 new,", out)
         out, _, _ = self.cli("assay", "--all")
         self.assertIn("'sixty'", out)
+
+
+class RerunsSayWhatTheyHide(Example):
+    """#23: a rerun that fails says how many failures it isn't listing, and each group it prints has a heading of its own."""
+
+    def test_the_hidden_count_names_its_kinds(self):
+        con = sqlite3.connect(":memory:")
+        self.addCleanup(con.close)
+        findings = [history.Finding("a", "  a", "failure"), history.Finding("b", "  b", "failure"),
+                    history.Finding("c", "  c", "warning")]
+        history.compare(con, "check", findings)
+        changes = history.compare(con, "check", findings)
+        said: list[str] = []
+        history.report(changes, findings, False, said.append)
+        self.assertEqual(said, ["2 failures and 1 warning, unchanged since the last run, aren't listed; --all lists them."])
+
+    def test_a_failing_rerun_of_check_says_how_many_failures_it_hides(self):
+        self.cli("check")
+        out, _, code = self.cli("check")
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"\d+ failures?\b[^\n]*unchanged since the last run, (isn't|aren't) listed; --all lists (it|them)")
+
+    def test_warnings_have_a_heading_of_their_own_after_fixed(self):
+        note = self.root / "research" / "01_northbridge.md"
+        # A Sources entry nothing cites is a warning on every run.
+        note.write_text(note.read_text(encoding="utf-8") + "- **S9.** Uncited. https://example.com/uncited.html\n", encoding="utf-8")
+        self.cli("check")
+        note.write_text(note.read_text(encoding="utf-8").replace("- A figure no source holds: $999.9M (S1).\n", ""), encoding="utf-8")
+        out, _, _ = self.cli("check")
+        lines = out.splitlines()
+        self.assertIn("Fixed since the last run (1):", lines)
+        after_fixed = lines[lines.index("Fixed since the last run (1):") + 1:]
+        warnings = [at for at, line in enumerate(after_fixed) if line.lstrip().startswith("WARNING")]
+        heading = [at for at, line in enumerate(after_fixed) if line.startswith("Warnings (")]
+        self.assertTrue(warnings, out)
+        self.assertTrue(heading and heading[0] < warnings[0], out)
+
+    def test_waived_figures_have_a_heading_of_their_own(self):
+        self.cli("figures")
+        (self.root / "checks" / "waivers.csv").write_text(
+            "check,note_file,line_no,item,reason,accepted_by,accepted_on\n"
+            "figures,01_northbridge.md,,999.9,Confirmed by phone,A. Researcher,2026-11-11\n", encoding="utf-8")
+        lines = self.cli("figures")[0].splitlines()
+        waived = [at for at, line in enumerate(lines) if " waived [" in line]
+        self.assertTrue(waived)
+        self.assertEqual(lines[waived[0] - 1], f"Waived ({len(waived)}):")
+
+    def test_a_failing_rerun_of_assay_says_what_it_hides(self):
+        self.cli("assay")
+        out, _, code = self.cli("assay")
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"\d+ failures?\b[^\n]*unchanged since the last run, (isn't|aren't) listed")
 
 
 if __name__ == "__main__":

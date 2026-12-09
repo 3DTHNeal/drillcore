@@ -29,6 +29,7 @@ from . import (
     references,
     research,
     review_server,
+    settings,
     sourcedb,
     trace,
     waivers,
@@ -77,17 +78,48 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def checked_workspace() -> workspace.Workspace:
+    """The workspace in use, its settings checked first: each key that isn't a setting is a warning, and a value of the
+    wrong kind stops the command, since reading it as something else would pass what it was set to catch."""
+    found = workspace.find()
+    warned, wrong = settings.review(found.config())
+    for warning in warned:
+        print(f"{found.config_path}: {warning}", file=sys.stderr)
+    if wrong:
+        raise workspace.WorkspaceError(f"{found.config_path} has settings that can't be used:\n"
+                                       + "\n".join(f"  {problem}" for problem in wrong) + "\nFix them and run the command again.")
+    return found
+
+
 def cmd_review(args: argparse.Namespace) -> int:
     """Serve the review page for the workspace in use. It opens the database for each request, not once."""
-    return review_server.run(workspace.find(), args)
+    return review_server.run(checked_workspace(), args)
 
 
-def _shed(run: Callable[[workspace.Workspace, sqlite3.Connection, argparse.Namespace], int]) -> Callable[[argparse.Namespace], int]:
+def no_notes(ws: workspace.Workspace) -> str:
+    """What a command that reads the notes says when there are none."""
+    return (f"There are no notes in {sourcedb.notes_folder(ws)}. Put them there as Markdown files, or name another "
+            f"folder with [notes] folder in {ws.config_path}.")
+
+
+# What a command reads, when having none of it leaves it nothing to do: the notes, or the notes and drafts both. With
+# nothing to work on, a command exits as it would have and says so on stderr, so "0 found" isn't read as "all clear".
+NOTES = "notes"
+WRITTEN = "notes and drafts"
+
+
+def _shed(run: Callable[[workspace.Workspace, sqlite3.Connection, argparse.Namespace], int],
+          reads: str = "") -> Callable[[argparse.Namespace], int]:
     """A command that works on the workspace's source database: find the workspace, open the database, close it."""
     def command(args: argparse.Namespace) -> int:
-        found = workspace.find()
+        found = checked_workspace()
         with contextlib.closing(sourcedb.connect(found)) as con:
-            return run(found, con, args)
+            code = run(found, con, args)
+        if reads and not sourcedb.note_files(found) and (reads == NOTES or not overlap.draft_files(found)):
+            print(no_notes(found) if reads == NOTES else
+                  f"There are no notes in {sourcedb.notes_folder(found)} and no drafts in {overlap.drafts_folder(found)}, "
+                  "so there was nothing to read.", file=sys.stderr)
+        return code
     return command
 
 
@@ -95,8 +127,7 @@ def cmd_sources(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse
     notes = sourcedb.note_files(ws)
     print(f"{plural(sourcedb.record_sources(ws, con), 'distinct URL')} cited in {plural(len(notes), 'note')}")
     if not notes:
-        print(f"There are no notes in {sourcedb.notes_folder(ws)}. Put them there as Markdown files, or name another "
-              f"folder with [notes] folder in {ws.config_path}.", file=sys.stderr)
+        print(no_notes(ws), file=sys.stderr)
     return 0
 
 
@@ -134,7 +165,7 @@ def cmd_sec(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Nam
     if not sourcedb.companies(ws):
         print(f"No companies to load. List them under [[sec.company]] in {ws.config_path}, each with a cik and a name.",
               file=sys.stderr)
-        return 1
+        return 0
     failed = sourcedb.load_sec(ws, con)
     if failed:
         print(f"{plural(failed, 'request')} to the SEC failed. Check each cik in {ws.config_path}.", file=sys.stderr)
@@ -176,9 +207,11 @@ def cmd_figures(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse
             continue
         if decision:
             shown += f"\n    {waivers.lapsed_message(decision)}"
-        findings.append(history.Finding(known, shown))
+        findings.append(history.Finding(known, shown, "figure not confirmed"))
     changes = history.compare(con, "figures", findings, accepted)
     history.report(changes, findings, args.all)
+    if waived:
+        print(f"Waived ({len(waived)}):")
     for line in waived:
         print(line)
     print(f"{plural(len(findings), 'figure')} not confirmed, {len(waived)} waived; {changes.summary()}")
@@ -193,7 +226,7 @@ def cmd_claims(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.
     claims = ws.root / "checks" / "xbrl_claims.csv"
     if not claims.is_file():
         print(f"No claims to check: {claims} doesn't exist.", file=sys.stderr)
-        return 1
+        return 0
     try:
         counts = sourcedb.check_claims(ws, con)
     except ValueError as problem:
@@ -241,24 +274,33 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
 
     failed = [r for r in results if r.verdict == research.FAIL]
     findings = [history.Finding(history.fingerprint("check", r.check, r.note, r.status, r.item),
-                                f"  FAIL {r.check} {at(r)} [{','.join(r.keys) or '-'}] {r.item[:90]!r}: {r.detail}")
+                                f"  FAIL {r.check} {at(r)} [{','.join(r.keys) or '-'}] {r.item[:90]!r}: {r.detail}", "failure")
                 for r in failed]
     accepted = [history.fingerprint("check", r.check, r.note, r.status, r.item) for r in results if r.verdict == research.WAIVED]
     changes = history.compare(con, "check", findings, accepted)
     history.report(changes, findings, args.all)
+    # Each group has a heading of its own, so nothing printed after the fixed ones reads as fixed too.
+    waived_lines = [f"  WAIVED {r.check} {at(r)} {r.item[:90]!r}: {r.waiver}" for r in results if r.verdict == research.WAIVED]
+    warning_lines = []
     for r in results:
         if r.verdict == research.WAIVED:
-            print(f"  WAIVED {r.check} {at(r)} {r.item[:90]!r}: {r.waiver}")
-        elif r.check == "waivers":
-            print(f"  WARNING {r.note}:{r.line_no} {r.detail}")
+            continue
+        if r.check == "waivers":
+            warning_lines.append(f"  WARNING {r.note}:{r.line_no} {r.detail}")
         elif r.status == "unused_rule":
-            print(f"  WARNING sections {r.detail}")
+            warning_lines.append(f"  WARNING sections {r.detail}")
         elif r.verdict == research.WARN:
-            print(f"  WARNING {r.check} {at(r)} [{','.join(r.keys) or '-'}] {r.item[:90]!r}: {r.detail}")
+            warning_lines.append(f"  WARNING {r.check} {at(r)} [{','.join(r.keys) or '-'}] {r.item[:90]!r}: {r.detail}")
+    for heading, lines in (("Waived", waived_lines), ("Warnings", warning_lines)):
+        if lines:
+            print(f"{heading} ({len(lines)}):")
+            for line in lines:
+                print(line)
     strict = args.strict or bool(ws.config().get("check", {}).get("strict", False))
     # Not judged is neither a pass nor a failure, so a strict run, where only a pass or a waiver will do, lists each.
     left_open = [r for r in results if r.verdict == research.NOT_JUDGED and r.status not in research.DECLARED]
-    if strict:
+    if strict and left_open:
+        print(f"Not judged ({len(left_open)}):")
         for r in left_open:
             print(f"  NOT JUDGED {r.check} {at(r)} [{','.join(r.keys) or '-'}] {(r.item or r.row_text)[:90]!r}: "
                   f"{r.detail or said(r.status)}")
@@ -278,7 +320,12 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
     print(f"{len(failed)} failed" + (f", {waived} waived" if waived else "") + (f", {plural(warned, 'warning')}" if warned else "")
           + f"; {changes.summary()}")
     print(f"wrote {ws.data / research.REPORT}")
-    if unjudged and not judged:
+    # A run that judged nothing shows nothing, whether no note was found, no line cited a source, or none was fetched.
+    if not sourcedb.note_files(ws):
+        print(f"There are no notes in {sourcedb.notes_folder(ws)}, so there was nothing to check. Put them there as Markdown "
+              f"files, or name another folder with [notes] folder in {ws.config_path}.", file=sys.stderr)
+        return 1
+    if not judged:
         print(f"Nothing in the notes was judged against a source, so this run shows nothing about them. Cite a source on "
               f"each row, then run `{identity.SLUG} fetch`.", file=sys.stderr)
         return 1
@@ -294,11 +341,16 @@ def cmd_assay(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
 
 
 def cmd_search(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
-    try:
-        found = sourcedb.search(con, args.terms, sourcedb.citing(ws, con))
-    except sqlite3.OperationalError:
-        print(f"There's no index to search yet. Run `{identity.SLUG} index` first.", file=sys.stderr)
+    # An index older than the text would miss what was loaded since, and a figure would look absent from every source.
+    if not con.execute("SELECT 1 FROM documents LIMIT 1").fetchone():
+        print(f"There's no text to search yet. Run `{identity.SLUG} fetch`, or `{identity.SLUG} import-text` for pages "
+              "gathered by hand.", file=sys.stderr)
         return 1
+    if not sourcedb.index_is_current(con):
+        documents, _ = sourcedb.build_index(con)
+        print(f"The index was missing or older than the text, so it was built first ({plural(documents, 'document')}).",
+              file=sys.stderr)
+    found = sourcedb.search(con, args.terms, sourcedb.citing(ws, con))
     # A passage is a source's own words. Each is printed on one line with what a terminal would act on taken out, and
     # marked as the source's, so neither a terminal nor whoever reads this takes it as anything but text to check.
     for hit in found:
@@ -351,9 +403,9 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", metavar="command")
 
     def database_command(name: str, run: Callable[[workspace.Workspace, sqlite3.Connection, argparse.Namespace], int],
-                         says: str) -> argparse.ArgumentParser:
+                         says: str, reads: str = "") -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=says, description=says[0].upper() + says[1:] + ".")
-        command.set_defaults(run=_shed(run))
+        command.set_defaults(run=_shed(run, reads))
         return command
 
     where = commands.add_parser("where", help="print the workspace in use", description="Print the workspace in use, and what named it.")
@@ -366,7 +418,7 @@ def build_parser() -> argparse.ArgumentParser:
     init.set_defaults(run=cmd_init)
 
     database_command("sources", cmd_sources, "read the notes and record every URL they cite")
-    fetch = database_command("fetch", cmd_fetch, "download each cited source once and extract its text")
+    fetch = database_command("fetch", cmd_fetch, "download each cited source once and extract its text", NOTES)
     fetch.add_argument("--retry-failed", action="store_true", help="try again the URLs that failed last time")
     fetch.add_argument("--reread", action="store_true",
                        help="fetch nothing; read the text again from the copy kept of every page, as this version reads a page")
@@ -377,12 +429,12 @@ def build_parser() -> argparse.ArgumentParser:
     local.add_argument("path", help="the file; it's copied into the workspace, read, and never run")
     local.add_argument("--key", required=True, help="the source key it stands behind, such as S7")
     local.add_argument("--note", help="the note whose key it is, when more than one could be")
-    database_command("inventory", inventory.run, "list every source with its status, hash, size and the lines that cite it")
+    database_command("inventory", inventory.run, "list every source with its status, hash, size and the lines that cite it", NOTES)
     database_command("sec", cmd_sec, "load SEC structured facts and filing lists for the workspace's companies")
     database_command("index", cmd_index, "build the full-text index over the fetched sources")
     search = database_command("search", cmd_search, "search the fetched sources for words or a number")
     search.add_argument("terms", nargs="+", help="every one must appear, such as: 386,154")
-    figures = database_command("figures", cmd_figures, "look for each figure in the notes in the source its row cites")
+    figures = database_command("figures", cmd_figures, "look for each figure in the notes in the source its row cites", NOTES)
     figures.add_argument("--all", action="store_true", help="list every figure not found, not only the ones new since the last run")
     database_command("claims", cmd_claims, "compare checks/xbrl_claims.csv with the SEC's structured facts, and warn of the "
                      "notes' workings that the facts as filed don't give to the place written")
@@ -395,11 +447,11 @@ def build_parser() -> argparse.ArgumentParser:
     checked.add_argument("--strict", action="store_true",
                          help="exit 1 on a warning or anything not judged, as well as a failure, unless a waiver accepts it; "
                               "workspace.toml's [check] strict = true does the same")
-    database_command("citations", citations.run, "check that every source key a note cites has a Sources entry with a URL that was fetched")
-    database_command("quotes", quotes.run, "check that each quotation in the notes appears word for word in a source it cites")
-    database_command("arithmetic", arithmetic.run, "check that each worked-out figure's arithmetic reproduces from the working beside it")
-    database_command("conflicts", conflicts.run, "find figures another source states differently for the same label and period")
-    database_command("consistency", consistency.run, "find a measure the notes and drafts state differently in two places")
+    database_command("citations", citations.run, "check that every source key a note cites has a Sources entry with a URL that was fetched", NOTES)
+    database_command("quotes", quotes.run, "check that each quotation in the notes appears word for word in a source it cites", NOTES)
+    database_command("arithmetic", arithmetic.run, "check that each worked-out figure's arithmetic reproduces from the working beside it", NOTES)
+    database_command("conflicts", conflicts.run, "find figures another source states differently for the same label and period", NOTES)
+    database_command("consistency", consistency.run, "find a measure the notes and drafts state differently in two places", WRITTEN)
     shared = database_command("overlap", overlap.run, "find passages a draft shares word for word with a fetched source")
     shared.add_argument("--min-words", type=int,
                         help="the shortest shared run to report; 12 unless workspace.toml's [drafts] min_words says otherwise")
@@ -416,7 +468,7 @@ def build_parser() -> argparse.ArgumentParser:
     reviewed.add_argument("--port", type=int, default=identity.PORT, help=f"the port to serve on; {identity.PORT} unless taken")
     reviewed.add_argument("--no-open", action="store_true", help="print the page's address without opening a browser")
     reviewed.set_defaults(run=cmd_review)
-    database_command("names", names.run, "list each proper name the notes and drafts spell more than one way, with where")
+    database_command("names", names.run, "list each proper name the notes and drafts spell more than one way, with where", WRITTEN)
     proofed = database_command("proof", proof.run, "check each draft's citations against its reference list and sources, its "
                                "cross-references, exhibits and table sums, and look for personal data")
     proofed.add_argument("--all", action="store_true", help="list the passes given with a reason too, such as a figure traced to the notes' working")

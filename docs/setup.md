@@ -248,6 +248,8 @@ drillcore sources && drillcore fetch && drillcore check
 
 Every report goes to the workspace's `data/` folder as CSV. `check`, `citations`, `quotes`, `arithmetic`, `claims`, `conflicts`, `consistency`, `names`, `overlap`, `assay`, `proof` and `recheck` exit 1 when they find a problem, and `trace` when no chain reaches a stored passage, so any of them can stop a script. `figures`, `newer` and `inventory` only report.
 
+With nothing to work on, such as no notes, no drafts, no `checks/xbrl_claims.csv` or no `[[sec.company]]`, a command exits 0 and says so on stderr, so a script carries on but the run doesn't read as all clear. A few exit 1 instead, because an empty run is the problem there: `check` when it judged nothing, `search` when there's no text to search, and `import-text` when there's no file of gathered text to load.
+
 A PDF fetched by an earlier version was read without its pages, so a page pinpoint on it isn't judged. `drillcore fetch --reread` reads it again with them.
 
 `--reread` reads every copy as this version reads a page, so a page kept by a version that read what the page hides loses that text, and a row that passed on it then fails. Run `check` before and after, and keep a copy of `data/drillcore.db` first: the earlier text can't be read again. A page whose words a script lays out reads as no text at all. Gather its text by hand and load it with `import-text`; `--reread` leaves text loaded that way as it is.
