@@ -11,6 +11,7 @@ from . import (
     __version__,
     arithmetic,
     citations,
+    codedocs,
     conflicts,
     consistency,
     evidence,
@@ -469,6 +470,16 @@ def build_parser() -> argparse.ArgumentParser:
     reviewed.add_argument("--no-open", action="store_true", help="print the page's address without opening a browser")
     reviewed.set_defaults(run=cmd_review)
     database_command("names", names.run, "list each proper name the notes and drafts spell more than one way, with where", WRITTEN)
+    documented = commands.add_parser(
+        "codedocs", help="check documentation written about a code base against the code: names, signatures, defaults, "
+        "return types, files and flags", description="Check documentation written about a code base against the code. "
+        "Each name, signature, default, return type, path and flag the doc writes in code is held to what the Python "
+        "source defines. Nothing in the doc or the code is run, and no workspace is needed.")
+    documented.add_argument("docs", nargs="+", help="Markdown docs to check")
+    documented.add_argument("--code", default=".", help="the folder holding the code; the current folder if left out")
+    documented.add_argument("--csv", help="also write every claim judged, passes included, to this CSV file")
+    documented.add_argument("--strict", action="store_true", help="exit 1 on a warning as well as a failure")
+    documented.set_defaults(run=codedocs.run)
     proofed = database_command("proof", proof.run, "check each draft's citations against its reference list and sources, its "
                                "cross-references, exhibits and table sums, and look for personal data")
     proofed.add_argument("--all", action="store_true", help="list the passes given with a reason too, such as a figure traced to the notes' working")
