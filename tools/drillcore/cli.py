@@ -29,6 +29,7 @@ from . import (
     references,
     research,
     review_server,
+    settings,
     sourcedb,
     trace,
     waivers,
@@ -77,15 +78,28 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def checked_workspace() -> workspace.Workspace:
+    """The workspace in use, its settings checked first: each key that isn't a setting is a warning, and a value of the
+    wrong kind stops the command, since reading it as something else would pass what it was set to catch."""
+    found = workspace.find()
+    warned, wrong = settings.review(found.config())
+    for warning in warned:
+        print(f"{found.config_path}: {warning}", file=sys.stderr)
+    if wrong:
+        raise workspace.WorkspaceError(f"{found.config_path} has settings that can't be used:\n"
+                                       + "\n".join(f"  {problem}" for problem in wrong) + "\nFix them and run the command again.")
+    return found
+
+
 def cmd_review(args: argparse.Namespace) -> int:
     """Serve the review page for the workspace in use. It opens the database for each request, not once."""
-    return review_server.run(workspace.find(), args)
+    return review_server.run(checked_workspace(), args)
 
 
 def _shed(run: Callable[[workspace.Workspace, sqlite3.Connection, argparse.Namespace], int]) -> Callable[[argparse.Namespace], int]:
     """A command that works on the workspace's source database: find the workspace, open the database, close it."""
     def command(args: argparse.Namespace) -> int:
-        found = workspace.find()
+        found = checked_workspace()
         with contextlib.closing(sourcedb.connect(found)) as con:
             return run(found, con, args)
     return command

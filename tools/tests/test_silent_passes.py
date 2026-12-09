@@ -1,15 +1,17 @@
 """Runs that used to pass, or say nothing, when there was nothing behind them: `check` with no notes or nothing to judge,
 a `search` of an index older than the text, and commands with nothing to work on. Every workspace here is a throwaway."""
 import os
+import re
 import shutil
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from support import WORKSPACE, run_cli
 
-from drillcore import identity
+from drillcore import identity, settings
 
 
 class Workspaces(unittest.TestCase):
@@ -52,6 +54,85 @@ class CheckWithNothingToJudge(Workspaces):
         _, err, code = run_cli("check")
         self.assertEqual(code, 1)
         self.assertIn("Nothing in the notes was judged against a source", err)
+
+
+class MisspelledSettings(Workspaces):
+    """Every key and type workspace.toml may hold is known, so a slip in one is reported, never read as nothing."""
+
+    def settings(self, text: str) -> None:
+        config = self.root / identity.CONFIG
+        config.write_text(config.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8")
+
+    def test_a_misspelled_key_warns_and_names_the_nearest(self):
+        self.settings('[assay]\nforbiden = ["Harbor Arms"]\n')
+        _, err, _ = run_cli("assay")
+        self.assertIn("[assay] forbiden isn't a setting", err)
+        self.assertIn("did you mean forbidden?", err)
+
+    def test_a_misspelled_table_warns_on_any_command(self):
+        self.settings("[chek]\nstrict = true\n")
+        _, err, _ = run_cli("sources")
+        self.assertIn("[chek] isn't a setting", err)
+        self.assertIn("did you mean check?", err)
+
+    def test_a_key_in_a_list_of_tables_is_checked(self):
+        self.settings('[[sec.company]]\ncik = 9999998\nnmae = "Harbor Arms"\n')
+        _, err, _ = run_cli("sources")
+        self.assertIn("[[sec.company]] nmae isn't a setting", err)
+
+    def test_a_value_of_the_wrong_type_is_an_error(self):
+        self.settings('[check]\nstrict = "no"\n')
+        _, err, code = run_cli("check")
+        self.assertEqual(code, 1)
+        self.assertIn("[check] strict", err)
+        self.assertIn("must be true or false", err)
+        self.assertNotIn("held to a source", err)
+
+    def test_a_list_holding_the_wrong_thing_is_an_error(self):
+        self.settings("[names]\npreferred = [1, 2]\n")
+        _, err, code = run_cli("names")
+        self.assertEqual(code, 1)
+        self.assertIn("[names] preferred", err)
+
+    def test_a_number_where_a_table_goes_is_an_error(self):
+        config = self.root / identity.CONFIG
+        config.write_text("assay = 3\n" + config.read_text(encoding="utf-8"), encoding="utf-8")
+        _, err, code = run_cli("sources")
+        self.assertEqual(code, 1)
+        self.assertIn("assay", err)
+
+    def test_the_example_settings_are_all_known(self):
+        _, err, code = run_cli("sources")
+        self.assertEqual(code, 0)
+        self.assertNotIn("isn't a setting", err)
+
+
+class SettingsReference(unittest.TestCase):
+    """The commented settings in the example's workspace.toml are the reference until there's one of its own (#11). It
+    and the list the code checks against can't drift apart."""
+
+    def documented(self) -> dict:
+        text = (WORKSPACE / identity.CONFIG).read_text(encoding="utf-8")
+        live = [line for line in text.splitlines() if not line.startswith("#")]
+        commented = [line[4:] for line in text.splitlines() if line.startswith("#   ")]
+        return tomllib.loads("\n".join(live + commented))
+
+    def test_every_documented_setting_is_known_and_well_typed(self):
+        warnings, errors = settings.review(self.documented())
+        self.assertEqual((warnings, errors), ([], []))
+
+    def test_every_known_setting_is_documented(self):
+        documented = set(settings.paths(self.documented()))
+        self.assertEqual(sorted(set(settings.paths(settings.SCHEMA)) - documented), [])
+
+    def test_every_setting_the_code_reads_is_known(self):
+        known = set(settings.paths(settings.SCHEMA))
+        read = set()
+        for path in (Path(__file__).resolve().parents[1] / "drillcore").glob("*.py"):
+            for chain in re.findall(r"config\(\)((?:\.get\(\"[a-z_]+\"[^)]*\))+)", path.read_text(encoding="utf-8")):
+                read.add(".".join(re.findall(r'\.get\("([a-z_]+)"', chain)))
+        self.assertTrue(read)
+        self.assertEqual(sorted(read - known), [])
 
 
 if __name__ == "__main__":
