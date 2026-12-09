@@ -20,7 +20,8 @@ class Workspaces(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name) / "workspace"
+        # Resolved, as the workspace resolves it: on Windows the temporary folder can be given in its short form.
+        self.root = Path(folder.name).resolve() / "workspace"
         shutil.copytree(WORKSPACE, self.root, ignore=shutil.ignore_patterns("data"))
         (self.root / "data").mkdir()
         patch = mock.patch.dict(os.environ, {identity.HOME_VARIABLE: str(self.root)})
