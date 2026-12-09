@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import WORKSPACE, run_cli
+from support import CODE_ROOT, WORKSPACE, run_cli
 
 from drillcore import identity, settings
 
@@ -97,6 +97,40 @@ class SearchOfAStaleIndex(Workspaces):
         out, err, _ = run_cli("search", "386,154")
         self.assertIn("1 document(s) matched", out)
         self.assertNotIn("built again", err)
+
+
+class NothingToDo(Workspaces):
+    """One rule for a command with nothing to work on: it exits 0 and says so on stderr. Only `check`, which a run that
+    judged nothing can't pass, and `search`, which can't look in text that isn't there, exit 1."""
+
+    def setUp(self):
+        super().setUp()
+        for note in (self.root / "research").glob("*.md"):
+            note.unlink()
+        shutil.rmtree(self.root / "drafts")
+        (self.root / "checks" / "xbrl_claims.csv").unlink()
+        config = self.root / identity.CONFIG
+        text = config.read_text(encoding="utf-8")
+        config.write_text(text[:text.index("[[sec.company]]")], encoding="utf-8")
+
+    def test_each_command_with_nothing_to_do_exits_0_and_says_so(self):
+        for command in ("sources", "fetch", "sec", "claims", "figures", "citations", "quotes", "arithmetic", "conflicts",
+                        "consistency", "names", "inventory", "overlap", "assay", "proof", "evidence", "recheck", "newer"):
+            with self.subTest(command=command):
+                _, err, code = run_cli(command)
+                self.assertEqual(code, 0)
+                self.assertTrue(err.strip(), f"{command} said nothing on stderr")
+
+    def test_check_and_search_with_nothing_exit_1(self):
+        for command in (("check",), ("search", "anything")):
+            with self.subTest(command=command[0]):
+                _, err, code = run_cli(*command)
+                self.assertEqual(code, 1)
+                self.assertTrue(err.strip())
+
+    def test_the_setup_guide_states_the_rule(self):
+        guide = (CODE_ROOT / "docs" / "setup.md").read_text(encoding="utf-8")
+        self.assertIn("With nothing to work on", guide)
 
 
 class MisspelledSettings(Workspaces):
