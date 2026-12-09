@@ -210,6 +210,8 @@ def cmd_figures(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse
         findings.append(history.Finding(known, shown, "figure not confirmed"))
     changes = history.compare(con, "figures", findings, accepted)
     history.report(changes, findings, args.all)
+    if waived:
+        print(f"Waived ({len(waived)}):")
     for line in waived:
         print(line)
     print(f"{plural(len(findings), 'figure')} not confirmed, {len(waived)} waived; {changes.summary()}")
@@ -340,13 +342,13 @@ def cmd_assay(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
 
 def cmd_search(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
     # An index older than the text would miss what was loaded since, and a figure would look absent from every source.
+    if not con.execute("SELECT 1 FROM documents LIMIT 1").fetchone():
+        print(f"There's no text to search yet. Run `{identity.SLUG} fetch`, or `{identity.SLUG} import-text` for pages "
+              "gathered by hand.", file=sys.stderr)
+        return 1
     if not sourcedb.index_is_current(con):
         documents, _ = sourcedb.build_index(con)
-        if not documents:
-            print(f"There's no text to search yet. Run `{identity.SLUG} fetch`, or `{identity.SLUG} import-text` for pages "
-                  "gathered by hand.", file=sys.stderr)
-            return 1
-        print(f"The index was older than the text, so it was built again first ({plural(documents, 'document')}).",
+        print(f"The index was missing or older than the text, so it was built first ({plural(documents, 'document')}).",
               file=sys.stderr)
     found = sourcedb.search(con, args.terms, sourcedb.citing(ws, con))
     # A passage is a source's own words. Each is printed on one line with what a terminal would act on taken out, and

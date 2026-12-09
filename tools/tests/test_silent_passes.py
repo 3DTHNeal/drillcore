@@ -72,7 +72,7 @@ class SearchOfAStaleIndex(Workspaces):
         out, err, code = run_cli("search", "386,154")
         self.assertEqual(code, 0)
         self.assertIn("1 document(s) matched", out)
-        self.assertIn("built again", err)
+        self.assertIn("was built first", err)
 
     def test_search_after_new_text_finds_it(self):
         self.load("https://example.com/a.html", "Orders were 386,154 units.")
@@ -80,7 +80,7 @@ class SearchOfAStaleIndex(Workspaces):
         self.load("https://example.com/b.html", "Staff were 1,757 at year end.")
         out, err, _ = run_cli("search", "1,757")
         self.assertIn("1 document(s) matched", out)
-        self.assertIn("built again", err)
+        self.assertIn("was built first", err)
 
     def test_text_replaced_in_place_is_searched_as_it_is_now(self):
         self.load("https://example.com/a.html", "Orders were 386,154 units.")
@@ -91,17 +91,23 @@ class SearchOfAStaleIndex(Workspaces):
         out, _, _ = run_cli("search", "999,999")
         self.assertIn("1 document(s) matched", out)
 
+    def test_search_of_an_empty_index_fails(self):
+        run_cli("index")
+        _, err, code = run_cli("search", "anything")
+        self.assertEqual(code, 1)
+        self.assertIn("no text to search yet", err)
+
     def test_a_current_index_isnt_built_again(self):
         self.load("https://example.com/a.html", "Orders were 386,154 units.")
         run_cli("index")
         out, err, _ = run_cli("search", "386,154")
         self.assertIn("1 document(s) matched", out)
-        self.assertNotIn("built again", err)
+        self.assertNotIn("was built first", err)
 
 
 class NothingToDo(Workspaces):
-    """One rule for a command with nothing to work on: it exits 0 and says so on stderr. Only `check`, which a run that
-    judged nothing can't pass, and `search`, which can't look in text that isn't there, exit 1."""
+    """One rule for a command with nothing to work on: it exits 0 and says so on stderr. `check`, which a run that judged
+    nothing can't pass, `search`, which can't look in text that isn't there, and `import-text` with no file to load exit 1."""
 
     def setUp(self):
         super().setUp()
@@ -141,10 +147,11 @@ class MisspelledSettings(Workspaces):
         config.write_text(config.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8")
 
     def test_a_misspelled_key_warns_and_names_the_nearest(self):
-        self.settings('[assay]\nforbiden = ["Harbor Arms"]\n')
-        _, err, _ = run_cli("assay")
-        self.assertIn("[assay] forbiden isn't a setting", err)
-        self.assertIn("did you mean forbidden?", err)
+        self.settings('[names]\nprefered = ["Northbridge Robotics"]\n')
+        _, err, code = run_cli("names")
+        self.assertEqual(code, 0)
+        self.assertIn("[names] prefered isn't a setting", err)
+        self.assertIn("did you mean preferred?", err)
 
     def test_a_misspelled_table_warns_on_any_command(self):
         self.settings("[chek]\nstrict = true\n")
@@ -156,6 +163,14 @@ class MisspelledSettings(Workspaces):
         self.settings('[[sec.company]]\ncik = 9999998\nnmae = "Harbor Arms"\n')
         _, err, _ = run_cli("sources")
         self.assertIn("[[sec.company]] nmae isn't a setting", err)
+
+    def test_an_unknown_key_in_the_assay_is_an_error(self):
+        # [assay] is the gate that keeps confidential names out of a draft: a slip there can't be let run.
+        self.settings('[assay]\nforbiden = ["Harbor Arms"]\n')
+        _, err, code = run_cli("sources")
+        self.assertEqual(code, 1)
+        self.assertIn("[assay] forbiden isn't a setting", err)
+        self.assertIn("did you mean forbidden?", err)
 
     def test_a_value_of_the_wrong_type_is_an_error(self):
         self.settings('[check]\nstrict = "no"\n')
@@ -208,6 +223,16 @@ class SettingsReference(unittest.TestCase):
         for path in (Path(__file__).resolve().parents[1] / "drillcore").glob("*.py"):
             for chain in re.findall(r"config\(\)((?:\.get\(\"[a-z_]+\"[^)]*\))+)", path.read_text(encoding="utf-8")):
                 read.add(".".join(re.findall(r'\.get\("([a-z_]+)"', chain)))
+        # Keys read through a module's own helper, each from the table it reads: [assay] in judge, [proof] in proof,
+        # [drafts] in overlap.
+        helpers = {"judge.py": ("assay", r'(?:strings|found\.get)\("([a-z_]+)"'),
+                   "proof.py": ("proof", r'(?:strings|files|found\.get)\("([a-z_]+)"'),
+                   "overlap.py": ("drafts", r'settings\(ws\)\.get\("([a-z_]+)"')}
+        folder = Path(__file__).resolve().parents[1] / "drillcore"
+        for name, (table, pattern) in helpers.items():
+            found = re.findall(pattern, (folder / name).read_text(encoding="utf-8"))
+            self.assertTrue(found, name)
+            read |= {f"{table}.{key}" for key in found}
         self.assertTrue(read)
         self.assertEqual(sorted(read - known), [])
 

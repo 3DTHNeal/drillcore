@@ -3,8 +3,9 @@
 TOML reads a misspelled key as a key of its own, so without a list of the real ones `[assay] forbiden` would be read as
 no confidential names at all, and `[chek] strict` as no strict run, each without a word. Each command checks the
 settings against this list before it runs: a key it doesn't know is a warning naming the nearest one it does, and a
-value of the wrong kind is an error, as a syntax error is. The modules that read a setting still check what it holds
-(that a pattern compiles, that a file exists); this checks only that it's there by its right name and of its kind.
+value of the wrong kind is an error, as a syntax error is, and so is an unknown key in `[assay]` (`STRICT_TABLES`).
+The modules that read a setting still check what it holds (that a pattern compiles, that a file exists); this checks
+only that it's there by its right name and of its kind.
 
 The commented settings in example/workspace.toml document the same list, and a test holds the two together.
 """
@@ -83,6 +84,11 @@ def _table(path: tuple[str, ...], listed: bool) -> str:
     return f"[[{'.'.join(path)}]]" if listed else f"[{'.'.join(path)}]"
 
 
+# Tables where a key that isn't a setting is an error, not a warning: `[assay]` keeps confidential names out of a draft,
+# so `forbiden` read as nothing would let the gate pass every one of them.
+STRICT_TABLES = frozenset({("assay",), ("assay", "allowed"), ("assay", "accept_addresses")})
+
+
 def _review(value: object, spec: object, path: tuple[str, ...], listed: bool,
             warnings: list[str], errors: list[str]) -> None:
     if isinstance(spec, dict):
@@ -95,7 +101,10 @@ def _review(value: object, spec: object, path: tuple[str, ...], listed: bool,
                 hint = f"; did you mean {near[0]}?" if near else f". {_table(path, listed) if path else 'The top level'} takes " \
                     f"{', '.join(spec)}."
                 what = _table((*path, key), False) if not path else f"{_table(path, listed)} {key}"
-                warnings.append(f"{what} isn't a setting, so it's ignored{hint}")
+                if path in STRICT_TABLES:
+                    errors.append(f"{what} isn't a setting{hint}")
+                else:
+                    warnings.append(f"{what} isn't a setting, so it's ignored{hint}")
                 continue
             _review(given, spec[key], (*path, key), False, warnings, errors)
     elif isinstance(spec, list):

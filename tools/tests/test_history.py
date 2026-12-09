@@ -176,6 +176,16 @@ class RerunsSayWhatTheyHide(Example):
         self.assertTrue(warnings, out)
         self.assertTrue(heading and heading[0] < warnings[0], out)
 
+    def test_waived_figures_have_a_heading_of_their_own(self):
+        self.cli("figures")
+        (self.root / "checks" / "waivers.csv").write_text(
+            "check,note_file,line_no,item,reason,accepted_by,accepted_on\n"
+            "figures,01_northbridge.md,,999.9,Confirmed by phone,A. Researcher,2026-11-11\n", encoding="utf-8")
+        lines = self.cli("figures")[0].splitlines()
+        waived = [at for at, line in enumerate(lines) if " waived [" in line]
+        self.assertTrue(waived)
+        self.assertEqual(lines[waived[0] - 1], f"Waived ({len(waived)}):")
+
     def test_a_failing_rerun_of_assay_says_what_it_hides(self):
         self.cli("assay")
         out, _, code = self.cli("assay")

@@ -1110,7 +1110,8 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
             continue
         changes = history.compare(con, f"assay {r.draft}", findings)
         history.report(changes, findings, bool(getattr(args, "all", False)))
-        if getattr(args, "all", False):
+        if getattr(args, "all", False) and passed:
+            print(f"Passed with a reason ({len(passed)}):")
             for line in passed:
                 print(line)
         print(f"{r.draft}: {r.verdict.upper()} ({r.detail}), seal {r.item[:12]}")
