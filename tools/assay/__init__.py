@@ -15,6 +15,7 @@ that: nothing here may import from outside this package except a short list of s
 - `titles`: titles and credentials put together from real words, which no title of the evidence gives whole.
 - `claims`: unsupported claims, and when a sentence names one only to deny it.
 - `links`: web addresses, domains and emails the sources don't write.
+- `binding`: each figure held to the facts a passage cites, read by their ids, rather than to any fact anywhere.
 - `seal`: hashes that tie a verdict to the exact text, sources and rules it judged, and to this version of the checker.
 
 A tool builds its own gate from these, adding the rules particular to what it writes.
@@ -30,5 +31,6 @@ A tool builds its own gate from these, adding the rules particular to what it wr
 # space: "212 tests" doesn't approve "212 K". 1.5 reads a multiple in words with a number in it as that multiple in
 # digits ("tenfold" is 10x), no longer reads a count of figures ("the seven figures accepted") as the idiom for a sum,
 # adds `numbers.rounds`, the figure a rounded one comes from, and reads R&D as one word and "Executive MBA" as no title.
-# 1.6 lets a policy read thousands grouped by spaces, 58 000, as one number.
-__version__ = "1.6.0"
+# 1.6 lets a policy read thousands grouped by spaces, 58 000, as one number. 1.7 adds `binding`, each figure held to the
+# facts a passage cites, and reads a fact's id, {#id} at the end of its line, as naming it and stating nothing.
+__version__ = "1.7.0"
