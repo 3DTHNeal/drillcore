@@ -33,6 +33,11 @@ class FactIds(unittest.TestCase):
     def test_an_id_used_twice_is_named(self):
         self.assertEqual(binding.duplicate_ids("- One {#team}\n- Another {#team}\n"), ["team"])
 
+    def test_ids_are_read_whatever_the_line_endings(self):
+        text = "- Led the team {#q3-team}\r\n- Shipped it\r\n"
+        self.assertNotIn("3", factbank.claimable(text))
+        self.assertEqual(binding.fact_ids(text), {"q3-team": "- Led the team"})
+
     def test_ids_approve_nothing_as_evidence(self):
         text = "- Shipped it {#launch-12}\n"
         self.assertNotIn("12", factbank.claimable(text))
