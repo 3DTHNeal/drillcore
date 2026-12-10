@@ -68,8 +68,10 @@ the same word list and the same five-letter match, so the two read a figure's la
 - *What it can't do.* A sentence that shares any describing word with a line holding the figure passes, so "revenue
   from orders was $551.1M" passes against a revenue line whatever orders are. A figure of fewer than three digits, or a
   percentage of fewer than two, stands in too many lines to say anything and isn't judged.
-- *Citing, for a drafter that can.* Pyrite's drafter is a model, which can be asked to cite. The assay's
-  `numbers.holds` says whether one fact's evidence supports one figure, which is what a check of a cited fact needs.
+- *Citing, for a drafter that can.* Pyrite's drafter is a model, which can be asked to cite. A fact bank names each
+  fact with an id at the end of its line, `{#hil-bench}`, which states nothing and so approves nothing, and
+  `binding.unbound` holds each figure of a passage to the facts the passage cites: a figure none of them holds, at the
+  same value and scale, is a finding. How a draft writes a citation, and what counts as one passage, stay the caller's.
 
 ## A semantic layer that can only add blocks
 
