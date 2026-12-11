@@ -3,7 +3,10 @@ written as HTML, figures given a direction, notes a later note replaces, drafts 
 to what they're about. Every note, draft and source here is made up, in a throwaway copy of the example workspace."""
 import unittest
 
-from support import write_docx  # noqa: F401  (support sets up the throwaway workspace before drillcore is imported)
+from support import (
+    CODE_ROOT,
+    write_docx,  # noqa: F401  (support sets up the throwaway workspace before drillcore is imported)
+)
 
 from drillcore import judge
 from test_judge import Judged
@@ -14,7 +17,7 @@ class CodeInADraft(Judged):
 
     def test_a_dotted_name_in_a_code_span_is_code_not_a_domain(self):
         self.draft("# Draft\n\n| `src/app.py` | `Flask.run` | `AppContext.pop` |\n\n"
-                   "It calls `os.path.join` and `View.as_view.view` through `src/flask/views.py:View.as_view.view`.\n")
+                   "It calls `os.path.join()` and `View.as_view.view` through `src/flask/views.py:View.as_view.view`.\n")
         self.assertEqual(self.problems("links"), [])
 
     def test_a_web_address_in_a_code_span_is_still_judged(self):
@@ -97,7 +100,7 @@ class Direction(Judged):
         self.draft("# Draft\n\nRevenue rose 3.7% in the year, and orders grew 12.5%.\n")
         [(item, detail)] = self.warned()
         self.assertEqual(item, "3.7%")
-        self.assertIn("the notes give it as -3.7%", detail)
+        self.assertIn("the notes give it as a fall", detail)
         self.assertIn("01_northbridge.md:22 and 1 more", detail)
 
     def test_a_rise_in_the_notes_stated_as_a_fall_is_a_warning(self):
@@ -193,6 +196,9 @@ class Scopes(Judged):
         (self.ws.root / "research" / "lens_b.md").write_text(LENS_B, encoding="utf-8")
         self.settings('[[assay.scope]]\ndrafts = ["a-*.md"]\nnotes = ["lens_a.md"]\n\n'
                       '[[assay.scope]]\ndrafts = ["b-*", "home.md"]\nnotes = ["lens_b.md", "lens_a.md"]')
+        # A scope whose drafts pattern matches no draft is refused, so each has one to match.
+        for name in ("a-0.md", "b-0.md", "home.md"):
+            self.draft("# Placeholder\n", name=name)
 
     def test_a_draft_in_a_scope_is_held_to_its_notes_alone(self):
         self.draft("# A on alpha\n\nalpha's share was 41.0%, and 77.7% elsewhere; revenue was $551.1M.\n", name="a-alpha.md")
@@ -279,6 +285,142 @@ class AboutWhat(Judged):
             'entities = ["scipy", "pandas", "numpy"]', "entities = []"), encoding="utf-8")
         self.draft("# Draft\n\n41% of scipy's pulled functions moved.\n")
         self.assertEqual(self.warned(), [])
+
+
+class ReviewFindings(Judged):
+    """What the adversarial review and QA found in this work, each kept as a test so it stays fixed."""
+
+    def fails(self, check="numbers"):
+        return [item for _, verdict, item in self.problems(check) if verdict == judge.FAIL]
+
+    def warned(self, marker):
+        return [r.item for r in self.results("numbers") if r.verdict == judge.WARN and marker in r.detail]
+
+    # HTML a browser shows in full, which the reader must read in full.
+    def test_a_table_without_its_optional_end_tags_keeps_every_cell_and_what_follows(self):
+        self.draft("<h1>D</h1><table><tr><th>Item<th>Value</tr><tr><td>Revenue<td>$560M</tr></table>"
+                   "<p>Costs were $888.8M.</p>", name="p.html")
+        self.assertEqual(self.fails(), ["$560M", "$888.8M"])
+
+    def test_a_nested_table_keeps_the_outer_row(self):
+        self.draft("<table><tr><td>Revenue $560M<table><tr><td>inner 551.1</td></tr></table></td></tr></table>",
+                   name="p.html")
+        self.assertEqual(self.fails(), ["$560M"])
+
+    def test_cells_holding_paragraphs_stay_in_their_row(self):
+        self.draft("<table><tr><td><p>Item</p></td><td><p>Value</p></td></tr>"
+                   "<tr><td><p>Revenue</p></td><td><p>multi</p><p>$560M</p></td></tr></table>", name="p.html")
+        self.assertEqual(self.fails(), ["$560M"])
+
+    def test_svg_text_is_read(self):
+        self.draft('<h1>D</h1><p>Chart below.</p><svg><style>.a{}</style><text x="1" y="9">Revenue $560M</text></svg>',
+                   name="p.html")
+        self.assertEqual(self.fails(), ["$560M"])
+
+    def test_an_image_s_description_is_read(self):
+        self.draft('<h1>D</h1><p><img src="chart.png" alt="Figure 2: revenue of $560M"></p>', name="p.html")
+        self.assertEqual(self.fails(), ["$560M"])
+
+    def test_every_address_a_page_can_send_a_reader_to_is_judged(self):
+        for page in ('<p>Read <a href="https://evil.xyz/login">our page</p>',
+                     '<p>Docs: <code>see <a href="//evil.xyz">here</a></code></p>',
+                     '<head><base href="https://evil.xyz/"></head><p><a href="login">Sign in</a></p>',
+                     '<head><meta http-equiv="refresh" content="0;url=https://evil.xyz/"></head><p>Hi.</p>',
+                     '<img usemap="#m"><map name="m"><area href="https://evil.xyz/" shape="default"></map>',
+                     '<form action="https://evil.xyz/"><button>Go</button></form>',
+                     '<iframe src="https://evil.xyz/frame"></iframe>'):
+            with self.subTest(page):
+                self.draft("<h1>D</h1>" + page, name="p.html")
+                self.assertTrue([item for item in self.fails("links") if "evil.xyz" in item], self.problems("links"))
+
+    # A domain in a code span.
+    def test_a_domain_in_a_code_span_is_judged_unless_it_reads_as_code(self):
+        self.draft("# D\n\nLog in at `paypal-secure.xyz`, `bit.ly`, `evil.ru` or `Evil.xyz`.\n"
+                   "It calls `Flask.run`, `AppContext.pop`, `Visitor.visit`, `View.as_view()` and `src/attr/_make.py:attrs.wrap`.\n")
+        self.assertEqual(self.fails("links"), ["paypal-secure.xyz", "bit.ly", "evil.ru", "Evil.xyz"])
+
+    # Scopes.
+    def test_a_scope_s_drafts_pattern_matches_in_any_case(self):
+        (self.ws.root / "research" / "lens_a.md").write_text(LENS_A, encoding="utf-8")
+        (self.ws.root / "research" / "lens_b.md").write_text(LENS_B, encoding="utf-8")
+        self.settings('[[assay.scope]]\ndrafts = ["alpha-*.md"]\nnotes = ["lens_a.md"]')
+        self.draft("# A\n\nalpha's share was 77.7%.\n", name="Alpha-page.md")
+        self.assertEqual(self.fails(), ["77.7%"])
+
+    def test_a_scope_whose_drafts_or_notes_match_nothing_is_refused_whatever_is_judged(self):
+        (self.ws.root / "research" / "lens_a.md").write_text(LENS_A, encoding="utf-8")
+        self.draft("# A\n\n41.0%.\n", name="alpha-page.md")
+        for scope in ('drafts = ["alpah-*.md"]\nnotes = ["lens_a.md"]', 'drafts = ["alpha-*.md"]\nnotes = ["lens_c.md"]'):
+            with self.subTest(scope):
+                self.ws.config_path.write_text((CODE_ROOT / "example" / "workspace.toml").read_text(encoding="utf-8")
+                                               + f"\n[[assay.scope]]\n{scope}\n", encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    self.results("numbers")
+
+    def test_a_scope_with_no_notes_says_so(self):
+        self.settings('[[assay.scope]]\ndrafts = ["a-*"]')
+        self.draft("# A\n\n41.0%.\n", name="a-1.md")
+        with self.assertRaises(ValueError) as raised:
+            self.results("numbers")
+        self.assertIn("has no notes", str(raised.exception))
+
+    # Superseded notes.
+    def test_superseded_notes_in_a_cycle_are_refused_and_a_chain_names_its_last_note(self):
+        (self.ws.root / "research" / "04_run1.md").write_text(OLD_RUN, encoding="utf-8")
+        (self.ws.root / "research" / "05_run1a.md").write_text(NEW_RUN, encoding="utf-8")
+        (self.ws.root / "research" / "06_run1b.md").write_text("# Run 1b\n\nNothing yet.\n", encoding="utf-8")
+        self.settings('[notes.superseded]\n"04_run1.md" = "05_run1a.md"\n"05_run1a.md" = "06_run1b.md"')
+        self.draft("# D\n\nThe edge over novel pairs was 0.589.\n")
+        [detail] = [r.detail for r in self.results("numbers") if r.verdict == judge.WARN and "superseded" in r.detail]
+        self.assertIn("which 06_run1b.md supersedes", detail)
+        self.ws.config_path.write_text(self.ws.config_path.read_text(encoding="utf-8").replace(
+            '"05_run1a.md" = "06_run1b.md"', '"05_run1a.md" = "04_run1.md"'), encoding="utf-8")
+        with self.assertRaises(ValueError) as raised:
+            self.results("numbers")
+        self.assertIn("cycle", str(raised.exception))
+
+    # Entities.
+    def test_a_comparison_gives_each_figure_the_entity_on_its_side(self):
+        (self.ws.root / "research" / "07_margins.md").write_text(
+            "# Margins\n\n- Alpha Widgets gross margin was 41.2%.\n- Beta Gears gross margin was 37.5%.\n", encoding="utf-8")
+        self.settings('[consistency]\nentities = ["Alpha Widgets", "Beta Gears"]')
+        self.draft("# D\n\nAlpha Widgets' margin of 41.2% beat Beta Gears' 37.5% in 2025.\n")
+        self.assertEqual(self.warned("given here for"), [])
+        self.draft("# D\n\nAlpha Widgets' margin of 37.5% beat Beta Gears' 41.2% in 2025.\n")
+        self.assertEqual(self.warned("given here for"), ["37.5%", "41.2%"])
+
+    def test_the_entities_are_part_of_the_seal(self):
+        (self.ws.root / "research" / "06_repos.md").write_text(REPOS, encoding="utf-8")
+        path = self.draft("# D\n\nscipy moved 8% of the time.\n")
+        self.results("numbers")
+        self.settings('[consistency]\nentities = ["scipy", "pandas"]')
+        self.assertIn("rules", judge.stale(self.ws, self.con, path))
+
+    def test_a_long_word_with_no_slash_is_read_quickly(self):
+        import time
+        figures = " ".join(f"scipy {n}.5%" for n in range(10, 40))
+        (self.ws.root / "research" / "06_repos.md").write_text(REPOS, encoding="utf-8")
+        self.settings('[consistency]\nentities = ["scipy", "pandas"]')
+        self.draft("# D\n\n" + "x" * 10000 + " " + figures + ".\n")
+        began = time.monotonic()
+        self.results("numbers")
+        self.assertLess(time.monotonic() - began, 3)
+
+    # Direction.
+    def test_a_level_after_to_or_from_has_no_direction_and_a_move_against_the_notes_words_does(self):
+        (self.ws.root / "research" / "07_dir.md").write_text(
+            "# Moves\n\n| Item | 2025 |\n|---|---|\n| Inflation | -2.4% |\n| Balance | -$3.2 million |\n"
+            "| Operating margin | -5.2% |\n\nRevenue rose 12.5% in the year.\n", encoding="utf-8")
+        self.draft("# D\n\nInflation rose to -2.4%. The balance fell to -$3.2 million.\n"
+                   "Operating margin improved from -5.2% to 3.4%.\n")
+        self.assertEqual(self.warned("direction"), [])
+        self.draft("# D\n\nRevenue fell 12.5% in the year.\n")
+        self.assertEqual(self.warned("direction"), ["12.5%"])
+
+    # Hashes.
+    def test_a_figure_in_scientific_notation_is_no_hash(self):
+        self.draft("# D\n\nThe count was 5511e10.\n")
+        self.assertEqual(self.fails(), ["5511"])
 
 
 if __name__ == "__main__":

@@ -11,20 +11,36 @@ URLISH = re.compile(rf"https?://|www\.|\b[\w-]{{2,}}\.(?!(?:{FILE_TYPES}|net)\b)
 # well as .com. One your own sources write, such as an employer called Booking.com or a skill called Socket.IO, is yours.
 DOMAIN = re.compile(rf"(?<![\w@.-])((?:[A-Za-z0-9][\w-]*\.)+(?!(?:{FILE_TYPES})\b)[A-Za-z]{{2,24}})(?![\w-]|\.[A-Za-z0-9])")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-# Inside a Markdown code span, a dotted name is code: `Flask.run`, `os.path.join`, `src/app.py:View.as_view`. Code names
-# end in anything, so there it's a domain only when it ends as the commonest sites do, or as the names set aside for
-# examples do. `Evil.org` and `other.com` in a code span are still domains; a full address is judged wherever it stands.
+# Inside a Markdown code span, a dotted name that reads as code is code: `Flask.run`, `AppContext.pop`, `View.as_view`,
+# `parse(...)`, `src/app.py:attrs.wrap`. It reads as code when a part of it has a capital or an underscore, a bracket
+# follows it or a path's slash or colon comes straight before it, and none
+# has a hyphen, which a name in code can't. One that ends as the commonest sites, and the sites most often used to
+# mislead, do (`Evil.xyz`, `other.com`) is still a domain, and so is a dotted name in lowercase alone (`bit.ly`,
+# `os.path`): a name in code and a domain can't be told apart there, so it's judged. A full address is judged wherever
+# it stands.
 CODE_SPAN = re.compile(r"`[^`\n]+`")
-WEB_ENDINGS = frozenset({"com", "net", "org", "edu", "gov", "mil", "int", "io", "ai", "app", "dev", "co", "uk", "us", "eu",
-                         "de", "example", "test", "invalid", "localhost"})
+WEB_ENDINGS = frozenset({
+    "com", "net", "org", "edu", "gov", "mil", "int", "io", "ai", "app", "dev", "co", "uk", "us", "eu", "de", "ru", "cn",
+    "xyz", "ly", "info", "top", "zip", "mov", "me", "biz", "tk", "ml", "ga", "cf", "gq", "online", "site", "click",
+    "link", "shop", "live", "store", "cc", "to", "gg", "tv", "ws", "su", "pw", "icu", "buzz", "club", "cloud", "tech",
+    "page", "sh", "so", "example", "test", "invalid", "localhost"})
+
+
+def _reads_as_code(name: str, before: str, after: str) -> bool:
+    labels = name.split(".")
+    if any("-" in label for label in labels) or labels[-1].lower() in WEB_ENDINGS:
+        return False
+    return (after.startswith("(") or before.endswith((":", "/"))
+            or any("_" in label or any(c.isupper() for c in label) for label in labels))
 
 
 def _code_names_blanked(line: str) -> str:
     """The line with each dotted name inside a code span that reads as code, not as a site, blanked to its length."""
 
     def blank(span: re.Match[str]) -> str:
-        return DOMAIN.sub(lambda name: name.group(0) if name.group(1).rsplit(".", 1)[-1].lower() in WEB_ENDINGS
-                          else " " * len(name.group(0)), span.group(0))
+        text = span.group(0)
+        return DOMAIN.sub(lambda name: " " * len(name.group(0))
+                          if _reads_as_code(name.group(1), text[:name.start()], text[name.end():]) else name.group(0), text)
 
     return CODE_SPAN.sub(blank, line)
 

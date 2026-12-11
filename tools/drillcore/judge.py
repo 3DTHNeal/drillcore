@@ -245,7 +245,7 @@ class Rules:
     def notes_for(self, ws: Workspace, path: Path) -> list[Path] | None:
         """The notes a draft is held to: those of the one scope whose drafts it's among, or None for every note when
         it's in none. Raises ValueError for a draft two scopes claim, or a scope's pattern that names no note."""
-        claimed = [notes for drafts_, notes in self.scopes if any(fnmatch.fnmatchcase(path.name, given) for given in drafts_)]
+        claimed = [notes for drafts_, notes in self.scopes if any(_matches(path.name, given) for given in drafts_)]
         if not claimed:
             return None
         if len(claimed) > 1:
@@ -253,9 +253,28 @@ class Rules:
                              f"{ws.config_path}; a draft is held to one scope's notes, so name it in one.")
         every = note_files(ws)
         for given in claimed[0]:
-            if not any(fnmatch.fnmatchcase(note.name, given) for note in every):
+            if not any(_matches(note.name, given) for note in every):
                 raise ValueError(f"[[assay.scope]] notes {given!r} in {ws.config_path} matches no note in {notes_folder(ws)}.")
-        return [note for note in every if any(fnmatch.fnmatchcase(note.name, given) for given in claimed[0])]
+        return [note for note in every if any(_matches(note.name, given) for given in claimed[0])]
+
+    def check_scopes(self, ws: Workspace, drafts_: list[Path]) -> None:
+        """Raises ValueError for a scope whose patterns match no draft or no note: misspelled, it would leave the drafts
+        it meant held to every note, the very thing a scope is for, without a word."""
+        names = [path.name for path in drafts_]
+        notes = [note.name for note in note_files(ws)]
+        for patterns, notes_ in self.scopes:
+            for given in patterns:
+                if not any(_matches(name, given) for name in names):
+                    raise ValueError(f"[[assay.scope]] drafts {given!r} in {ws.config_path} matches no draft in "
+                                     f"{drafts_folder(ws)}.")
+            for given in notes_:
+                if not any(_matches(name, given) for name in notes):
+                    raise ValueError(f"[[assay.scope]] notes {given!r} in {ws.config_path} matches no note in {notes_folder(ws)}.")
+
+
+def _matches(name: str, pattern: str) -> bool:
+    """Whether a file name matches a scope's pattern, in any case: Windows names files without regard to it."""
+    return fnmatch.fnmatchcase(name.lower(), pattern.lower())
 
 
 
@@ -302,6 +321,9 @@ def scopes(ws: Workspace, found: dict[str, Any]) -> tuple[tuple[tuple[str, ...],
     for entry in given:
         parts = []
         for key in ("drafts", "notes"):
+            if isinstance(entry, dict) and key not in entry:
+                raise ValueError(f"An [[assay.scope]] in {ws.config_path} has no {key}: name its {key} as a file name or "
+                                 "pattern, or a list of them.")
             value = entry.get(key) if isinstance(entry, dict) else None
             listed = [value] if isinstance(value, str) else value
             if not isinstance(listed, list) or not listed or not all(isinstance(one, str) and one.strip() for one in listed):
@@ -512,7 +534,17 @@ def superseded(ws: Workspace) -> dict[str, str]:
                                  f"{notes_folder(ws)}.")
         if old == new:
             raise ValueError(f"[notes.superseded] in {ws.config_path}: {old!r} can't supersede itself.")
-    return dict(given)
+    # A chain, run_1 to run_1a to run_1b, ends at the note nothing supersedes, which is the one a finding names.
+    latest: dict[str, str] = {}
+    for old in given:
+        seen, at = [old], given[old]
+        while at in given:
+            if at in seen:
+                raise ValueError(f"[notes.superseded] in {ws.config_path} makes a cycle: {' -> '.join([*seen, at])}.")
+            seen.append(at)
+            at = given[at]
+        latest[old] = at
+    return latest
 
 
 
@@ -672,20 +704,23 @@ def outdated(body: str, bank: FactBank, missing: set[int]) -> Iterator[Found]:
                    f"supersede{'s' if len(by) == 1 else ''}; check it against the later note")
 
 
-# Where a name is code or part of a path, not a mention: inside backticks, or joined to a path by a slash or a dot.
-IN_CODE = re.compile(r"`[^`\n]*`|\S*[/\\]\S*")
+# Where a name is code or part of a path, not a mention: inside backticks, or in a run of characters with a slash.
+IN_CODE = re.compile(r"`[^`\n]*`|\S+")
 
 
 def _named_in(text: str, entities: tuple[str, ...]) -> list[tuple[int, str]]:
     """Each place a text names one of the entities, as (where, which), leaving out code and paths: `numpy/core.py`
     and `scipy.sparse.linalg` in backticks name a file and a module, not whose figure a sentence gives."""
-    plain = IN_CODE.sub(lambda match: " " * len(match.group(0)), text)
+    plain = IN_CODE.sub(lambda match: " " * len(match.group(0)) if match.group(0).startswith("`")
+                        or "/" in match.group(0) or "\\" in match.group(0) else match.group(0), text)
     return sorted((match.start(), entity) for entity in entities
                   for match in re.finditer(rf"(?<![\w-]){re.escape(entity)}(?![\w-]|\.\w)", plain))
 
 
-# Where a clause ends inside a sentence: a comma, semicolon, colon or dash between words.
-CLAUSE_END = re.compile(r"[;:,]\s|\s[–—-]\s")
+# Where a clause ends inside a sentence: a comma, semicolon, colon or dash between words, or a word that sets one
+# thing against another: "Alpha's margin of 41.2% beat Beta's 37.5%".
+CLAUSE_END = re.compile(r"[;:,]\s|\s[–—-]\s|\b(?:against|versus|vs\.?|than|while|whereas|beat|beats|trailed|trails|"
+                        r"outpaced|compared (?:with|to))\s", re.I)
 
 
 def entity_at(body: str, at: int, entities: tuple[str, ...]) -> str:
@@ -991,6 +1026,8 @@ def _direction_word(sentence: str, at: int) -> tuple[str, str] | None:
     between = before[match.end():]
     if re.search(r"[\d|]", between) or len(between.split()) > DIRECTION_REACH:
         return None
+    if re.search(r"\b(?:to|from|at)\b", between, re.I):
+        return None  # "rose to -2.4%" gives a level, not a move: a negative level may be reached by rising.
     return kind, match.group(0)
 
 
@@ -1003,11 +1040,18 @@ def _written_sign(body: str, start: int) -> str:
     return sign
 
 
-def _signs_in_notes(row: Row, claim: assay_numbers.Quantity) -> set[str]:
-    """The signs a line of the notes writes a figure with, at each place it gives it."""
+def _moves_in_notes(row: Row, claim: assay_numbers.Quantity) -> set[str]:
+    """Which way a line of the notes says a figure moved, at each place it gives it: "fall" or "rise" by the sign it's
+    written with or, with none, by the word before it ("rose 12.5%"), and "" where neither says."""
     text = " ".join(row.text.split())
-    return {_written_sign(text, q.start) for q in assay_numbers.quantities(text, NOTES_POLICY)
-            if assay_numbers.holds(assay_numbers.evidence(q.text, policy=NOTES_POLICY), claim, NOTES_POLICY)}
+    moves = set()
+    for q in assay_numbers.quantities(text, NOTES_POLICY):
+        if not assay_numbers.holds(assay_numbers.evidence(q.text, policy=NOTES_POLICY), claim, NOTES_POLICY):
+            continue
+        sign = _written_sign(text, q.start)
+        word = _direction_word(text, q.start) if not sign else None
+        moves.add("fall" if sign == "-" else "rise" if sign == "+" else word[0] if word else "")
+    return moves
 
 
 def _direction(body: str, claim: assay_numbers.Quantity, sentence: str, bank: FactBank) -> str | None:
@@ -1036,13 +1080,10 @@ def _direction(body: str, claim: assay_numbers.Quantity, sentence: str, bank: Fa
     bound = [row for row in bank.rows if assay_numbers.holds(row.figures, claim, NOTES_POLICY) and set(row.labels) & words]
     if not bound:
         return None
-    signs = [_signs_in_notes(row, claim) for row in bound]
-    opposite = "-" if kind == "rise" else "+"
-    if all(found == {opposite} for found in signs):
-        given = f"{opposite}{claim.text.lstrip('+-−')}"
+    opposite = "fall" if kind == "rise" else "rise"
+    if all(_moves_in_notes(row, claim) == {opposite} for row in bound):
         where = bound[0].where + (f" and {len(bound) - 1} more" if len(bound) > 1 else "")
-        moved = "a fall" if opposite == "-" else "a rise"
-        return f"direction: beside {said!r}, but the notes give it as {given}, {moved}, at {where}"
+        return f"direction: beside {said!r}, but the notes give it as {'a fall' if opposite == 'fall' else 'a rise'}, at {where}"
     return None
 
 
@@ -1231,7 +1272,7 @@ def seal_parts(path: Path, bank: FactBank, given: Rules) -> dict[str, str]:
         "notes": bank.notes_digest,
         "sources": bank.sources_digest,
         "rules": assay_seal.value_digest({"settings": given.digestible(), "sections": list(EVIDENCE_SECTIONS), "code": code,
-                                          "companies": sorted(bank.companies),
+                                          "companies": sorted(bank.companies), "entities": list(bank.entities),
                                           "filed": sorted(f"{r.where} {r.item} {r.gives}" for found in bank.refiled.values()
                                                           for r in found)}),
     }).items()}
@@ -1285,6 +1326,7 @@ def judge(ws: Workspace, con: sqlite3.Connection, drafts: list[Path] | None = No
     writes data/assay.csv. Raises ValueError for unusable settings or a draft that doesn't exist."""
     given = rules(ws)
     paths = _chosen(ws, drafts)
+    given.check_scopes(ws, [*draft_files(ws), *paths])
     con.executescript(SCHEMA)
     banks: dict[tuple[str, ...] | None, FactBank] = {}
     results: list[Result] = []

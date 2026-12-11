@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import zipfile
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -204,28 +205,56 @@ def html_text(path: Path) -> str:
     return unseen_removed(reader.markdown())
 
 
+@dataclass
+class _Table:
+    """A table being read: the rows written so far, each a list of cells, each a list of text pieces; the row being
+    read, and the cell being read."""
+    rows: list[list[list[str]]] = field(default_factory=list)
+    row: list[list[str]] | None = None
+    cell: list[str] | None = None
+
+
 class HtmlDraft(TextExtractor):
     """A page read as `fetch` reads a source, what it hides and its scripts left out, and written as Markdown, so a
     draft's checks read its headings, lists, tables, code and links as they read a Markdown draft's. Runs of blanks in
-    the page's text are one space, as a browser shows them, except in a `pre` block."""
+    the page's text are one space, as a browser shows them, except in a `pre` block.
+
+    A browser shows a page whose optional end tags are left out (`</td>`, `</tr>`, `</p>`, even `</a>`) in full, so
+    each is closed where the next one opens or its table, block or page ends. A cell keeps everything in it, paragraphs
+    and lists too, on its row, and a table inside a cell is read into that cell. The text of an SVG drawing and an
+    image's description are what a reader sees, so they're read. Every address a page can send a reader to or load
+    is written where the checks judge it: a link's after its text, outside any code span, and a frame's, a form's, an
+    image map's, a base address and a refresh's, each on its own, shown or not."""
     HEADINGS = {f"h{level}": level for level in range(1, 7)}
+    SKIP = TextExtractor.SKIP - {"svg"}
+    BLOCK = TextExtractor.BLOCK | {"text", "figcaption", "caption", "header", "footer", "nav", "main", "aside", "dl"}
+    # The attributes that hold an address a page sends a reader to, or loads, other than a link's own.
+    ADDRESSES = {"base": "href", "area": "href", "form": "action", "iframe": "src", "frame": "src", "embed": "src",
+                 "object": "data"}
+    REFRESH = re.compile(r"url\s*=\s*['\"]?([^'\";]+)", re.I)
 
     def __init__(self) -> None:
         super().__init__()
-        self.blocks: list[str] = []      # finished lines, blank lines between blocks
+        self.blocks: list[str] = []      # finished lines, with a blank line between blocks
         self.line: list[str] = []        # the line being read
-        self.row: list[str] | None = None
-        self.cell: list[str] | None = None
-        self.header_row = False
-        self.table_rows = 0
+        # Each table open, the innermost last: its rows written so far, the row being read and the cell being read.
+        self.tables: list[_Table] = []
         self.pre = 0
         self.code = 0
-        self.links: list[str | None] = []
+        self.link: str | None = None     # the address of the link open, whose text is being read
 
     def _shown(self) -> bool:
         return not self.skipping and not self.hiding
 
+    def _in_cell(self) -> bool:
+        return bool(self.tables) and self.tables[-1].cell is not None
+
+    def _put(self, text: str) -> None:
+        cell = self.tables[-1].cell if self.tables else None
+        (cell if cell is not None else self.line).append(text)
+
     def _flush(self, blank: bool = True) -> None:
+        self._close_link()
         text = " ".join("".join(self.line).split()) if not self.pre else "".join(self.line)
         self.line = []
         if text.strip():
@@ -233,41 +262,97 @@ class HtmlDraft(TextExtractor):
         if blank and self.blocks and self.blocks[-1] != "":
             self.blocks.append("")
 
-    def _put(self, text: str) -> None:
-        (self.cell if self.cell is not None else self.line).append(text)
+    def _close_link(self) -> None:
+        """Ends the link open, writing its address after its text. In a code span the span is closed around it, so
+        the address stands outside the backticks, where the checks judge it."""
+        if self.link is None:
+            return
+        address, self.link = self.link, None
+        self._put(f"`]({address})`" if self.code else f"]({address})")
+
+    def _end_cell(self) -> None:
+        table = self.tables[-1] if self.tables else None
+        if table is not None and table.cell is not None:
+            table.row = [*(table.row or []), table.cell]
+            table.cell = None
+
+    def _end_row(self) -> None:
+        self._end_cell()
+        table = self.tables[-1] if self.tables else None
+        if table is not None and table.row is not None:
+            table.rows.append(table.row)
+            table.row = None
+
+    def _end_table(self) -> None:
+        """Closes the innermost table: written out as Markdown rows, or into the cell of the table around it."""
+        self._close_link()
+        self._end_row()
+        rows = self.tables.pop().rows
+        texts = [[" ".join("".join(cell).split()).replace("|", "/") for cell in row] for row in rows if row]
+        if self.tables:
+            self._put(" " + " ".join(text for row in texts for text in row) + " ")
+            return
+        self._flush()
+        for at, row in enumerate(texts):
+            self.blocks.append("| " + " | ".join(row) + " |")
+            if at == 0:
+                self.blocks.append("|" + "---|" * len(row))
+        self.blocks.append("")
+
+    def _addresses(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = dict(attrs)
+        found = given.get(self.ADDRESSES[tag]) if tag in self.ADDRESSES else None
+        if tag == "meta" and (given.get("http-equiv") or "").lower() == "refresh":
+            refresh = self.REFRESH.search(given.get("content") or "")
+            found = refresh.group(1).strip() if refresh else None
+        if found and found.strip() and not found.startswith("#"):
+            self.blocks += ["" if self.blocks and self.blocks[-1] != "" else "", found.strip(), ""]
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         shown_before = self._shown()
+        self._addresses(tag, attrs)
         super().handle_starttag(tag, attrs)
         self.out.clear()
         if not shown_before or not self._shown():
-            if tag == "a":
-                self.links.append(None)
             return
-        if tag in self.HEADINGS:
+        in_cell = self._in_cell()
+        if tag == "table":
+            if not in_cell:
+                self._flush()
+            self.tables.append(_Table())
+        elif tag == "tr" and self.tables:
+            self._end_row()
+            self.tables[-1].row = []
+        elif tag in ("td", "th") and self.tables:
+            self._end_cell()
+            table = self.tables[-1]
+            table.row = table.row if table.row is not None else []
+            table.cell = []
+        elif tag == "a":
+            self._close_link()
+            href = (dict(attrs).get("href") or "").strip()
+            if href and not href.startswith("#"):
+                self.link = href
+                self._put("[")
+        elif tag == "img":
+            given = dict(attrs)
+            if (alt := (given.get("alt") or "").strip()):
+                self._put(f" ![{alt}]({(given.get('src') or '').strip()}) ")
+        elif tag == "code" and not self.pre:
+            self.code += 1
+            self._put("`")
+        elif in_cell and (tag in self.BLOCK or tag in self.HEADINGS):
+            self._put(" ")
+        elif tag in self.HEADINGS:
             self._flush()
             self.line.append("#" * self.HEADINGS[tag] + " ")
         elif tag == "li":
             self._flush(blank=False)
             self.line.append("- ")
-        elif tag == "tr":
-            self._flush(blank=False)
-            self.row, self.header_row = [], False
-        elif tag in ("td", "th") and self.row is not None:
-            self.cell = []
-            self.header_row = self.header_row or tag == "th"
         elif tag == "pre":
             self._flush()
             self.blocks.append("```")
             self.pre += 1
-        elif tag == "code" and not self.pre:
-            self.code += 1
-            self._put("`")
-        elif tag == "a":
-            href = dict(attrs).get("href") or ""
-            self.links.append(href if href and not href.startswith("#") else None)
-            if self.links[-1]:
-                self._put("[")
         elif tag == "br":
             self._put(" ")
         elif tag in self.BLOCK:
@@ -277,33 +362,28 @@ class HtmlDraft(TextExtractor):
         shown = self._shown()
         super().handle_endtag(tag)
         self.out.clear()
-        if tag == "a" and self.links:
-            href = self.links.pop()
-            if href and shown:
-                self._put(f"]({href})")
-            return
         if not shown:
             return
-        if tag in ("td", "th") and self.cell is not None and self.row is not None:
-            self.row.append(" ".join("".join(self.cell).split()).replace("|", "/"))
-            self.cell = None
-        elif tag == "tr" and self.row is not None:
-            self.blocks.append("| " + " | ".join(self.row) + " |")
-            self.table_rows += 1
-            if self.table_rows == 1:
-                self.blocks.append("|" + "---|" * len(self.row))
-            self.row = None
-        elif tag == "table":
-            self.table_rows = 0
-            self.blocks.append("")
-        elif tag == "pre" and self.pre:
-            self.pre -= 1
-            text = "".join(self.line).strip("\n")
-            self.line = []
-            self.blocks += [*text.split("\n"), "```", ""]
+        if tag == "a":
+            self._close_link()
+        elif tag == "table" and self.tables:
+            self._end_table()
+        elif tag == "tr" and self.tables:
+            self._end_row()
+        elif tag in ("td", "th") and self.tables:
+            self._end_cell()
         elif tag == "code" and self.code:
             self.code -= 1
             self._put("`")
+        elif self._in_cell():
+            if tag in self.BLOCK or tag in self.HEADINGS:
+                self._put(" ")
+        elif tag == "pre" and self.pre:
+            self.pre -= 1
+            self._close_link()
+            text = "".join(self.line).strip("\n")
+            self.line = []
+            self.blocks += [*text.split("\n"), "```", ""]
         elif tag in self.HEADINGS or tag in self.BLOCK:
             self._flush(blank=tag != "li")
 
@@ -313,7 +393,10 @@ class HtmlDraft(TextExtractor):
         self._put(data if self.pre else data.replace("\n", " "))
 
     def markdown(self) -> str:
-        """What was read, as Markdown: blocks a blank line apart, list items one to a line."""
+        """What was read, as Markdown: blocks a blank line apart, list items one to a line. A table or link the page
+        never closed is closed at its end, as a browser closes it."""
+        while self.tables:
+            self._end_table()
         self._flush()
         lines: list[str] = []
         for line in self.blocks:
