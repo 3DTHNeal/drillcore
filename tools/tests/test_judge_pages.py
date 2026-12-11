@@ -5,6 +5,7 @@ import unittest
 
 from support import write_docx  # noqa: F401  (support sets up the throwaway workspace before drillcore is imported)
 
+from drillcore import judge
 from test_judge import Judged
 
 
@@ -46,6 +47,69 @@ class HtmlDrafts(Judged):
                    "<p>See <a href='https://elsewhere.example/x'>this</a>.</p></body></html>", name="page.html")
         self.assertEqual([(line, item) for line, _, item in self.problems("numbers")], [(3, "$560M")])
         self.assertEqual([(line, item) for line, _, item in self.problems("links")], [(5, "https://elsewhere.example/x")])
+
+
+DIRECTION_NOTE = """# Moves notes
+
+Fictional, for the tests.
+
+## Results (S1)
+
+| Item | 2025 |
+|---|---|
+| Revenue change | -3.7% |
+| Order growth | +12.5% |
+| Files saved against communities | -40% |
+| Staff change | 2.2% |
+
+## Sources
+
+- **S1.** Northbridge Robotics. Annual report. https://example.com/northbridge/annual-2025.html
+"""
+
+
+class Direction(Judged):
+    """A figure written negative beside a word of increase, or one the notes give as a fall stated as a rise."""
+
+    def setUp(self):
+        super().setUp()
+        (self.ws.root / "research" / "03_moves.md").write_text(DIRECTION_NOTE, encoding="utf-8")
+
+    def warned(self):
+        return [(r.item, r.detail) for r in self.results("numbers") if r.verdict == judge.WARN and "direction" in r.detail]
+
+    def test_a_negative_figure_beside_a_word_of_increase_is_a_warning(self):
+        self.draft("# Draft\n\nIts files save \u221240% of what communities save.\n")
+        [(item, detail)] = self.warned()
+        self.assertEqual(item, "40%")
+        self.assertIn("written negative beside 'save'", detail)
+
+    def test_a_negative_figure_beside_a_word_of_decrease_reads_as_a_double_negative(self):
+        self.draft("# Draft\n\nRevenue fell -3.7% in the year.\n")
+        [(_, detail)] = self.warned()
+        self.assertIn("beside 'fell'", detail)
+
+    def test_a_fall_in_the_notes_stated_as_a_rise_is_a_warning(self):
+        self.draft("# Draft\n\nRevenue rose 3.7% in the year, and orders grew 12.5%.\n")
+        [(item, detail)] = self.warned()
+        self.assertEqual(item, "3.7%")
+        self.assertIn("the notes give it as -3.7%", detail)
+        self.assertIn("01_northbridge.md:22 and 1 more", detail)
+
+    def test_a_rise_in_the_notes_stated_as_a_fall_is_a_warning(self):
+        self.draft("# Draft\n\nOrders fell by 12.5%.\n")
+        [(item, _)] = self.warned()
+        self.assertEqual(item, "12.5%")
+
+    def test_figures_stated_as_the_notes_give_them_pass(self):
+        self.draft("# Draft\n\nRevenue fell 3.7%, orders rose 12.5%, revenue change was -3.7%, and staff grew 2.2%.\n"
+                   "A range of 10-40% is no negative, and up to 2025 revenue was -3.7% on the year.\n")
+        self.assertEqual(self.warned(), [])
+
+    def test_a_word_of_direction_far_from_the_figure_or_past_another_figure_says_nothing_of_it(self):
+        self.draft("# Draft\n\nOrders grew in the year by 12.5% while revenue changed -3.7%.\n"
+                   "Revenue rose over a long and difficult and eventful year, to a change of -3.7%.\n")
+        self.assertEqual(self.warned(), [])
 
 
 if __name__ == "__main__":

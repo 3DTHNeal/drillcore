@@ -807,6 +807,82 @@ def _unqualified(claim: assay_numbers.Quantity, sentence: str, bound: list[Row])
     return None
 
 
+# Words that give a figure a direction, as a draft's sentence writes them just before it: "rose 3.7%", "save −40% of",
+# "a fall of 12.5%". A word reaches the figure across a few words ("grew by almost 12.5%"), never across another figure.
+RISE_WORDS = re.compile(r"\b(?:rose|risen|rises?|rising|grew|grown|grows?|growing|growth|increased?|increases|increasing|"
+                        r"gain(?:ed|s)?|climb(?:ed|s)?|jump(?:ed|s)?|up|saves?|saved|savings?|higher|improved?|improves)\b",
+                        re.I)
+FALL_WORDS = re.compile(r"\b(?:fell|fallen|falls?|falling|declined?|declines|declining|decreased?|decreases|decreasing|"
+                        r"drop(?:ped|s)?|lost|loses?|down|lower|shrank|shrunk|shrinks?|cut)\b", re.I)
+DIRECTION_REACH = 4
+
+
+def _direction_word(sentence: str, at: int) -> tuple[str, str] | None:
+    """The word that gives the figure at `at` in a sentence its direction, as ("rise" or "fall", the word), or None: the
+    last word of either kind before it, with at most `DIRECTION_REACH` words and no figure between them."""
+    before = sentence[:at]
+    found = [(match, kind) for kind, words in (("rise", RISE_WORDS), ("fall", FALL_WORDS)) for match in words.finditer(before)]
+    if not found:
+        return None
+    match, kind = max(found, key=lambda pair: pair[0].end())
+    between = before[match.end():]
+    if re.search(r"\d", between) or len(between.split()) > DIRECTION_REACH:
+        return None
+    return kind, match.group(0)
+
+
+def _written_sign(body: str, start: int) -> str:
+    """The sign a figure is written with in a text, "+" or "-", or "" for none. A dash after a figure, as in 10-40%,
+    makes a range, not a negative."""
+    sign = _sign(body[start - 1:start]) if start else ""
+    if sign and start >= 2 and (body[start - 2].isalnum() or body[start - 2] in ".%"):
+        return ""
+    return sign
+
+
+def _signs_in_notes(row: Row, claim: assay_numbers.Quantity) -> set[str]:
+    """The signs a line of the notes writes a figure with, at each place it gives it."""
+    text = " ".join(row.text.split())
+    return {_written_sign(text, q.start) for q in assay_numbers.quantities(text, NOTES_POLICY)
+            if assay_numbers.holds(assay_numbers.evidence(q.text, policy=NOTES_POLICY), claim, NOTES_POLICY)}
+
+
+def _direction(body: str, claim: assay_numbers.Quantity, sentence: str, bank: FactBank) -> str | None:
+    """Why the direction a draft gives a figure may be wrong, or None. A figure written negative beside a word of
+    increase ("save −40%") says two things at once, and so does one beside a word of decrease ("fell -3.7%"), which reads
+    as a double negative. A figure written without a sign beside a word of increase, which every line of the notes
+    that gives it for what the sentence names writes negative, states a fall as a rise; and the same the other way."""
+    if claim.kind not in ("number", "percent"):
+        return None
+    offset = body.find(sentence)
+    if offset < 0:
+        return None
+    word = _direction_word(sentence, claim.start - offset)
+    if word is None:
+        return None
+    kind, said = word
+    sign = _written_sign(body, claim.start)
+    if sign == "-":
+        what = "a word of increase" if kind == "rise" else "a word of decrease, so it reads as a double negative"
+        return f"direction: written negative beside {said!r}, {what}: say which way it moved"
+    if sign:
+        return None
+    # One describing word in common binds here, even for a figure as short as 3.7%: every line so bound must also
+    # write it with the other sign, which chance seldom gives.
+    words = set(research.describing_words(sentence))
+    bound = [row for row in bank.rows if assay_numbers.holds(row.figures, claim, NOTES_POLICY) and set(row.labels) & words]
+    if not bound:
+        return None
+    signs = [_signs_in_notes(row, claim) for row in bound]
+    opposite = "-" if kind == "rise" else "+"
+    if all(found == {opposite} for found in signs):
+        given = f"{opposite}{claim.text.lstrip('+-−')}"
+        where = bound[0].where + (f" and {len(bound) - 1} more" if len(bound) > 1 else "")
+        moved = "a fall" if opposite == "-" else "a rise"
+        return f"direction: beside {said!r}, but the notes give it as {given}, {moved}, at {where}"
+    return None
+
+
 def qualifiers(body: str, bank: FactBank) -> Iterator[Found]:
     """Each figure of the draft that the notes hold for what its sentence names, but as something the sentence doesn't
     say: a rounding of rounded figures (`_refiled`), a change, or someone's estimate (`_unqualified`). Warnings: the
@@ -821,7 +897,7 @@ def qualifiers(body: str, bank: FactBank) -> Iterator[Found]:
         if refiled is None and (context := context_at(body, claim.start)) != sentence:
             _, wider = _bound(body, bank, claim, context)
             refiled = _refiled(body, claim, context, wider, bank) if wider else None
-        for why in (refiled, _unqualified(claim, sentence, bound) if bound else None):
+        for why in (refiled, _unqualified(claim, sentence, bound) if bound else None, _direction(body, claim, sentence, bank)):
             if why:
                 yield _line(body, claim.start), WARN, claim.text, f"{claim.kind} {claim.form()}: {why}"
 
