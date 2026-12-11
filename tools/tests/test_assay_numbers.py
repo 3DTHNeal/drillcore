@@ -555,3 +555,22 @@ class SpacedThousands(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Half(unittest.TestCase):
+    """"Half the URLs" and "half of the URLs" claim the same share, so either in the evidence supports the other."""
+
+    def flagged(self, body: str, known: str) -> list[str]:
+        return [found.text for found in numbers.number_findings(body, known)]
+
+    def test_half_the_and_half_of_are_one_claim(self):
+        self.assertEqual(self.flagged("The year half the repo's URLs became HTTPS.", "HTTPS URLs are half of those in code."), [])
+        self.assertEqual(self.flagged("Half of the URLs were HTTPS.", "By then half the URLs were HTTPS."), [])
+
+    def test_half_is_still_a_claim_the_evidence_must_make(self):
+        self.assertEqual(self.flagged("Half the URLs were HTTPS.", "The URLs were HTTPS."), ["Half the"])
+        self.assertEqual(self.flagged("Half of the URLs were HTTPS.", "The URLs were HTTPS."), ["Half of"])
+        self.assertEqual(self.flagged("Costs were halved.", "Half of the costs were HTTPS."), ["halved"])
+
+    def test_the_second_half_of_a_year_is_no_claim(self):
+        self.assertEqual(self.flagged("In the second half of the year, and the first half of the decade.", "Nothing."), [])
