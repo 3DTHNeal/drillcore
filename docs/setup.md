@@ -199,7 +199,7 @@ The page is served from your computer to your computer only (`127.0.0.1`, port 8
 
 ## 6. Check a draft
 
-Put the report you're writing in `drafts/`, as Markdown or as a Word document or PDF exported from wherever you write it, and run:
+Put the report you're writing in `drafts/`, as Markdown, as a Word document or PDF exported from wherever you write it, or as the HTML pages a site builds, and run:
 
 ```bash
 drillcore assay
