@@ -1664,7 +1664,7 @@ def proof(ws: Workspace, con: sqlite3.Connection) -> list[Result]:
 def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
     """Print each failure and warning, and a count for each check. Exits 1 when anything failed."""
     if not draft_files(ws):
-        print(f"No drafts to proof: {drafts_folder(ws)} has no Markdown, Word or PDF files.", file=sys.stderr)
+        print(f"No drafts to proof: {drafts_folder(ws)} has no Markdown, Word, PDF or HTML files.", file=sys.stderr)
         return 0
     try:
         results = proof(ws, con)

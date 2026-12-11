@@ -55,10 +55,32 @@ class Drafts(unittest.TestCase):
         self.assertEqual(drafts.read_draft(self.folder / "report.md"), r"Head of R&D, *not* 10. $5M | a \| b | C:\Reports\x.md")
 
     def test_what_counts_as_a_draft(self):
-        for name, counts in (("a.md", True), ("b.docx", True), ("c.pdf", True), ("~$b.docx", False), ("d.txt", False), ("e.html", False)):
+        for name, counts in (("a.md", True), ("b.docx", True), ("c.pdf", True), ("~$b.docx", False), ("d.txt", False), ("e.html", True),
+                            ("f.htm", True), ("g.xhtml", False)):
             (self.folder / name).write_bytes(b"")
             with self.subTest(name):
                 self.assertEqual(drafts.is_draft(self.folder / name), counts)
+
+    def test_an_html_page_reads_as_markdown_without_its_scripts_or_what_it_hides(self):
+        (self.folder / "page.html").write_text(
+            "<!doctype html><html><head><title>Not read</title><style>p { color: red }</style>"
+            "<script>const data = [551.1, 999.9];</script></head><body>"
+            "<nav><a href='../index.html'>Home</a></nav>"
+            "<h1>demon on  acme/app</h1>\n<p>Its files save\n  <b>-40%</b> of what &amp; communities save.</p>"
+            "<p hidden>The answer is 7.</p><div style='display:none'>Also 8.</div>"
+            "<ul><li>One</li><li>Two, at <code>Flask.run</code></li></ul>"
+            "<table><tr><th>Figure</th><th>Value</th></tr><tr><td>D</td><td>0.58 | odds</td></tr></table>"
+            "<p>See <a href='https://github.com/acme/app'>acme/app</a>.</p>"
+            "<pre><code>x = 1\ny = 2</code></pre>"
+            "<noscript>Turn on scripts.</noscript></body></html>", encoding="utf-8")
+        self.assertEqual(drafts.read_draft(self.folder / "page.html"),
+                         "[Home](../index.html)\n\n# demon on acme/app\n\nIts files save -40% of what & communities save.\n\n"
+                         "- One\n- Two, at `Flask.run`\n\n| Figure | Value |\n|---|---|\n| D | 0.58 / odds |\n\n"
+                         "See [acme/app](https://github.com/acme/app).\n\n```\nx = 1\ny = 2\n```\n")
+
+    def test_an_html_page_that_cant_be_decoded_is_read_as_utf8_with_replacements(self):
+        (self.folder / "page.htm").write_bytes(b"<p>Revenue \xff was 551.1</p>")
+        self.assertIn("was 551.1", drafts.read_draft(self.folder / "page.htm"))
 
     def test_a_document_that_cant_be_read_says_why(self):
         (self.folder / "broken.docx").write_bytes(b"not a zip")

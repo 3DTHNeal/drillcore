@@ -1091,7 +1091,7 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
         print(problem, file=sys.stderr)
         return 1
     if not results:
-        print(f"No drafts to judge: {drafts_folder(ws)} has no Markdown, Word or PDF files.", file=sys.stderr)
+        print(f"No drafts to judge: {drafts_folder(ws)} has no Markdown, Word, PDF or HTML files.", file=sys.stderr)
         return 0
     # Each draft's findings are compared with the last time that draft was judged, so judging one draft alone doesn't
     # count another's findings as fixed.

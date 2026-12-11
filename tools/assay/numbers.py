@@ -119,6 +119,9 @@ NOT_MEASURED: dict[str, re.Pattern[str]] = {
                              r"|(?<![\w.,$€£-])\d{1,2}-[A-Z]\b"),
     "unit label": re.compile(r"\((?:in )?(?:thousands?|millions?|billions?)(?: of)?(?: [A-Za-z]+)?\)", re.I),
     "reference": re.compile(rf"\b{_LABEL} {_PLACE}(?:(?:\s?[-–]\s?|,? and |, ){_PLACE})*"),
+    # A hash, such as a commit's 314e623 or a seal's 3e71b00bc1a6: seven or more hexadecimal characters, letters and
+    # digits both, standing alone. Its digits are no figure.
+    "hash": re.compile(r"(?<![\w.])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,64}(?![\w])"),
     "year": re.compile(r"(?<![\d,.$€£])(?:19\d{2}|20\d{2}|2100)"
                        r"(?![\d%×]|[,.]\d|\s?(?:[KkMBx]|MM|(?i:thousand|million|billion|trillion|bn|times|fold))\b|-fold)"),
 }
