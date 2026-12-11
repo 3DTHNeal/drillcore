@@ -292,7 +292,7 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
         return 1
     written = build(ws, con, named or None)
     if not written:
-        print(f"No drafts to build a pack for: {drafts_folder(ws)} has no Markdown, Word or PDF files.", file=sys.stderr)
+        print(f"No drafts to build a pack for: {drafts_folder(ws)} has no Markdown, Word, PDF or HTML files.", file=sys.stderr)
     for path in written:
         print(f"wrote {path}")
     return 0

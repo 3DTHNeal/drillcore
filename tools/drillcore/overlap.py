@@ -122,7 +122,7 @@ def analysed(ws: Workspace, path: Path) -> str:
 
 
 def draft_files(ws: Workspace) -> list[Path]:
-    """Every draft in the drafts folder: each Markdown file, Word document and PDF (`drafts.is_draft`)."""
+    """Every draft in the drafts folder: each Markdown file, Word document, PDF and HTML page (`drafts.is_draft`)."""
     folder = drafts_folder(ws)
     return sorted(path for path in folder.iterdir() if drafts.is_draft(path)) if folder.is_dir() else []
 
@@ -213,7 +213,7 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
         return 1
     drafts = draft_files(ws)
     if not drafts:
-        print(f"No drafts to check: {drafts_folder(ws)} has no Markdown, Word or PDF files.", file=sys.stderr)
+        print(f"No drafts to check: {drafts_folder(ws)} has no Markdown, Word, PDF or HTML files.", file=sys.stderr)
     sources = con.execute("SELECT COUNT(*) FROM documents WHERE text IS NOT NULL").fetchone()[0]
     for p in passages:
         print(f"{p.draft}:{p.line}  {p.words} words  {p.url}\n    {p.excerpt}")
