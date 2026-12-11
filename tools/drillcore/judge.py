@@ -78,6 +78,7 @@ This reads the drafts and judges them. It never changes or writes one: the tool 
 import argparse
 import csv
 import dataclasses
+import fnmatch
 import json
 import re
 import sqlite3
@@ -99,9 +100,9 @@ from assay import text as assay_text
 from assay import titles as assay_titles
 from assay.findings import Finding
 
-from . import drafts, filed, history, plans, research
+from . import consistency, drafts, filed, history, plans, research, statements
 from .overlap import draft_files, drafts_folder, records
-from .sourcedb import WORKED_OUT, cells, keys_by_note, note_files, note_lines, now, table_headers
+from .sourcedb import WORKED_OUT, cells, keys_by_note, note_files, note_lines, notes_folder, now, table_headers
 from .workspace import Workspace, WorkspaceError
 
 # The notes are the draft's fact bank, written for this purpose, so a figure must be there at the same value and scale,
@@ -211,6 +212,10 @@ class Rules:
     accepted: tuple[tuple[str, str], ...] = ()
     # The day the workspace's data were closed, as YYYY-MM-DD; "" when it isn't set (`[assay] cutoff`).
     cutoff: str = ""
+    # Sets of drafts each held to its own notes, as (the drafts' patterns, the notes' patterns) (`[[assay.scope]]`).
+    scopes: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
+    # The notes a later note supersedes, each with that note (`[notes.superseded]`).
+    superseded: tuple[tuple[str, str], ...] = ()
 
     def places_for(self, name: str) -> tuple[str, ...]:
         return dict(self.allowed).get(name, ())
@@ -233,7 +238,25 @@ class Rules:
                 "allowed": [f"{name}: {', '.join(places)}" for name, places in self.allowed],
                 "judgments": list(self.judgments), "attributions": list(self.attributions), "records": list(self.records),
                 "accepted addresses": [f"{url}: {why}" for url, why in self.accepted],
-                **({"cutoff": [self.cutoff]} if self.cutoff else {})}
+                **({"cutoff": [self.cutoff]} if self.cutoff else {}),
+                **({"scopes": [f"{' '.join(drafts)} <- {' '.join(notes)}" for drafts, notes in self.scopes]} if self.scopes else {}),
+                **({"superseded": [f"{old} <- {new}" for old, new in self.superseded]} if self.superseded else {})}
+
+    def notes_for(self, ws: Workspace, path: Path) -> list[Path] | None:
+        """The notes a draft is held to: those of the one scope whose drafts it's among, or None for every note when
+        it's in none. Raises ValueError for a draft two scopes claim, or a scope's pattern that names no note."""
+        claimed = [notes for drafts_, notes in self.scopes if any(fnmatch.fnmatchcase(path.name, given) for given in drafts_)]
+        if not claimed:
+            return None
+        if len(claimed) > 1:
+            raise ValueError(f"{path.name} is among the drafts of {len(claimed)} [[assay.scope]] entries in "
+                             f"{ws.config_path}; a draft is held to one scope's notes, so name it in one.")
+        every = note_files(ws)
+        for given in claimed[0]:
+            if not any(fnmatch.fnmatchcase(note.name, given) for note in every):
+                raise ValueError(f"[[assay.scope]] notes {given!r} in {ws.config_path} matches no note in {notes_folder(ws)}.")
+        return [note for note in every if any(fnmatch.fnmatchcase(note.name, given) for given in claimed[0])]
+
 
 
 def rules(ws: Workspace) -> Rules:
@@ -267,7 +290,25 @@ def rules(ws: Workspace) -> Rules:
         places.append((name, tuple(given)))
     return Rules(forbidden, strings("unsupported", (), True), strings("disclaimers", DISCLAIMERS, True), tuple(places),
                  strings("judgments", (), True), strings("attributions", ATTRIBUTIONS, True), records(ws), accepted_addresses(ws, found),
-                 cutoff(ws, found))
+                 cutoff(ws, found), scopes(ws, found), tuple(sorted(superseded(ws).items())))
+
+
+def scopes(ws: Workspace, found: dict[str, Any]) -> tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]:
+    """Each `[[assay.scope]]`: the file names of the drafts it holds, as patterns, and of the notes it holds them to."""
+    given = found.get("scope", [])
+    if not isinstance(given, list):
+        raise ValueError(f"[[assay.scope]] in {ws.config_path} must be a list of tables, each with drafts and notes.")
+    read = []
+    for entry in given:
+        parts = []
+        for key in ("drafts", "notes"):
+            value = entry.get(key) if isinstance(entry, dict) else None
+            listed = [value] if isinstance(value, str) else value
+            if not isinstance(listed, list) or not listed or not all(isinstance(one, str) and one.strip() for one in listed):
+                raise ValueError(f"[[assay.scope]] {key} in {ws.config_path} must be a file name or pattern, or a list of them.")
+            parts.append(tuple(listed))
+        read.append((parts[0], parts[1]))
+    return tuple(read)
 
 
 def cutoff(ws: Workspace, found: dict[str, Any]) -> str:
@@ -335,6 +376,9 @@ class Row:
     # The words of what the line is about rather than what it measures: its heading's, and a table row's first cell, where
     # notes name the company or the item ("Larkspur Printing: ratios", "| Ostrava Labs |"), not the column's measure.
     subject: frozenset[str] = frozenset()
+    # The one entity the line gives its figures for, as its own text or else its headings name it (`statements.entity_of`),
+    # or "" when none of `[consistency] entities` is named, or more than one could be.
+    entity: str = ""
 
 
 def scaled(read: str, stated: research.Stated | None) -> str:
@@ -350,20 +394,22 @@ def scaled(read: str, stated: research.Stated | None) -> str:
                     and (unit := research.scale_at(read, stated, q.start, q.end)))
 
 
-def note_rows(ws: Workspace, con: sqlite3.Connection) -> tuple[list[str], list[Row]]:
+def note_rows(ws: Workspace, con: sqlite3.Connection, paths: list[Path] | None = None,
+              entities: tuple[str, ...] = ()) -> tuple[list[str], list[Row]]:
     """The notes as a draft's evidence: each line outside their Sources and Gaps and cautions sections as the checks
     read it, its bare figures again in the unit its label or table states, and each line of those that states a figure,
-    with the words that describe it."""
-    paths = note_files(ws)
+    with the words that describe it and the entity it gives them for. Only the notes given, or every note."""
+    paths = note_files(ws) if paths is None else paths
     names = [path.name for path in paths]
     known = keys_by_note(con, names, ws.config().get("notes", {}).get("borrows", {}))
     texts = {path.name: path.read_text(encoding="utf-8-sig") for path in paths}
     headers = {name: table_headers(text) for name, text in texts.items()}
     units = {name: research.stated_units(text) for name, text in texts.items()}
+    chains = {name: statements.heading_chain(text) for name, text in texts.items()} if entities else {}
     lines: list[str] = []
     rows: list[Row] = []
     for line in note_lines(ws, con):
-        if line.section not in EVIDENCE_SECTIONS:
+        if line.note not in texts or line.section not in EVIDENCE_SECTIONS:
             continue
         read = assay_text.matchable(research.body_of(line, known[line.note]))
         # The figures again in the unit the line's label or its table states, kept apart from its words.
@@ -375,7 +421,9 @@ def note_rows(ws: Workspace, con: sqlite3.Connection) -> tuple[list[str], list[R
                             f"{line.note}:{line.line_no}", line.text, line.worked_out,
                             bool(line.keys) and line.basis == "row" and not line.worked_out,
                             frozenset(research.describing_words(" ".join([line.heading, *cells(line.text)[:1]])))
-                            - MARKER_WORDS))
+                            - MARKER_WORDS,
+                            statements.entity_of([line.text, *chains[line.note].get(line.line_no, [])], entities)
+                            if entities else ""))
     return lines, rows
 
 
@@ -399,6 +447,10 @@ class FactBank:
     companies: frozenset[int] = frozenset()
     # The notes' worked-out figures that the facts as filed don't give to the place written (`filed`), by line.
     refiled: dict[str, list[filed.Refiled]] = field(default_factory=dict)
+    # The notes a later note supersedes, each with the note that does (`[notes.superseded]`), of those read here.
+    superseded: dict[str, str] = field(default_factory=dict)
+    # The entities a draft's figure may be tied to (`[consistency] entities` and the SEC companies).
+    entities: tuple[str, ...] = ()
     _measured: dict[str, assay_numbers.Evidence] = field(default_factory=dict)
 
     def measured(self, url: str) -> assay_numbers.Evidence:
@@ -408,11 +460,12 @@ class FactBank:
         return self._measured[url]
 
 
-def fact_bank(ws: Workspace, con: sqlite3.Connection) -> FactBank:
-    """The notes, read as a draft's evidence."""
-    paths = note_files(ws)
+def fact_bank(ws: Workspace, con: sqlite3.Connection, paths: list[Path] | None = None) -> FactBank:
+    """The notes, every one or those given, read as a draft's evidence."""
+    paths = note_files(ws) if paths is None else paths
     names = [path.name for path in paths]
-    lines, rows = note_rows(ws, con)
+    entities = consistency.entities(ws)
+    lines, rows = note_rows(ws, con, paths, entities)
     body = "\n".join(lines)
     whole = "\n".join(path.read_text(encoding="utf-8-sig") for path in paths)
     sources: dict[str, str] = {}
@@ -440,7 +493,27 @@ def fact_bank(ws: Workspace, con: sqlite3.Connection) -> FactBank:
         titles=assay_titles.held_titles(body),
         companies=sec_companies(ws),
         refiled=refiled,
+        superseded={old: new for old, new in superseded(ws).items() if old in names},
+        entities=entities,
     )
+
+
+def superseded(ws: Workspace) -> dict[str, str]:
+    """The notes `[notes.superseded]` says a later note replaces, each with that note. Raises ValueError when either
+    names no note in the notes folder: a misspelled name would otherwise say nothing."""
+    given = ws.config().get("notes", {}).get("superseded", {})
+    if not isinstance(given, dict) or not all(isinstance(new, str) for new in given.values()):
+        raise ValueError(f"[notes.superseded] in {ws.config_path} must be a table: each note, with the note that supersedes it.")
+    known = {path.name for path in note_files(ws)}
+    for old, new in given.items():
+        for name in (old, new):
+            if name not in known:
+                raise ValueError(f"[notes.superseded] in {ws.config_path} names {name!r}, which isn't a note in "
+                                 f"{notes_folder(ws)}.")
+        if old == new:
+            raise ValueError(f"[notes.superseded] in {ws.config_path}: {old!r} can't supersede itself.")
+    return dict(given)
+
 
 
 # ---------------------------------------------------------------- the checks, each on one draft
@@ -569,6 +642,95 @@ def check_numbers(draft: str, bank: FactBank) -> Iterator[Found]:
             yield _line(body, found.start), FAIL, found.text, said + "not in the notes, and no source they cite has been fetched"
     yield from unbound(body, bank, {found.start for found in missing}, units)
     yield from qualifiers(body, bank)
+    yield from outdated(body, bank, {found.start for found in missing})
+    yield from about_another(body, bank, {found.start for found in missing})
+
+
+def _holding(bank: FactBank, claim: assay_numbers.Quantity) -> list[Row]:
+    """The lines of the notes that give a figure, as written."""
+    return [row for row in bank.rows if assay_numbers.holds(row.figures, claim, NOTES_POLICY)]
+
+
+def _note(row: Row) -> str:
+    return row.where.rsplit(":", 1)[0]
+
+
+def outdated(body: str, bank: FactBank, missing: set[int]) -> Iterator[Found]:
+    """Each figure of the draft that only notes a later note supersedes give (`[notes.superseded]`): a warning, since
+    the later note may have narrowed or changed what the figure says. A figure a current note gives too is left alone."""
+    if not bank.superseded:
+        return
+    for claim in assay_numbers.quantities(body, NOTES_POLICY):
+        if claim.start in missing or claim.kind not in ("number", "percent", "multiple"):
+            continue
+        holding = _holding(bank, claim)
+        if holding and all(_note(row) in bank.superseded for row in holding):
+            old = sorted({_note(row) for row in holding})
+            by = sorted({bank.superseded[name] for name in old})
+            yield (_line(body, claim.start), WARN, claim.text,
+                   f"{claim.kind} {claim.form()}: superseded: only in {', '.join(old)}, which {', '.join(by)} "
+                   f"supersede{'s' if len(by) == 1 else ''}; check it against the later note")
+
+
+# Where a name is code or part of a path, not a mention: inside backticks, or joined to a path by a slash or a dot.
+IN_CODE = re.compile(r"`[^`\n]*`|\S*[/\\]\S*")
+
+
+def _named_in(text: str, entities: tuple[str, ...]) -> list[tuple[int, str]]:
+    """Each place a text names one of the entities, as (where, which), leaving out code and paths: `numpy/core.py`
+    and `scipy.sparse.linalg` in backticks name a file and a module, not whose figure a sentence gives."""
+    plain = IN_CODE.sub(lambda match: " " * len(match.group(0)), text)
+    return sorted((match.start(), entity) for entity in entities
+                  for match in re.finditer(rf"(?<![\w-]){re.escape(entity)}(?![\w-]|\.\w)", plain))
+
+
+# Where a clause ends inside a sentence: a comma, semicolon, colon or dash between words.
+CLAUSE_END = re.compile(r"[;:,]\s|\s[–—-]\s")
+
+
+def entity_at(body: str, at: int, entities: tuple[str, ...]) -> str:
+    """The entity a draft ties the figure at `at` to. Its clause is read first: the one entity it names, or of several,
+    the one named nearest the figure, as in "against 8% of pandas's and 12% of numpy's". A clause that names none
+    leaves it to the sentence, which must name one only. In a table row that names none, its column's header and the
+    caption above the table are read too. "" when nothing names one, or two could."""
+    sentence = sentence_at(body, at)
+    start = body.find(sentence, max(0, at - len(sentence)))
+    here = at - start
+    begins = max((match.end() for match in CLAUSE_END.finditer(sentence, 0, here)), default=0)
+    ends = next((match.start() for match in CLAUSE_END.finditer(sentence, here)), len(sentence))
+    named = [(place + begins, entity) for place, entity in _named_in(sentence[begins:ends], entities)]
+    if named:
+        ranked = sorted((abs(place - here), entity) for place, entity in named)
+        if len(ranked) > 1 and ranked[0][0] == ranked[1][0] and ranked[0][1] != ranked[1][1]:
+            return ""
+        return ranked[0][1]
+    whole = {entity for _, entity in _named_in(sentence, entities)}
+    if whole:
+        return whole.pop() if len(whole) == 1 else ""
+    context = context_at(body, at)
+    return statements.entity_of([context[len(sentence):]], entities) if context != sentence else ""
+
+
+def about_another(body: str, bank: FactBank, missing: set[int]) -> Iterator[Found]:
+    """Each figure of the draft that its sentence ties to one entity, such as a company or a repo, where the notes give
+    it only on lines about another entity or about none: a warning, since a figure the notes hold for something else
+    is no evidence for this. A figure too short to say anything, as `unbound` judges one, is left alone."""
+    if not bank.entities:
+        return
+    for claim in assay_numbers.quantities(body, NOTES_POLICY):
+        if (claim.start in missing or claim.kind not in ("number", "percent")
+                or claim.figures < (research.PERCENT_FIGURES if claim.kind == "percent" else 3)):
+            continue
+        entity = entity_at(body, claim.start, bank.entities)
+        holding = _holding(bank, claim)
+        if not entity or not holding or any(row.entity == entity for row in holding):
+            continue
+        others = sorted({row.entity for row in holding if row.entity})
+        given = (f"on lines about {', '.join(others)}" + (" or about no one entity" if any(not row.entity for row in holding) else "")
+                 if others else "only on lines about no one entity")
+        yield (_line(body, claim.start), WARN, claim.text,
+               f"{claim.kind} {claim.form()}: given here for {entity}, but the notes give it {given}, never on a line "
+               f"about {entity}. Nearest: {nearest(holding, sentence_at(body, claim.start), claim.text)}")
 
 
 def rounded_on(row: Row, claim: assay_numbers.Quantity, in_unit: assay_numbers.Quantity | None, unit: str
@@ -819,14 +981,15 @@ DIRECTION_REACH = 4
 
 def _direction_word(sentence: str, at: int) -> tuple[str, str] | None:
     """The word that gives the figure at `at` in a sentence its direction, as ("rise" or "fall", the word), or None: the
-    last word of either kind before it, with at most `DIRECTION_REACH` words and no figure between them."""
+    last word of either kind before it, with at most `DIRECTION_REACH` words and no figure between them, and in a table
+    in the same cell: "| grow | -0.418 |" names a habit, not a move."""
     before = sentence[:at]
     found = [(match, kind) for kind, words in (("rise", RISE_WORDS), ("fall", FALL_WORDS)) for match in words.finditer(before)]
     if not found:
         return None
     match, kind = max(found, key=lambda pair: pair[0].end())
     between = before[match.end():]
-    if re.search(r"\d", between) or len(between.split()) > DIRECTION_REACH:
+    if re.search(r"[\d|]", between) or len(between.split()) > DIRECTION_REACH:
         return None
     return kind, match.group(0)
 
@@ -888,6 +1051,11 @@ def qualifiers(body: str, bank: FactBank) -> Iterator[Found]:
     say: a rounding of rounded figures (`_refiled`), a change, or someone's estimate (`_unqualified`). Warnings: the
     figure may be right, and the sentence may say it in words this doesn't read."""
     for claim in assay_numbers.quantities(body, NOTES_POLICY):
+        if claim.figures < 2 and claim.kind in ("number", "percent") and _written_sign(body, claim.start) == "-":
+            # A sign and a word that disagree need no precision to be seen: "save −9%".
+            if why := _direction(body, claim, sentence_at(body, claim.start), bank):
+                yield _line(body, claim.start), WARN, claim.text, f"{claim.kind} {claim.form()}: {why}"
+            continue
         if claim.figures < 2 or claim.kind not in ("number", "percent", "multiple"):
             continue
         sentence, bound = _bound(body, bank, claim)
@@ -897,7 +1065,8 @@ def qualifiers(body: str, bank: FactBank) -> Iterator[Found]:
         if refiled is None and (context := context_at(body, claim.start)) != sentence:
             _, wider = _bound(body, bank, claim, context)
             refiled = _refiled(body, claim, context, wider, bank) if wider else None
-        for why in (refiled, _unqualified(claim, sentence, bound) if bound else None, _direction(body, claim, sentence, bank)):
+        for why in (refiled, _unqualified(claim, sentence, bound) if bound else None, _direction(body, claim, sentence, bank)
+                    if claim.figures >= 2 else None):
             if why:
                 yield _line(body, claim.start), WARN, claim.text, f"{claim.kind} {claim.form()}: {why}"
 
@@ -1117,10 +1286,10 @@ def judge(ws: Workspace, con: sqlite3.Connection, drafts: list[Path] | None = No
     given = rules(ws)
     paths = _chosen(ws, drafts)
     con.executescript(SCHEMA)
-    bank = fact_bank(ws, con)
+    banks: dict[tuple[str, ...] | None, FactBank] = {}
     results: list[Result] = []
     for path in paths:
-        found, parts = judge_one(path, bank, given)
+        found, parts = judge_one(path, bank_for(ws, con, path, given, banks), given)
         results += found
         verdict = found[-1]
         con.execute("INSERT OR REPLACE INTO assay_verdicts(draft, seal, verdict, failures, warnings, parts, judged_at)"
@@ -1136,6 +1305,17 @@ def judge(ws: Workspace, con: sqlite3.Connection, drafts: list[Path] | None = No
     return results
 
 
+def bank_for(ws: Workspace, con: sqlite3.Connection, path: Path, given: Rules,
+             banks: dict[tuple[str, ...] | None, FactBank] | None = None) -> FactBank:
+    """The notes a draft is held to (`Rules.notes_for`), read as its evidence; read once for each set of notes."""
+    notes = given.notes_for(ws, path)
+    key = tuple(note.name for note in notes) if notes is not None else None
+    banks = {} if banks is None else banks
+    if key not in banks:
+        banks[key] = fact_bank(ws, con, notes)
+    return banks[key]
+
+
 def stale(ws: Workspace, con: sqlite3.Connection, path: Path) -> list[str] | None:
     """What has changed since a draft was last judged: any of "draft", "notes", "sources" and "rules". None when it
     was never judged. An empty list means its last verdict still vouches for it."""
@@ -1144,7 +1324,8 @@ def stale(ws: Workspace, con: sqlite3.Connection, path: Path) -> list[str] | Non
                       (path.name,)).fetchone()
     if row is None:
         return None
-    changed: list[str] = assay_seal.changed(json.loads(row[0]), seal_parts(path, fact_bank(ws, con), rules(ws)))
+    given = rules(ws)
+    changed: list[str] = assay_seal.changed(json.loads(row[0]), seal_parts(path, bank_for(ws, con, path, given), given))
     return changed
 
 

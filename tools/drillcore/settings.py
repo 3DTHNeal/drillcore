@@ -45,7 +45,7 @@ ANY_LIST = Kind("a list", lambda v: isinstance(v, list))
 SCHEMA: dict[str, object] = {
     "name": WORDS,
     "created": DAY,
-    "notes": {"folder": WORDS, "skip": WORD_LIST, "borrows": Each(WORDS)},
+    "notes": {"folder": WORDS, "skip": WORD_LIST, "borrows": Each(WORDS), "superseded": Each(WORDS)},
     "check": {
         "strict": SWITCH,
         "sections": [{"notes": WORD_OR_LIST, "headings": WORD_OR_LIST, "min_sourced": WHOLE}],
@@ -56,6 +56,7 @@ SCHEMA: dict[str, object] = {
     "assay": {
         "forbidden": WORD_LIST, "unsupported": WORD_LIST, "disclaimers": WORD_LIST, "judgments": WORD_LIST,
         "attributions": WORD_LIST, "cutoff": DAY, "allowed": Each(WORD_LIST), "accept_addresses": Each(WORDS),
+        "scope": [{"drafts": WORD_OR_LIST, "notes": WORD_OR_LIST}],
     },
     "consistency": {"entities": WORD_LIST},
     "names": {"preferred": WORD_LIST},
@@ -86,7 +87,7 @@ def _table(path: tuple[str, ...], listed: bool) -> str:
 
 # Tables where a key that isn't a setting is an error, not a warning: `[assay]` keeps confidential names out of a draft,
 # so `forbiden` read as nothing would let the gate pass every one of them.
-STRICT_TABLES = frozenset({("assay",), ("assay", "allowed"), ("assay", "accept_addresses")})
+STRICT_TABLES = frozenset({("assay",), ("assay", "allowed"), ("assay", "accept_addresses"), ("assay", "scope")})
 
 
 def _review(value: object, spec: object, path: tuple[str, ...], listed: bool,

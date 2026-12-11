@@ -10,6 +10,10 @@ skip = []
 # A note that cites another note's sources by their keys says so here:
 #   [notes.borrows]
 #   "02_more.md" = "01_northbridge.md"
+# A note a later one replaces, such as a first reading a rerun narrowed, says so here. `drillcore assay` then warns of a
+# draft's figure that only the older note gives:
+#   [notes.superseded]
+#   "01_northbridge.md" = "02_more.md"
 
 # `drillcore check` fails on a failure, and when it judged nothing. Strict, it also fails on any warning or row not
 # judged (one citing no source, or one whose source wasn't fetched) unless a row of checks/waivers.csv accepts it:
@@ -72,9 +76,15 @@ skip = []
 #   # Web addresses the notes won't write, each named whole with why it's accepted. `proof` accepts them too.
 #   [assay.accept_addresses]
 #   "https://doi.org/10.0000/frames.2019" = "a framework article; the notes hold none of its figures"
+#   # A set of drafts held to its own notes rather than to every note, so a figure another note happens to hold doesn't
+#   # pass it. Each is file names or patterns; a draft may be in one scope only, and one in none is held to every note.
+#   [[assay.scope]]
+#   drafts = ["northbridge-*.md"]
+#   notes = ["01_northbridge.md"]
 
 # `drillcore consistency` pairs a figure only with figures of the same company, read from its label, its table's
-# lead-in or its headings. The companies under [[sec.company]] are known by name; list any others here:
+# lead-in or its headings, and `drillcore assay` warns of a draft's figure tied to one company that the notes give only
+# for another. The companies under [[sec.company]] are known by name; list any others here:
 #   [consistency]
 #   entities = ["Harbor Arms"]
 
