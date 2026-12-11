@@ -34,5 +34,6 @@ A tool builds its own gate from these, adding the rules particular to what it wr
 # 1.6 lets a policy read thousands grouped by spaces, 58 000, as one number. 1.7 adds `binding`, each figure held to the
 # facts a passage cites, and reads a fact's id, {#id} at the end of its line, as naming it and stating nothing. 1.8 sets
 # aside a hash, such as a commit's 314e623, as no figure, and reads a dotted name in a code span, `Flask.run`, as code
-# unless it ends as the commonest sites do.
-__version__ = "1.8.0"
+# unless it ends as the commonest sites do. 1.9 reads "half of" as a claim, as "half the" was, and the two as one: "half
+# the URLs" is supported by evidence giving half of them.
+__version__ = "1.9.0"

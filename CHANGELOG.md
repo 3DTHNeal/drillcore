@@ -4,6 +4,10 @@ What changed in each release that you'd notice when running Drillcore. The forma
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
+The first release. Assay 1.9.0.
+
 ### Added
 
 - `check` warns when a figure is in its source, but none of the row's words, or its table header's, is within 250 characters of any place the source gives it (`not_near_label`). "Net income was $12.4M" against a source whose $12.4 million is a net loss now gets a warning, not a quiet pass.
@@ -96,6 +100,7 @@ What changed in each release that you'd notice when running Drillcore. The forma
 
 ### Changed
 
+- `assay` reads "half of" as a claim, as it read "half the", and the two as one: "half the URLs" in a draft is supported by notes that give half of them. "The second half of the year" is still no claim. Assay 1.9.0.
 - The assay's number check, at version 1.2.0, reads more of what a source writes. A figure after a currency code (`RMB 107.49m`, `EUR 1.7M`) and a range that states its scale once (`$65-75M`, `0.7-1.5%`) are now read at the scale they're written to. The day of a date ("Sept 30", "Sep 16-17, 2025"), a numbered reference ("item 9", "Lists 1-3") and a document number such as `COM(2025) 989` are set aside, since they measure nothing.
 - `check` says how much of the notes it held to a source, as `held to a source: 41 judged, not judged: 6 no source key`, and lists every warning, not only the waivers'.
 - `check` exits 1 when nothing in the notes was judged against a source, as before the first `fetch`. It used to report "0 failed" and exit 0.
@@ -187,3 +192,6 @@ What changed in each release that you'd notice when running Drillcore. The forma
 - A page naming UTF-7 or an escape codec as its encoding is read as UTF-8 instead, as a browser would, so bytes that look plain can't turn into markup or control characters.
 - A redirect is followed only to another `http` or `https` address on the public internet, after the usual pause for its host. Before, a cited page could send the fetch to an FTP address, to this machine, a private network or a cloud's metadata service, and what it found there was kept as the source.
 - Only a filing index cited at, and served from, `www.sec.gov/Archives/` brings in the documents it lists. Before, any address containing "sec.gov/Archives" did.
+
+[Unreleased]: https://github.com/3DTHNeal/drillcore/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/3DTHNeal/drillcore/releases/tag/v0.1.0

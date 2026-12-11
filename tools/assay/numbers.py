@@ -51,11 +51,12 @@ PERCENT = re.compile(
     r"(\d[\d,]*(?:\.\d+)?)\s*(?:%|percent(?:age)?(?:\s+points?)?\b|per\s?cent\b|pct\b|pp\b|p\.p\.)", re.I
 )
 # Multiples, fractions and orders of magnitude claimed in words are measurements too, in any form of the word: doubled,
-# doubling, twice as fast, cut in half, by a third. Words that only look like one are left alone: a third launch, the
-# second half of the year, both halves of a job, double-precision, half-duplex.
+# doubling, twice as fast, cut in half, by a third, half the users. Words that only look like one are left alone: a third
+# launch, the second half of the year, both halves of a job, double-precision, half-duplex.
 MULTIPLE = re.compile(
     r"\b(?:(?:doubl|tripl|quadrupl)(?:ed|es|ing)|halv(?:ed|ing)|(?:double|triple|quadruple)\s+(?:the|its|their|our)"
-    r"|twice\s+(?:as|the)|thrice|(?:in|by)\s+half(?!-)|half\s+(?:the|as)"
+    r"|twice\s+(?:as|the)|thrice|(?:in|by)\s+half(?!-)|half\s+as"
+    r"|(?<!first\s)(?<!second\s)(?<!last\s)(?<!latter\s)(?<!former\s)(?<!other\s)(?<!back\s)(?<!front\s)half\s+(?:the|of)"
     r"|(?:a|one)\s+(?:third|quarter|fifth|tenth)\s+(?:of|less|more|fewer|faster|slower|lower|higher)"
     r"|by\s+(?:a|one)\s+(?:third|quarter|fifth|tenth)|(?:two|three|four)[- ](?:thirds|fifths)|three-quarters"
     r"|(?:two|three|four|five|six|seven|eight|nine|ten|hundred|thousand)[- ]?fold"
@@ -175,7 +176,10 @@ def multiple_value(phrase: str) -> str:
     """How a multiple claimed in words is compared: "tenfold" as 10x, the form a multiple in digits takes, and any other
     phrase as written, in lowercase."""
     fold = FOLD.fullmatch(phrase)
-    return f"{FOLD_WORDS[fold.group(1).lower()]}x" if fold else phrase.lower()
+    if fold:
+        return f"{FOLD_WORDS[fold.group(1).lower()]}x"
+    # "Half the URLs" and "half of the URLs" claim the same share.
+    return "half of" if re.fullmatch(r"half\s+(?:the|of)", phrase, re.I) else " ".join(phrase.lower().split())
 
 
 def multiples(text: str) -> set[str]:
