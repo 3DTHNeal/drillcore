@@ -140,9 +140,9 @@ name = "Example Corp"
 drillcore check
 ```
 
-`check` runs four checks on every note, each against the sources a line cites: citations, quotations, arithmetic and numbers. It writes what didn't pass to `data/research_checks.csv` and exits 1 on any failure, so it can gate a script or a commit hook. Its last lines say how much of the notes it held to a source: a row that cites no source, or one whose source hasn't been fetched, isn't judged, and a run that judged nothing exits 1 too.
+`check` runs four checks on every note, each against the sources a line cites: citations, quotations, arithmetic and numbers, and a fifth on any section `[[check.sections]]` names. It writes what didn't pass to `data/research_checks.csv` and exits 1 on any failure, so it can gate a script or a commit hook. Its last lines say how much of the notes it held to a source: a row that cites no source, or one whose source hasn't been fetched, isn't judged, and a run that judged nothing exits 1 too.
 
-Warnings are listed but don't fail the run: a figure the source gives only away from every word the row uses for it, and an input to a worked-out figure that no checked row or cited source holds. To make every warning and every row not judged count, run `drillcore check --strict`, or set `strict = true` under `[check]` in `workspace.toml`. Then each must pass or be accepted with a row of `checks/waivers.csv`.
+Warnings are listed but don't fail the run: a figure the source gives only away from every word the row uses for it, an input to a worked-out figure that no checked row or cited source holds, a quotation found far from the person the note says said it, a Sources entry nothing cites, a waiver that lapsed or matches nothing, and a `[[check.sections]]` rule that covers no note. To make every warning and every row not judged count, run `drillcore check --strict`, or set `strict = true` under `[check]` in `workspace.toml`. Then each must pass or be accepted with a row of `checks/waivers.csv`.
 
 ![drillcore check finds a $999.9M figure that isn't in the source it cites](screenshots/check.png)
 
@@ -215,7 +215,7 @@ None of the three reads a draft's reference list as what the draft says, and non
 
 ![drillcore assay fails a draft that says "sixty" when the notes give no such figure](screenshots/assay.png)
 
-Here the draft says the company has "some sixty fewer" staff. The notes give 1,757 and 1,820 but never sixty, so the draft fails. (The two warnings in this picture are gone now: the notes give revenue as `551.1` in a table headed `$M`, and the draft's `$551.1M` is matched to that cell.)
+Here the draft says the company has "some sixty fewer" staff. The notes give 1,757 and 1,820 but never sixty, so the draft fails. (The two warnings in this picture are gone now: the notes give revenue as `551.1` on a table row labelled `Revenue, $M`, and the draft's `$551.1M` is matched to that cell.)
 
 ## 7. Follow a figure, and keep the sources current
 
@@ -246,7 +246,7 @@ A typical pass after editing notes:
 drillcore sources && drillcore fetch && drillcore check
 ```
 
-Every report goes to the workspace's `data/` folder as CSV. `check`, `citations`, `quotes`, `arithmetic`, `claims`, `conflicts`, `consistency`, `names`, `overlap`, `assay`, `proof`, `stats` and `recheck` exit 1 when they find a problem, and `trace` when no chain reaches a stored passage, so any of them can stop a script. `figures`, `newer` and `inventory` only report.
+Every report goes to the workspace's `data/` folder as CSV. `check`, `citations`, `quotes`, `arithmetic`, `claims`, `conflicts`, `consistency`, `names`, `overlap`, `assay`, `proof`, `stats` and `recheck` exit 1 when they find a problem, `sec` when a request to the SEC fails, and `trace` when no chain reaches a stored passage, so any of them can stop a script. `figures`, `newer` and `inventory` only report. `codedocs`, which needs no workspace and writes a CSV only where `--csv` says, exits 1 on a failure too.
 
 With nothing to work on, such as no notes, no drafts, no `checks/xbrl_claims.csv` or no `[[sec.company]]`, a command exits 0 and says so on stderr, so a script carries on but the run doesn't read as all clear. A few exit 1 instead, because an empty run is the problem there: `check` when it judged nothing, `search` when there's no text to search, and `import-text` when there's no file of gathered text to load.
 
@@ -265,7 +265,7 @@ A PDF fetched by an earlier version was read without its pages, so a page pinpoi
 | `Nothing in the notes was judged against a source` | No row cites a source whose text was fetched. Cite a key on each row with a figure, then run `sources` and `fetch`. |
 | `... was fetched, and is JSON` | If the notes take figures from that file itself, list its address under `[sources] read_json` in `workspace.toml` and run `fetch`. Otherwise leave it: `claims` checks figures a data service tags. |
 | `No SEC facts are loaded` | Run `drillcore sec` before `claims`. |
-| A PDF source has no text | Install poppler's `pdftotext` and fetch again. |
+| A PDF source has no text | Install poppler's `pdftotext` and run `drillcore fetch --reread`. |
 
 ## Working on the code
 
