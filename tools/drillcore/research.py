@@ -48,7 +48,7 @@ from assay.findings import Finding
 
 from . import arithmetic as arithmetic_check
 from . import citations as citation_check
-from . import cjk, formula, pages, sections, waivers
+from . import cjk, formula, measures, pages, sections, waivers
 from . import quotes as quote_check
 from .measures import MONEY, unit_stated
 from .sourcedb import CJK, URL, NoteLine, doc_numbers, find_number, keys_by_note, note_files, note_lines, record_sources, table_headers, without_keys
@@ -77,6 +77,8 @@ VERDICT = {
     "recomputes": PASS, "does_not_recompute": FAIL, "not_parsed": NOT_JUDGED,
     # numbers: a figure the source holds, and one it holds only away from every word the row describes it by
     "supported": PASS, "not_near_label": WARN,
+    # numbers: a figure the source holds, but at a scale it contradicts, or only for another full year
+    "wrong_scale": FAIL, "other_period": FAIL,
     # numbers, on a worked-out row: the figures its working starts from, traced to the notes or a source
     "inputs_traced": PASS, "input_not_traced": WARN, "input_not_judged": NOT_JUDGED,
     # any check that needs a source
@@ -130,7 +132,7 @@ class Result:
         if self.check == "numbers":
             if self.status.startswith("input"):
                 return "input"
-            return "figure" if self.status == "not_near_label" else "row"
+            return "figure" if self.status in ("not_near_label", "wrong_scale", "other_period") else "row"
         return self.check
 
 
@@ -149,6 +151,7 @@ class Sources:
         self._joined: dict[tuple[tuple[str, pages.Pin | None], ...], assay_numbers.Evidence] = {}
         self._regions: dict[tuple[str, pages.Pin], tuple[pages.Region | None, str]] = {}
         self._places: dict[str, dict[str, tuple[list[Decimal], list[int]]]] = {}
+        self._at: dict[str, dict[int, assay_numbers.Quantity]] = {}
 
     def text(self, url: str) -> str | None:
         if url not in self._text:
@@ -219,6 +222,7 @@ class Sources:
             if quantity.kind in index and quantity.amount is not None:
                 index[quantity.kind].append((quantity.amount, quantity.start))
         self._places[url] = {}
+        self._at[url] = {quantity.start: quantity for quantity in found}
         for kind, held in index.items():
             held.sort()
             self._places[url][kind] = ([amount for amount, _ in held], [start for _, start in held])
@@ -247,6 +251,11 @@ class Sources:
                 i += 1
         return starts
 
+    def quantity_at(self, url: str, start: int) -> assay_numbers.Quantity:
+        """The quantity a source's readable text states at a place `places` gave."""
+        if url not in self._at:
+            self._read(url)
+        return self._at[url][start]
 
 def evidence_of(found: list[assay_numbers.Quantity]) -> assay_numbers.Evidence:
     """What `assay_numbers.evidence(text, policy=POLICY)` gives, from the quantities it would read in that text. The
@@ -580,7 +589,9 @@ def numbers(lines: list[NoteLine], sources: Sources, units: dict[tuple[str, int]
     section a pinpoint names. A worked-out row is left to the arithmetic check, as `figures` leaves it, and its inputs
     to `inputs`. `units` is what `table_units` read: a bare cell in a table that states its unit passes as written or in
     that unit. `headers` are the cells of each table row's header, whose words describe its figures as much as the
-    row's own label does."""
+    row's own label does. A figure whose digits are the source's at another
+    scale is held to the scale each side states (`wrong_scale`), and one the source gives for another year to that
+    year (`other_period`)."""
     for line in lines:
         if line.kind != "row" or line.section != "notes" or line.worked_out:
             continue
@@ -624,16 +635,246 @@ def numbers(lines: list[NoteLine], sources: Sources, units: dict[tuple[str, int]
             also = f", nor as {finding.text} {unit}, the unit its table states" if unit and bare_cell(finding, body) else ""
             yield Result("numbers", line.note, line.line_no, "not_in_source", line.keys, finding.text,
                          f"{finding.kind} {finding.value}: {why_missing(finding, urls, sources)}{also}{blind}", line.text)
-        if not found:
-            yield Result("numbers", line.note, line.line_no, "supported", line.keys, "", unread, line.text)
         missing = {finding.start for finding in found}
-        labels = label_words(" ".join([body, *(headers or {}).get((line.note, line.line_no), [])]))
+        header = (headers or {}).get((line.note, line.line_no), [])
+        bound: list[Result] = []
+        for claim in claims:
+            if claim.start in missing:
+                continue
+            if why := wrong_scale(claim, body, header, urls, sources):
+                bound.append(Result("numbers", line.note, line.line_no, "wrong_scale", line.keys, claim.text, why, line.text))
+            elif why := other_period(claim, body, header, line.heading, urls, sources):
+                bound.append(Result("numbers", line.note, line.line_no, "other_period", line.keys, claim.text, why, line.text))
+        if not found and not bound:
+            yield Result("numbers", line.note, line.line_no, "supported", line.keys, "", unread, line.text)
+        yield from bound
+        missing |= {claim.start for claim in claims if any(r.item == claim.text for r in bound)}
+        labels = label_words(" ".join([body, *header]))
         for claim in claims:
             if claim.start not in missing and unlabelled(claim, labels, urls, sources):
                 named = ", ".join(sorted(labels.values(), key=str.lower)[:5])
                 yield Result("numbers", line.note, line.line_no, "not_near_label", line.keys, claim.text,
                              f"the source holds it, but none of the row's words ({named}) is within {NEAR} characters of "
                              "it there, so it may be a figure for something else", line.text)
+
+
+# ---------------------------------------------------------------- a figure's scale and period, as the source gives it
+
+# A figure the source holds at another scale is right when the source states its own scale apart from the figure, as a
+# table in thousands does, and the note restates it in millions. It isn't right when the note gives it a scale and the
+# source, beside the very figure, gives another: "$43.8bn" for a source's "$43.8 million", or 1,284,617 in a note's
+# table in $M for a source's table in thousands. So each figure the measured policy found only at another scale is
+# read on both sides for the scale its own words state (`written_scale`), or for a bare cell the unit its table states,
+# and fails (`wrong_scale`) when every place the source gives it states a scale and none comes to the note's value. A
+# place whose scale the source doesn't state, such as a bare figure in prose, may be the one meant, so nothing fails.
+#
+# A table's "except per share amounts" means its unit doesn't reach every row. A row named for a per-share figure, a
+# ratio, a rate or a count, in the note or the source, is then read as stating no scale.
+SCALE_WORD = {3: "thousand", 6: "million", 9: "billion", 12: "trillion"}
+EXCEPTED = frozenset({"eps", "pershare", "share", "staff", "ratio", "margin", "rate", "number", "count", "unit", "per"})
+# How many places in a source are read for what stands around a figure, as `figures` reads them (`sourcedb.MOST_PLACES`).
+MOST_PLACES = 60
+
+
+def written_scale(quantity: assay_numbers.Quantity) -> int | None:
+    """The power of ten a figure's own words scale it by: 6 for $43.8M or 43.8 million, 0 for a bare 1,284,617. None
+    for what isn't a plain number, or one written with a letter after a space, such as 212 K, which may be a unit."""
+    if quantity.kind != "number" or quantity.amount is None or quantity.spaced:
+        return None
+    digits = digits_of(quantity.text)
+    if digits is None:
+        return None
+    return next((power for power in (0, 3, 6, 9, 12) if digits.scaleb(power) == abs(quantity.amount)), None)
+
+
+def as_scaled(quantity: assay_numbers.Quantity, power: int) -> tuple[Decimal, Decimal]:
+    """A figure's value at a scale, and how far a rounding of it may be off: half its last written digit."""
+    digits = digits_of(quantity.text) or Decimal(0)
+    exponent = int(digits.as_tuple().exponent) + power
+    return digits.scaleb(power), Decimal(5).scaleb(exponent - 1)
+
+
+# Words in a row's label that give its figures a scale of their own, "Square footage (in thousands)", "Subscribers
+# ('000)", which a table's unit doesn't override.
+SCALE_HINT = re.compile(r"thousand|million|billion|'000|\b000s?\b|\(000\)|\bmn\b|\bbn\b", re.I)
+PER = re.compile(r"\bper\b|\bAD[SR]s?\b|%", re.I)
+
+
+def excepted(label: str) -> bool:
+    """Whether a row's label names a figure a table's unit may not reach: a per-share figure, a ratio, a rate, a
+    margin or a count, or one with a scale of its own (`SCALE_HINT`)."""
+    return bool(measures.label_words(label) & EXCEPTED or PER.search(label) or SCALE_HINT.search(label))
+
+
+def note_scale(claim: assay_numbers.Quantity, body: str, header: list[str]) -> tuple[int, str, bool] | None:
+    """The scale a note gives a figure, as (power, how, whether it's money): written against it, or for a bare cell
+    past the row's label, the unit and currency its row's label, its column's heading or its table's first heading
+    cell states. None when the note states none, or a table's unit may not reach the row (`excepted`)."""
+    power = written_scale(claim)
+    if power:
+        return power, "", bool(re.search(MONEY, claim.text))
+    if power != 0 or not body.startswith("|") or not BARE.fullmatch(claim.text):
+        return None
+    cells = body.split("|")
+    column = body.count("|", 0, claim.start) - 1
+    label = cells[1] if len(cells) > 2 else ""
+    if column < 1:
+        return None
+    for stating, where in ((label, "its row's label"), (header[column] if column < len(header) else "", "its column's heading"),
+                           (header[0] if header else "", "its table's heading")):
+        unit = unit_stated(stating)
+        if unit:
+            if where != "its row's label" and excepted(label):
+                return None
+            return assay_numbers.SCALE[unit], f", as {where} states", bool(re.search(MONEY, stating))
+    return None
+
+
+def source_scale(text: str, quantity: assay_numbers.Quantity, money: bool) -> tuple[int, str] | None:
+    """The scale a source gives a figure where it stands, as (power, how): written against it, or for a bare cell of a
+    table, the unit the table states. A table's unit is taken only for a figure the note gives as money, and not for a
+    row it may not reach (`excepted`). None when it states none there."""
+    power = written_scale(quantity)
+    if power:
+        return power, ""
+    if power is None or not money:
+        return None
+    unit, stating = measures.source_unit(text, quantity.start)
+    if not unit or excepted(measures.source_context(text, quantity.start, quantity.end).label):
+        return None
+    return assay_numbers.SCALE[unit], f" under {stating[:60]!r}"
+
+
+def places_of(claim: assay_numbers.Quantity, urls: list[str], sources: Sources) -> list[tuple[str, assay_numbers.Quantity]]:
+    """Every place the sources give a figure, as the measured policy finds it, with the quantity there."""
+    return [(url, sources.quantity_at(url, start)) for url in urls for start in sources.places(url, claim)]
+
+
+def wrong_scale(claim: assay_numbers.Quantity, body: str, header: list[str], urls: list[str], sources: Sources) -> str:
+    """Why a figure is the source's digits at a scale the source contradicts, or "" when it isn't, or can't be told."""
+    said = note_scale(claim, body, header)
+    if said is None:
+        return ""
+    value, slack = as_scaled(claim, said[0])
+    found = places_of(claim, urls, sources)
+    if not found or len(found) > MOST_PLACES:
+        return ""
+    first = ""
+    for url, there in found:
+        given = source_scale(sources.matchable(url), there, said[2])
+        if given is None:
+            return ""
+        other, other_slack = as_scaled(there, given[0])
+        if abs(value - other) <= max(slack, other_slack):
+            return ""
+        first = first or (f"the note's {claim.text} is in {SCALE_WORD.get(said[0], f'10^{said[0]}')}s{said[1]}, but the "
+                          f"source gives {there.text}{given[1]}, in {SCALE_WORD.get(given[0], 'units') if given[0] else 'units'}"
+                          "s: the right digits at another scale")
+    return first
+
+
+# A figure the source gives for one full year, set in a note's column or clause for another, is the commonest error the
+# number check passes: last year's figure in this year's column (#51). Only what can't be read two ways fails
+# (`other_period`). On the note's side, a table column headed by a year and nothing else, or a clause that names one
+# year, with nothing of comparison, a part of a year, an opening balance, a split year ("2024/25") or a month other
+# than December in it. On the source's side, every place the figure stands must be a table cell whose column's
+# heading names one year and nothing else, as `measures.table_year` reads it, of the same basis (fiscal or neither),
+# and not the note's; or a sentence whose clause names one year that is the figure's own, not a base or a bound ("7%
+# above 2024", "in 2024 and 2025, respectively", "since 2021"), as `prose_year` reads it.
+BOUNDARY = re.compile(r"\b(?:beginning|start|opening|brought forward|brought fwd|b/f|bfwd|commencement|going into)\b"
+                      r"|\bJan(?:uary)?\.?\s+1\b|\b1(?:st)?\s+Jan(?:uary)?\b|\b0?1[/.]0?1[/.]|prior[\s-]year\s+clos", re.I)
+# What makes a note's clause about more than one period, or less than one year, so the year it names may not be the
+# figure's: a comparison, a span, a part of a year or a split year.
+NOT_ONE_YEAR = re.compile(r"\b(?:respectively|over|above|below|than|since|between|through|until|versus|vs|compared|against"
+                          r"|from|relative|prior|previous|earlier|ago|before|after|change|growth|grew|rose|fell)\b"
+                          r"|(?:19|20)\d{2}\s*[/-]\s*\d{2}\b|\bQ[1-4]\b|\bH[12]\b", re.I)
+
+
+# In a source's prose, the words that make a year a base or a bound rather than the figure's own: before it ("7% above
+# 2024", "since 2021", "over 2024", "between 2023 and 2025"), or between the figure and it ("$812.4 million compared
+# with 2024").
+BASE_BEFORE = re.compile(r"\b(?:since|over|above|below|than|between|through|until|till|by|vs|versus|against|from|to|and"
+                         r"|on|after|before|beyond|relative|ahead|behind|of)\W+(?:\w+\W+)?$", re.I)
+BASE_BETWEEN = re.compile(r"\b(?:compared|comparison|versus|vs|against|than|above|below|over|since|from|relative|up|down"
+                          r"|higher|lower|increase|decrease|change|growth|respectively)\b", re.I)
+
+
+def prose_year(text: str, start: int, end: int) -> measures.Period | None:
+    """The one whole year a source's sentence gives a figure for, read only where it can't be read two ways: its clause
+    names one year and holds no other figure, the year isn't a base or a bound (`BASE_BEFORE`, `BASE_BETWEEN`), and
+    the sentence says nothing of "respectively", a part of a year, a month other than December or an opening balance."""
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    line = text[line_start:len(text) if line_end < 0 else line_end]
+    at, until = start - line_start, end - line_start
+    low, high = measures.clause(line, at, until)
+    sentence_low = max(line.rfind(". ", 0, at) + 1, 0)
+    sentence_high = line.find(". ", until)
+    sentence = line[sentence_low:len(line) if sentence_high < 0 else sentence_high]
+    if re.search(r"respectively", sentence, re.I) or measures.NOT_WHOLE_YEARS.search(sentence) or BOUNDARY.search(sentence):
+        return None
+    spans = measures.period_spans(line[low:high])
+    if len(spans) != 1 or not full_year(spans[0][2]):
+        return None
+    year_low, year_high = spans[0][0] + low, spans[0][1] + low
+    others = [q for q in assay_numbers.quantities(line[low:high], POLICY) if not (low + q.start <= at < low + q.end)]
+    if others or re.search(r"(?:19|20)\d{2}\s*[/-]\s*\d{2}\b", line[low:high]):
+        return None
+    between = line[until:year_low] if year_low >= until else line[year_high:at]
+    if BASE_BEFORE.search(line[low:year_low]) or BASE_BETWEEN.search(between):
+        return None
+    return spans[0][2]
+
+
+def full_year(period: measures.Period) -> bool:
+    """Whether a period is a year, whole, with nothing said of a quarter, a half, a month or another length."""
+    return bool(period.year) and not period.part and period.months in (None, 12)
+
+
+def note_period(claim: assay_numbers.Quantity, body: str, header: list[str], heading: str) -> measures.Period | None:
+    """The one whole year a note gives a figure for by its own words, read only where it can't be read two ways: a
+    table column headed by a year and nothing else (`measures.year_cell`), or a clause naming one year and nothing of
+    comparison or of a part of a year (`NOT_ONE_YEAR`). None otherwise, or when its section's heading names a part of a
+    year."""
+    if any(not full_year(period) for period in measures.periods(heading) if period.year or period.months):
+        return None
+    if body.startswith("|"):
+        column = body.count("|", 0, claim.start) - 1
+        label = body.split("|")[1] if body.count("|") > 1 else ""
+        if column < 1 or column >= len(header) or re.search(r"\d", label):
+            return None
+        said, words = measures.year_cell(header[column]), label + " " + " ".join(header)
+    else:
+        low, high = measures.clause(body, claim.start, claim.end)
+        words = body[low:high]
+        found = measures.periods(words)
+        said = found[0] if len(found) == 1 and full_year(found[0]) else None
+        if "respectively" in body.lower():
+            return None
+    if said is None or BOUNDARY.search(words) or NOT_ONE_YEAR.search(words) or measures.NOT_WHOLE_YEARS.search(words):
+        return None
+    return said
+
+
+def other_period(claim: assay_numbers.Quantity, body: str, header: list[str], heading: str, urls: list[str],
+                 sources: Sources) -> str:
+    """Why a figure is one the source gives only for another full year, or "" when it isn't, or can't be told."""
+    said = note_period(claim, body, header, heading)
+    if said is None:
+        return ""
+    found = places_of(claim, urls, sources)
+    if not found or len(found) > MOST_PLACES:
+        return ""
+    given: list[measures.Period] = []
+    for url, there in found:
+        text = sources.matchable(url)
+        period = measures.table_year(text, there.start) or prose_year(text, there.start, there.end)
+        if (period is None or BOUNDARY.search(measures.source_context(text, there.start, there.end).label)
+                or period.basis != said.basis or measures.differ(said, period) != "year"):
+            return ""
+        given.append(period)
+    shown = ", ".join(dict.fromkeys(period.shown() for period in given))
+    return f"the source gives it for {shown}, where the note says {said.shown()}"
 
 
 # ---------------------------------------------------------------- the inputs of a worked-out figure

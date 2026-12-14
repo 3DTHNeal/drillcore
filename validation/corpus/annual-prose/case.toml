@@ -13,6 +13,8 @@ line = "| Revenue, $M |"
 target = "812.4"
 kind = "figure"
 errors.period = "760.9"
+# The figure in thousands, under a row that says $M, against a table in millions (#52).
+errors.scale = "812,400"
 
 [[claims]]
 id = "revenue-2024"

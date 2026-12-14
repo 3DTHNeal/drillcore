@@ -5,43 +5,50 @@
  },
  "corpus": {
   "cases": 5,
-  "claims": 94,
-  "variants": 374
+  "claims": 95,
+  "variants": 381
  },
  "tally": {
   "check": {
    "figure": {
     "clean": {
-     "n": 41,
+     "n": 42,
      "fail": 0,
      "warn": 3,
      "not judged": 0,
-     "pass": 38
+     "pass": 39
     },
     "period": {
      "n": 27,
-     "fail": 0,
+     "fail": 9,
      "warn": 3,
      "not judged": 0,
-     "pass": 24
+     "pass": 15
+    },
+    "scale": {
+     "n": 7,
+     "fail": 7,
+     "warn": 0,
+     "not judged": 0,
+     "pass": 0
     },
     "last_digit": {
-     "n": 41,
-     "fail": 40,
+     "n": 42,
+     "fail": 41,
      "warn": 1,
      "not judged": 0,
      "pass": 0
     },
     "inner_digit": {
-     "n": 40,
-     "fail": 38,
+     "n": 41,
+     "fail": 39,
      "warn": 2,
      "not judged": 0,
      "pass": 0
     },
     "transpose": {
-     "n": 41,
-     "fail": 41,
+     "n": 42,
+     "fail": 42,
      "warn": 0,
      "not judged": 0,
      "pass": 0
@@ -53,19 +60,12 @@
      "not judged": 0,
      "pass": 0
     },
-    "scale": {
+    "spelled_unit": {
      "n": 4,
      "fail": 0,
      "warn": 0,
      "not judged": 0,
      "pass": 4
-    },
-    "spelled_unit": {
-     "n": 3,
-     "fail": 0,
-     "warn": 0,
-     "not judged": 0,
-     "pass": 3
     },
     "in_cents": {
      "n": 1,
@@ -165,9 +165,9 @@
     "clean": {
      "n": 12,
      "fail": 0,
-     "warn": 1,
+     "warn": 3,
      "not judged": 0,
-     "pass": 11
+     "pass": 9
     },
     "last_digit": {
      "n": 12,
@@ -202,36 +202,43 @@
   "figures": {
    "figure": {
     "clean": {
-     "n": 41,
+     "n": 42,
      "fail": 0,
-     "warn": 3,
+     "warn": 4,
      "not judged": 0,
      "pass": 38
     },
     "period": {
      "n": 27,
      "fail": 0,
-     "warn": 17,
+     "warn": 19,
      "not judged": 0,
-     "pass": 10
+     "pass": 8
+    },
+    "scale": {
+     "n": 7,
+     "fail": 0,
+     "warn": 0,
+     "not judged": 0,
+     "pass": 7
     },
     "last_digit": {
-     "n": 41,
-     "fail": 40,
+     "n": 42,
+     "fail": 41,
      "warn": 1,
      "not judged": 0,
      "pass": 0
     },
     "inner_digit": {
-     "n": 40,
-     "fail": 37,
+     "n": 41,
+     "fail": 38,
      "warn": 2,
      "not judged": 0,
      "pass": 1
     },
     "transpose": {
-     "n": 41,
-     "fail": 41,
+     "n": 42,
+     "fail": 42,
      "warn": 0,
      "not judged": 0,
      "pass": 0
@@ -243,19 +250,12 @@
      "not judged": 0,
      "pass": 1
     },
-    "scale": {
+    "spelled_unit": {
      "n": 4,
      "fail": 0,
      "warn": 0,
      "not judged": 0,
      "pass": 4
-    },
-    "spelled_unit": {
-     "n": 3,
-     "fail": 0,
-     "warn": 0,
-     "not judged": 0,
-     "pass": 3
     },
     "in_cents": {
      "n": 1,
@@ -274,9 +274,9 @@
     "line": {
      "n": 8,
      "fail": 0,
-     "warn": 6,
+     "warn": 7,
      "not judged": 0,
-     "pass": 2
+     "pass": 1
     },
     "superseded": {
      "n": 1,
@@ -469,9 +469,26 @@
    "variant": "period",
    "expect": "error",
    "line": "| Revenue, $M | 760.9 | 760.9 |",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: 760.9: the source gives it for 2024, where the note says 2025"
+   ],
+   "told_apart": true,
+   "value_in_sources": true
+  },
+  {
+   "case": "annual-prose",
+   "checker": "check",
+   "claim": "revenue-2025",
+   "kind": "figure",
+   "variant": "scale",
+   "expect": "error",
+   "line": "| Revenue, $M | 812,400 | 760.9 |",
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: 812,400: the note's 812,400 is in millions, as its row's label states, but the source gives 812.4 under '(in millions, except per share)', in millions: the right digits at another scale"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -543,6 +560,19 @@
     "warn: figures: 760.9: beside 2024 in the source where the note says 2025 (year)"
    ],
    "told_apart": true,
+   "value_in_sources": true
+  },
+  {
+   "case": "annual-prose",
+   "checker": "figures",
+   "claim": "revenue-2025",
+   "kind": "figure",
+   "variant": "scale",
+   "expect": "error",
+   "line": "| Revenue, $M | 812,400 | 760.9 |",
+   "outcome": "pass",
+   "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -859,9 +889,11 @@
    "variant": "period",
    "expect": "error",
    "line": "| Net income, $M | 57.2 | 57.2 |",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: 57.2: the source gives it for 2024, where the note says 2025"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -999,9 +1031,11 @@
    "variant": "period",
    "expect": "error",
    "line": "| Diluted EPS, $ | 1.98 | 1.98 |",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: 1.98: the source gives it for 2024, where the note says 2025"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -1305,9 +1339,11 @@
    "variant": "scale",
    "expect": "error",
    "line": "- Capital expenditure was $43.8bn (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: $43.8bn: the note's $43.8bn is in billions, but the source gives $43.8 million, in millions: the right digits at another scale"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -4073,9 +4109,11 @@
    "variant": "scale",
    "expect": "error",
    "line": "- Q3 2025 revenue was $214.3bn (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: $214.3bn: the note's $214.3bn is in billions, but the source gives $214.3 million, in millions: the right digits at another scale"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -4420,9 +4458,11 @@
    "variant": "line",
    "expect": "error",
    "line": "- Revenue for the nine months to September 2025: $214.3M (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "warn",
+   "reported": [
+    "warn: figures: 214.3: beside Q3 in the source where the note says 9M 2025 (length)"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -5068,6 +5108,21 @@
    "checker": "check",
    "claim": "cardiovascular",
    "kind": "figure",
+   "variant": "scale",
+   "expect": "error",
+   "line": "- Cardiovascular revenue in Q3 2025: $131.6bn (S2).",
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: $131.6bn: the note's $131.6bn is in billions, but the source gives 131.6 under 'Segment revenue ($ millions)', in millions: the right digits at another scale"
+   ],
+   "told_apart": true,
+   "value_in_sources": true
+  },
+  {
+   "case": "quarterly-release",
+   "checker": "check",
+   "claim": "cardiovascular",
+   "kind": "figure",
    "variant": "last_digit",
    "expect": "error",
    "line": "- Cardiovascular revenue in Q3 2025: $131.7M (S2).",
@@ -5107,6 +5162,17 @@
    ],
    "told_apart": true,
    "value_in_sources": false
+  },
+  {
+   "case": "quarterly-release",
+   "checker": "check",
+   "claim": "cardiovascular",
+   "kind": "figure",
+   "variant": "spelled_unit",
+   "expect": "correct",
+   "line": "- Cardiovascular revenue in Q3 2025: $131.6 million (S2).",
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "quarterly-release",
@@ -5154,6 +5220,19 @@
    "checker": "figures",
    "claim": "cardiovascular",
    "kind": "figure",
+   "variant": "scale",
+   "expect": "error",
+   "line": "- Cardiovascular revenue in Q3 2025: $131.6bn (S2).",
+   "outcome": "pass",
+   "reported": [],
+   "told_apart": false,
+   "value_in_sources": true
+  },
+  {
+   "case": "quarterly-release",
+   "checker": "figures",
+   "claim": "cardiovascular",
+   "kind": "figure",
    "variant": "last_digit",
    "expect": "error",
    "line": "- Cardiovascular revenue in Q3 2025: $131.7M (S2).",
@@ -5193,6 +5272,17 @@
    ],
    "told_apart": true,
    "value_in_sources": false
+  },
+  {
+   "case": "quarterly-release",
+   "checker": "figures",
+   "claim": "cardiovascular",
+   "kind": "figure",
+   "variant": "spelled_unit",
+   "expect": "correct",
+   "line": "- Cardiovascular revenue in Q3 2025: $131.6 million (S2).",
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "quarterly-release",
@@ -6234,9 +6324,11 @@
    "variant": "scale",
    "expect": "error",
    "line": "| Net revenue | 1,284,617 | 1,197.3 |",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: 1,284,617: the note's 1,284,617 is in millions, as its table's heading states, but the source gives 1,284,617 under '(in thousands, except per share amounts)', in thousands: the right digits at another scale"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -6969,9 +7061,11 @@
    "variant": "period",
    "expect": "error",
    "line": "- Cash and equivalents were $187.3M at the end of 2025 (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: $187.3M: the source gives it for 2024, where the note says 2025"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -7051,7 +7145,7 @@
    "line": "- Cash and equivalents were $187.3M at the end of 2025 (S1).",
    "outcome": "warn",
    "reported": [
-    "warn: figures: 187.3: beside 2024 in the source where the note says 3M 2025 (year)"
+    "warn: figures: 187.3: beside 2024 in the source where the note says 2025 (year)"
    ],
    "told_apart": true,
    "value_in_sources": true
@@ -7131,9 +7225,11 @@
    "variant": "scale",
    "expect": "error",
    "line": "- Long-term debt stood at $450.0bn (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: $450.0bn: the note's $450.0bn is in billions, but the source gives $450.0 million, in millions: the right digits at another scale"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -7964,9 +8060,26 @@
    "variant": "period",
    "expect": "error",
    "line": "- Revenue: £618.3m in 2025 (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: £618.3m: the source gives it for 2024, where the note says 2025"
+   ],
+   "told_apart": true,
+   "value_in_sources": true
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "check",
+   "claim": "revenue",
+   "kind": "figure",
+   "variant": "scale",
+   "expect": "error",
+   "line": "- Revenue: £642.8bn in 2025 (S1).",
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: £642.8bn: the note's £642.8bn is in billions, but the source gives £642.8m, in millions: the right digits at another scale"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -8044,6 +8157,21 @@
    "variant": "period",
    "expect": "error",
    "line": "- Revenue: £618.3m in 2025 (S1).",
+   "outcome": "warn",
+   "reported": [
+    "warn: figures: 618.3: beside 2024 in the source where the note says 2025 (year)"
+   ],
+   "told_apart": true,
+   "value_in_sources": true
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "figures",
+   "claim": "revenue",
+   "kind": "figure",
+   "variant": "scale",
+   "expect": "error",
+   "line": "- Revenue: £642.8bn in 2025 (S1).",
    "outcome": "pass",
    "reported": [],
    "told_apart": false,
@@ -8124,9 +8252,11 @@
    "variant": "period",
    "expect": "error",
    "line": "- Adjusted operating profit: £66.9m in 2025 (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: £66.9m: the source gives it for 2024, where the note says 2025"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -8206,9 +8336,11 @@
    "variant": "period",
    "expect": "error",
    "line": "- Adjusted operating profit: £66.9m in 2025 (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "warn",
+   "reported": [
+    "warn: figures: 66.9: beside 2024 in the source where the note says 2025 (year)"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -8290,9 +8422,11 @@
    "variant": "period",
    "expect": "error",
    "line": "- Statutory operating profit: £60.4m in 2025 (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: £60.4m: the source gives it for 2024, where the note says 2025"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -8458,9 +8592,11 @@
    "variant": "period",
    "expect": "error",
    "line": "- Adjusted basic EPS: 29.8p in 2025 (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: 29.8: the source gives it for 2024, where the note says 2025"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -8884,6 +9020,120 @@
   {
    "case": "uk-comparatives",
    "checker": "check",
+   "claim": "opening-net-debt",
+   "kind": "figure",
+   "variant": "clean",
+   "expect": "correct",
+   "line": "- Opening net debt for 2025: £139.5m (S1).",
+   "outcome": "pass",
+   "reported": []
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "check",
+   "claim": "opening-net-debt",
+   "kind": "figure",
+   "variant": "last_digit",
+   "expect": "error",
+   "line": "- Opening net debt for 2025: £139.6m (S1).",
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: £139.6m: number 139600000: absent from the cited source text"
+   ],
+   "told_apart": true,
+   "value_in_sources": false
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "check",
+   "claim": "opening-net-debt",
+   "kind": "figure",
+   "variant": "inner_digit",
+   "expect": "error",
+   "line": "- Opening net debt for 2025: £189.5m (S1).",
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: £189.5m: number 189500000: absent from the cited source text"
+   ],
+   "told_apart": true,
+   "value_in_sources": false
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "check",
+   "claim": "opening-net-debt",
+   "kind": "figure",
+   "variant": "transpose",
+   "expect": "error",
+   "line": "- Opening net debt for 2025: £319.5m (S1).",
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: £319.5m: number 319500000: absent from the cited source text"
+   ],
+   "told_apart": true,
+   "value_in_sources": false
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "figures",
+   "claim": "opening-net-debt",
+   "kind": "figure",
+   "variant": "clean",
+   "expect": "correct",
+   "line": "- Opening net debt for 2025: £139.5m (S1).",
+   "outcome": "warn",
+   "reported": [
+    "warn: figures: 139.5: beside 2024 in the source where the note says 2025 (year)"
+   ]
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "figures",
+   "claim": "opening-net-debt",
+   "kind": "figure",
+   "variant": "last_digit",
+   "expect": "error",
+   "line": "- Opening net debt for 2025: £139.6m (S1).",
+   "outcome": "fail",
+   "reported": [
+    "fail: figures: 139.6: not_found"
+   ],
+   "told_apart": true,
+   "value_in_sources": false
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "figures",
+   "claim": "opening-net-debt",
+   "kind": "figure",
+   "variant": "inner_digit",
+   "expect": "error",
+   "line": "- Opening net debt for 2025: £189.5m (S1).",
+   "outcome": "fail",
+   "reported": [
+    "fail: figures: 189.5: not_found"
+   ],
+   "told_apart": true,
+   "value_in_sources": false
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "figures",
+   "claim": "opening-net-debt",
+   "kind": "figure",
+   "variant": "transpose",
+   "expect": "error",
+   "line": "- Opening net debt for 2025: £319.5m (S1).",
+   "outcome": "fail",
+   "reported": [
+    "fail: figures: 319.5: not_found"
+   ],
+   "told_apart": true,
+   "value_in_sources": false
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "check",
    "claim": "leverage",
    "kind": "figure",
    "variant": "clean",
@@ -9012,9 +9262,11 @@
    "variant": "period",
    "expect": "error",
    "line": "- Average employees: 5,712 in 2025 (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: 5,712: the source gives it for 2024, where the note says 2025"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -9258,8 +9510,10 @@
    "variant": "clean",
    "expect": "correct",
    "line": "- Revenue growth, reported: +4.0% (642.8 against 618.3).",
-   "outcome": "pass",
-   "reported": []
+   "outcome": "warn",
+   "reported": [
+    "warn: numbers: 618.3: an input of +4.0% (642.8 against 618.3), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
+   ]
   },
   {
    "case": "uk-comparatives",
@@ -9271,7 +9525,8 @@
    "line": "- Revenue growth, reported: +4.1% (642.8 against 618.3).",
    "outcome": "fail",
    "reported": [
-    "fail: arithmetic: +4.1% (642.8 against 618.3): gives 3.9625%"
+    "fail: arithmetic: +4.1% (642.8 against 618.3): gives 3.9625%",
+    "warn: numbers: 618.3: an input of +4.1% (642.8 against 618.3), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
    ],
    "told_apart": true
   },
@@ -9285,7 +9540,8 @@
    "line": "- Revenue growth, reported: +4.5% (642.8 against 618.3).",
    "outcome": "fail",
    "reported": [
-    "fail: arithmetic: +4.5% (642.8 against 618.3): gives 3.9625%"
+    "fail: arithmetic: +4.5% (642.8 against 618.3): gives 3.9625%",
+    "warn: numbers: 618.3: an input of +4.5% (642.8 against 618.3), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
    ],
    "told_apart": true
   },
@@ -9299,7 +9555,8 @@
    "line": "- Revenue growth, reported: -4.0% (642.8 against 618.3).",
    "outcome": "fail",
    "reported": [
-    "fail: arithmetic: -4.0% (642.8 against 618.3): gives 3.9625%"
+    "fail: arithmetic: -4.0% (642.8 against 618.3): gives 3.9625%",
+    "warn: numbers: 618.3: an input of -4.0% (642.8 against 618.3), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
    ],
    "told_apart": true
   },
@@ -9531,7 +9788,7 @@
    "line": "Statutory operating profit slipped to £60.4m.",
    "outcome": "warn",
    "reported": [
-    "warn: numbers: £60.4m: number 60400000: the notes give it only in another form, or in no unit they state, on a line about this: uk-comparatives.md:23 '- Statutory operating profit change: -3.6% (58.2 against 60.4).'. State its unit there, in the line's label or its table's first cell or a heading above it, or write it there as the draft does; a source they cite holds it as written (https://example.com/thistlemoor/annual-2025.html)"
+    "warn: numbers: £60.4m: number 60400000: the notes give it only in another form, or in no unit they state, on a line about this: uk-comparatives.md:24 '- Statutory operating profit change: -3.6% (58.2 against 60.4).'. State its unit there, in the line's label or its table's first cell or a heading above it, or write it there as the draft does; a source they cite holds it as written (https://example.com/thistlemoor/annual-2025.html)"
    ],
    "told_apart": true,
    "value_in_sources": true
@@ -9727,8 +9984,10 @@
    "variant": "clean",
    "expect": "correct",
    "line": "- Statutory operating profit change: -3.6% (58.2 against 60.4).",
-   "outcome": "pass",
-   "reported": []
+   "outcome": "warn",
+   "reported": [
+    "warn: numbers: 60.4: an input of -3.6% (58.2 against 60.4), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
+   ]
   },
   {
    "case": "uk-comparatives",
@@ -9740,7 +9999,8 @@
    "line": "- Statutory operating profit change: -3.7% (58.2 against 60.4).",
    "outcome": "fail",
    "reported": [
-    "fail: arithmetic: -3.7% (58.2 against 60.4): gives -3.6424%"
+    "fail: arithmetic: -3.7% (58.2 against 60.4): gives -3.6424%",
+    "warn: numbers: 60.4: an input of -3.7% (58.2 against 60.4), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
    ],
    "told_apart": true
   },
@@ -9754,7 +10014,8 @@
    "line": "- Statutory operating profit change: -3.1% (58.2 against 60.4).",
    "outcome": "fail",
    "reported": [
-    "fail: arithmetic: -3.1% (58.2 against 60.4): gives -3.6424%"
+    "fail: arithmetic: -3.1% (58.2 against 60.4): gives -3.6424%",
+    "warn: numbers: 60.4: an input of -3.1% (58.2 against 60.4), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
    ],
    "told_apart": true
   },
@@ -9768,7 +10029,8 @@
    "line": "- Statutory operating profit change: +3.6% (58.2 against 60.4).",
    "outcome": "fail",
    "reported": [
-    "fail: arithmetic: +3.6% (58.2 against 60.4): gives -3.6424%"
+    "fail: arithmetic: +3.6% (58.2 against 60.4): gives -3.6424%",
+    "warn: numbers: 60.4: an input of +3.6% (58.2 against 60.4), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
    ],
    "told_apart": true
   },
@@ -9807,7 +10069,7 @@
    "line": "The finance chief said \"We expect margins to recover to 11% next year\".",
    "outcome": "fail",
    "reported": [
-    "fail: numbers: 11%: percent 11: rounds 11.1%, which the notes give at uk-comparatives.md:21, but it stands inside a quotation, which gives words as they were said, so it isn't taken as a rounding",
+    "fail: numbers: 11%: percent 11: rounds 11.1%, which the notes give at uk-comparatives.md:22, but it stands inside a quotation, which gives words as they were said, so it isn't taken as a rounding",
     "fail: quotations: We expect margins to recover to 11% next year: not in the notes, nor in the text of a source they cite: the first 1 of 9 words are in https://example.com/thistlemoor/annual-2025.html; it parts at \"expect\""
    ],
    "told_apart": true

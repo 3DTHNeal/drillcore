@@ -11,6 +11,8 @@ line = "- Revenue:"
 target = "£642.8m"
 kind = "figure"
 errors.period = "£618.3m"
+# The source writes £642.8m beside the figure, so a scale of its own contradicts it (#52).
+errors.scale = "£642.8bn"
 legit.spelled_unit = "£642.8 million"
 
 [[claims]]
@@ -55,6 +57,14 @@ line = "Net debt at year end"
 target = "£122.7m"
 kind = "figure"
 errors.period = "£139.5m"
+
+# An opening balance: the source gives it for 2024, the year before the one the note names (#51).
+[[claims]]
+id = "opening-net-debt"
+file = "note"
+line = "Opening net debt"
+target = "£139.5m"
+kind = "figure"
 
 [[claims]]
 id = "leverage"

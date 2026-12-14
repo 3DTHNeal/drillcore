@@ -333,6 +333,205 @@ class Labelled(Checked):
         self.assertEqual({r.verdict for r in found}, {research.WAIVED})
 
 
+BOUND_PAGE = b"""<html><body>
+<p>Capital expenditure was $43.8 million. Long-term debt was $450.0 million at both dates.</p>
+<p>(in thousands, except per share amounts)</p>
+<table><tr><th></th><th>2025</th><th>2024</th></tr>
+<tr><td>Net revenue</td><td>1,284,617</td><td>1,197,342</td></tr>
+<tr><td>Operating income</td><td>168,739</td><td>144,199</td></tr>
+<tr><td>Diluted earnings per share</td><td>2.14</td><td>1.98</td></tr>
+</table>
+<p>Cash was $214.6 million at December 31, 2025, compared with $187.3 million at December 31, 2024.</p>
+<p>Fiscal 2024 orders were $377.9 million.</p>
+<p>Third quarter 2025 bookings were $512.6 million.</p>
+<p>The plant has 2,315 robots.</p>
+<p>Segment sales ($ millions)</p>
+<table><tr><th></th><th>2025</th><th>2024</th></tr>
+<tr><td>North</td><td>640.2</td><td>640.2</td></tr>
+</table>
+</body></html>"""
+BOUND = f"""# Bound
+
+## 1. Results (S1)
+
+| Item, $M | 2025 | 2024 |
+|---|---|---|
+| Net revenue | 1,284.6 | 1,197.3 |
+| Operating income | 168.7 | 144.2 |
+| Diluted EPS, $ | 2.14 | 1.98 |
+| North sales | 640.2 | 640.2 |
+
+| Wrong, $M | 2025 |
+|---|---|
+| Net revenue | 1,284,617 |
+| Operating income | 144.2 |
+
+- Capital expenditure was $43.8M (S1).
+- Capital expenditure, spelled out, was $43.8 million (S1).
+- Capital expenditure, at the wrong scale, was $43.8bn (S1).
+- Long-term debt, at the wrong scale, was $450.0bn (S1).
+- Cash was $214.6M at the end of 2025 (S1).
+- Cash, a year out, was $187.3M at the end of 2025 (S1).
+- Operating income was $144.2M in 2025 (S1).
+- Cash at the start of 2025 was $187.3M (S1).
+- Orders in 2025 were $377.9M (S1).
+- Bookings in 2024 were $512.6M (S1).
+- Robots at the plant: 2,315 in 2026 (S1).
+- Robots at the plant: 2.315 thousand (S1).
+
+## Sources
+
+- **S1.** Northbridge Robotics. 2026. *Annual Report 2025.* {ANNUAL}
+"""
+
+
+class Bound(Checked):
+    """A figure the source holds is supported only when what the note says it measures, its scale and its period,
+    agrees with what the source says of it there (#52, #51)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.ws.root / "research" / "02_checks.md").write_text(BOUND, encoding="utf-8")
+
+    def judged(self):
+        found: dict[tuple[str, str], str] = {}
+        for r in self.results("numbers", {ANNUAL: BOUND_PAGE}):
+            if not r.status.startswith("input"):
+                found[r.row_text, r.item] = r.status
+        return found
+
+    def statuses(self, row):
+        return {status for (text, _), status in self.judged().items() if text == row}
+
+    def test_the_right_digits_at_a_scale_the_source_contradicts_fail(self):
+        found = {r.row_text: r for r in self.results("numbers", {ANNUAL: BOUND_PAGE}) if r.status == "wrong_scale"}
+        self.assertEqual(set(found), {"- Capital expenditure, at the wrong scale, was $43.8bn (S1).",
+                                      "- Long-term debt, at the wrong scale, was $450.0bn (S1).",
+                                      "| Net revenue | 1,284,617 |"})
+        self.assertEqual({r.verdict for r in found.values()}, {research.FAIL})
+        self.assertEqual(found["- Capital expenditure, at the wrong scale, was $43.8bn (S1)."].item, "$43.8bn")
+        detail = found["- Capital expenditure, at the wrong scale, was $43.8bn (S1)."].detail
+        self.assertIn("43.8 million", detail)
+        self.assertIn("billion", detail)
+        # A bare cell under a table's "$M" is in millions; the source's table says thousands.
+        self.assertIn("thousand", found["| Net revenue | 1,284,617 |"].detail)
+
+    def test_a_scale_the_source_agrees_with_or_doesnt_state_passes(self):
+        for row in ("| Net revenue | 1,284.6 | 1,197.3 |",  # Millions, from a table in thousands.
+                    "| Diluted EPS, $ | 2.14 | 1.98 |",  # A per-share figure, which a table in thousands excepts.
+                    "- Capital expenditure was $43.8M (S1).",
+                    "- Capital expenditure, spelled out, was $43.8 million (S1).",
+                    "- Robots at the plant: 2.315 thousand (S1)."):  # The source writes 2,315 with no scale.
+            self.assertEqual(self.statuses(row), {"supported"}, row)
+
+    def test_a_true_figure_for_another_full_year_fails(self):
+        found = {r.row_text: r for r in self.results("numbers", {ANNUAL: BOUND_PAGE}) if r.status == "other_period"}
+        self.assertEqual(set(found), {"| Operating income | 144.2 |", "- Operating income was $144.2M in 2025 (S1).",
+                                      "- Cash, a year out, was $187.3M at the end of 2025 (S1)."})
+        self.assertEqual({r.verdict for r in found.values()}, {research.FAIL})
+        self.assertIn("2024", found["| Operating income | 144.2 |"].detail)
+        self.assertIn("2025", found["| Operating income | 144.2 |"].detail)
+
+    def test_a_period_that_isnt_plainly_another_full_year_isnt_failed(self):
+        for row in ("| Operating income | 168.7 | 144.2 |",  # Each in its own year's column.
+                    "| North sales | 640.2 | 640.2 |",  # The same in both years: one place agrees.
+                    "- Cash was $214.6M at the end of 2025 (S1).",
+                    "- Cash at the start of 2025 was $187.3M (S1).",  # The start of a year is the end of the last.
+                    "- Orders in 2025 were $377.9M (S1).",  # A fiscal year may not be the calendar year of its name.
+                    "- Bookings in 2024 were $512.6M (S1).",  # A quarter, not a full year (#54).
+                    "- Robots at the plant: 2,315 in 2026 (S1)."):  # The source names no period beside it.
+            self.assertNotIn("other_period", self.statuses(row), row)
+            self.assertNotIn("wrong_scale", self.statuses(row), row)
+
+    def test_a_row_with_a_figure_failed_isnt_also_supported(self):
+        self.assertNotIn("supported", self.statuses("| Net revenue | 1,284,617 |"))
+        self.assertNotIn("supported", self.statuses("| Operating income | 144.2 |"))
+
+    def test_a_waiver_accepts_either(self):
+        (self.ws.root / "checks" / "waivers.csv").write_text(
+            "check,note_file,line_no,item,reason,accepted_by,accepted_on\n"
+            "numbers,02_checks.md,,$43.8bn,A test of the waiver,A. Researcher,2026-12-14\n"
+            "numbers,02_checks.md,,144.2,A test of the waiver,A. Researcher,2026-12-14\n", encoding="utf-8")
+        found = [r for r in self.results("numbers", {ANNUAL: BOUND_PAGE}) if r.status in ("wrong_scale", "other_period")]
+        self.assertEqual({r.item: r.verdict for r in found if r.item in ("$43.8bn", "144.2")},
+                         {"$43.8bn": research.WAIVED, "144.2": research.WAIVED})
+        self.assertIn(research.FAIL, {r.verdict for r in found if r.status == "wrong_scale"})  # $450.0bn isn't waived.
+
+
+# Correct claims an adversarial review found failing the first version of these checks: each must not fail.
+ABSTAINS = {
+    "respectively": ("- Revenue was $812.4M in 2025 (S1).",
+                     "<p>Revenue was $760.9 million and $812.4 million in 2024 and 2025, respectively.</p>"),
+    "above a year": ("- Revenue was $812.4M in 2025 (S1).", "<p>Revenue of $812.4 million was 7% above 2024.</p>"),
+    "higher than": ("- Revenue was $812.4M in 2025 (S1).", "<p>Revenue was $812.4 million, 7% higher than 2024.</p>"),
+    "growth over": ("- Revenue grew 7.3% in 2025 (S1).", "<p>Revenue grew 7.3% over 2024.</p>"),
+    "since": ("- By 2025 Northbridge had invested $450.0M (S1).", "<p>Since 2021 we have invested $450.0 million.</p>"),
+    "fourth-quarter": ("- Q4 revenue was $214.3M in 2025 (S1).",
+                       "<p>Fourth-quarter revenue was $214.3 million, 8% above 2024.</p>"),
+    "change column": ("- Revenue grew 6.8% in 2025 (S1).",
+                      "<table><tr><th></th><th>2025</th><th>2024</th><th>% change vs. 2024</th></tr>"
+                      "<tr><td>Revenue</td><td>812.4</td><td>760.9</td><td>6.8%</td></tr></table>"),
+    "years as rows": ("- Revenue in 2024 was $760.9M (S1).",
+                      "<table><tr><th>Year</th><th>Revenue</th></tr><tr><td>2025</td><td>812.4</td></tr>"
+                      "<tr><td>2024</td><td>760.9</td></tr><tr><td>2023</td><td>702.0</td></tr></table>"),
+    "roll-forward": ("- Goodwill was $450.0M at the end of 2024 (S1).",
+                     "<table><tr><th>Goodwill</th><th>2025</th></tr><tr><td>Balance at December 31, 2024</td>"
+                     "<td>450.0</td></tr><tr><td>Additions</td><td>12.5</td></tr></table>"),
+    "march year end": ("- Provisions were £450.0m at 31 March 2024 (S1).",
+                       "<table><tr><th>Provisions</th><th>2025</th></tr><tr><td>At 1 April 2024</td><td>450.0</td></tr>"
+                       "</table>"),
+    "going into": ("- Cash going into 2025 was $187.3M (S1).",
+                   "<table><tr><th>$ millions</th><th>December 31, 2025</th><th>December 31, 2024</th></tr>"
+                   "<tr><td>Cash</td><td>214.6</td><td>187.3</td></tr></table>"),
+    "brought forward": ("| Item | 2024 |\n|---|---|\n| Cash at year end, $M | 61.7 |",
+                        "<table><tr><th></th><th>2025</th></tr><tr><td>Cash b/f</td><td>61.7</td></tr></table>"),
+    "split year": ("| Item, £m | 2024/25 |\n|---|---|\n| Revenue | 812.4 |",
+                   "<p>Year ended 31 March</p><table><tr><th>£m</th><th>2025</th><th>2024</th></tr>"
+                   "<tr><td>Revenue</td><td>812.4</td><td>760.9</td></tr></table>"),
+    "52 weeks": ("| Item, $M | 2025 |\n|---|---|\n| Cash | 214.6 |",
+                 "<table><tr><th></th><th>January 3, 2026</th><th>December 28, 2024</th></tr>"
+                 "<tr><td>Cash</td><td>214.6</td><td>187.3</td></tr></table>"),
+    "double header": ("| Item, $M | 2025 |\n|---|---|\n| Revenue | 590.1 |",
+                      "<table><tr><th></th><th>Three months ended</th><th></th><th>Nine months ended</th><th></th></tr>"
+                      "<tr><th></th><th>2025</th><th>2024</th><th>2025</th><th>2024</th></tr>"
+                      "<tr><td>Revenue</td><td>214.3</td><td>196.2</td><td>618.0</td><td>590.1</td></tr></table>"),
+    "row unit": ("- Square footage reached 54.3 million (S1).",
+                 "<p>(Dollars in millions)</p><table><tr><th></th><th>2025</th></tr>"
+                 "<tr><td>Square footage (in thousands)</td><td>54,321</td></tr></table>"),
+    "count in money table": ("- Northbridge had 212K employees (S1).",
+                             "<p>(Dollars in millions)</p><table><tr><th></th><th>2025</th></tr>"
+                             "<tr><td>Employees</td><td>212,000</td></tr></table>"),
+    "glued tables": ("- North sales were $640.2M (S1).",
+                     "<p>(in thousands)</p><table><tr><th></th><th>2025</th></tr><tr><td>Revenue</td><td>1,284,617</td>"
+                     "</tr></table><table><tr><th>Segment, $ millions</th><th>2025</th></tr>"
+                     "<tr><td>North sales</td><td>640.2</td></tr></table>"),
+    "per ADS": ("| Item, $M | 2025 |\n|---|---|\n| Diluted earnings per ADS, $ | 2,140 |",
+                "<p>(in thousands, except per share amounts)</p><table><tr><th></th><th>2025</th></tr>"
+                "<tr><td>Diluted earnings per ADS</td><td>2,140</td></tr></table>"),
+    "count label": ("| Item, $M | 2025 |\n|---|---|\n| Subscribers (thousands) | 2,315 |",
+                    "<p>(in thousands)</p><table><tr><th></th><th>2025</th></tr>"
+                    "<tr><td>Subscribers</td><td>2,315</td></tr></table>"),
+    "count under heading": ("### Plants (US$ millions; S1)\n\n| Plant | Robots |\n|---|---|\n| North | 2,315 |",
+                            "<p>(in thousands, except where noted)</p><table><tr><th></th><th>2025</th></tr>"
+                            "<tr><td>North robots</td><td>2,315</td></tr></table>"),
+}
+
+
+class BoundAbstains(Checked):
+    """A correct claim the scale and period checks can't read one way only is never failed by them."""
+
+    def test_each_reading_that_could_go_two_ways_passes(self):
+        for at, (name, (rows, page)) in enumerate(ABSTAINS.items()):
+            with self.subTest(name):
+                # A source is fetched once, so each case has an address of its own.
+                url = f"https://example.com/northbridge/abstain-{at}.html"
+                note = f"# Abstains\n\n## 1. Results (S1)\n\n{rows}\n\n## Sources\n\n- **S1.** Northbridge. 2026. *Report.* {url}\n"
+                (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+                judged = self.results("numbers", {url: f"<html><body>{page}</body></html>".encode()})
+                self.assertTrue(judged and all(r.keys == ("S1",) for r in judged))
+                self.assertEqual([(r.item, r.status, r.detail) for r in judged if r.status in ("wrong_scale", "other_period")], [])
+
+
 TRACED = f"""# Traced
 
 ## 1. Results (S1)
