@@ -71,6 +71,22 @@ class Mirror(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(f"Pyrite's tools/{identity.SLUG} matches this one", said)
 
+    def test_a_file_git_ignores_here_isnt_mirrored(self):
+        # A database, a .env or anything else the checkout ignores may sit in a package's folder here, and must never
+        # reach a public clone of Pyrite or its digest.
+        for folder, name in ((ASSAY.source, "scratch.db"), (DRILLCORE.source / "static", ".env")):
+            ignored = folder / name
+            self.assertFalse(ignored.exists())
+            ignored.write_text("private\n", encoding="utf-8")
+            self.addCleanup(ignored.unlink)
+        before = (mirror_assay.digest(ASSAY.source), mirror_assay.digest(DRILLCORE.source))
+        self.assertEqual(self.run_mirror()[0], 0)
+        self.assertNotIn("scratch.db", self.names(self.target))
+        self.assertNotIn("static/.env", self.names(self.whole))
+        self.assertNotIn("scratch.db", self.names(ASSAY.source))
+        self.assertEqual(before, (mirror_assay.digest(self.target), mirror_assay.digest(self.whole)))
+        self.assertEqual(self.run_mirror("--check")[0], 0)
+
     def test_a_module_dropped_here_is_dropped_there(self):
         self.run_mirror()
         (self.target / "gone.py").write_text("x = 1\n", encoding="utf-8")

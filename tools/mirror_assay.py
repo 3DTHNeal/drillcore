@@ -10,7 +10,8 @@ a copy there fails until it's carried here and mirrored back.
     python tools/mirror_assay.py PATH/TO/PYRITE           mirror both packages into that clone
     python tools/mirror_assay.py PATH/TO/PYRITE --check   only say whether the clone's copies match these
 
-It won't mirror changes not yet committed here, so every copy in Pyrite is one this repository can name, and it won't
+Only the files git keeps here are copied, so nothing it ignores, such as a database or a .env left in a package's
+folder, can reach Pyrite. It won't mirror changes not yet committed here, so every copy in Pyrite is one this repository can name, and it won't
 overwrite a copy that was edited in Pyrite, which would lose that edit. Either refusal stops both packages, so the two
 copies always come from one commit. `--force` mirrors anyway.
 
@@ -60,9 +61,27 @@ def inside(folder: Path, path: Path) -> str:
     return path.relative_to(folder).as_posix()
 
 
+def kept(folder: Path) -> list[Path] | None:
+    """The files git keeps in a folder of this checkout, or would keep once added: never one it ignores, such as a
+    database or a .env left beside the modules. None when git can't say, as outside a checkout."""
+    try:
+        done = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                               "--", inside(ROOT, folder)], capture_output=True, check=False, stdin=subprocess.DEVNULL)
+    except OSError:
+        return None
+    if done.returncode:
+        return None
+    return [ROOT / name for name in done.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
+
+
 def files(folder: Path) -> list[Path]:
-    """The package's files, in folders too, in order of their place in it. Caches and the stamp aren't part of it."""
-    found = [path for path in folder.rglob("*") if path.is_file() and "__pycache__" not in path.relative_to(folder).parts
+    """The package's files, in folders too, in order of their place in it. Caches and the stamp aren't part of it.
+    For a package here, only what git keeps or would keep: a file it ignores is never mirrored into Pyrite, which is
+    public, nor counted in the digest. A clone's copy is read whole, so a file added there shows as an edit."""
+    source = folder.resolve() in {package.source.resolve() for package in PACKAGES}
+    listed = kept(folder) if source else None
+    candidates = folder.rglob("*") if listed is None else listed
+    found = [path for path in candidates if path.is_file() and "__pycache__" not in path.relative_to(folder).parts
              and path.suffix != ".pyc" and inside(folder, path) != STAMP]
     return sorted(found, key=lambda path: inside(folder, path))
 
