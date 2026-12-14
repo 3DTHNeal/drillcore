@@ -128,7 +128,7 @@ The notes are a draft's fact bank, so `assay` holds a draft to them the way `che
 - **Plans dated before the cut-off.** `[assay] cutoff = 2026-10-31` gives the day the data were closed. A sentence with a verb of planning or expecting ("plans to", "planned", "expects", "expected to", "scheduled", "will") that dates it, after that verb, to a day, month, quarter, half or year already begun by the cut-off is a warning: by then the plan had partly happened or slipped, and the draft should say which. "By 2026" is a deadline, warned of only once it's past. "The plan" and "expected growth" are no verbs, and a citation's year is passed over. The setting is part of the seal.
 - **Addresses accepted.** `[assay.accept_addresses]` names a web address the notes won't write, such as an article's DOI cited for a framework, with why: `"https://doi.org/10.0000/frames.2019" = "a framework article"`. It passes in a draft with that reason, and `proof` passes a reference entry whose address it is. Each is matched whole, so a domain accepts that domain written alone, never every page under it. The setting is part of the seal.
 
-What it can't catch, and why each choice was made, is in [docs/design/assay-gaps.md](docs/design/assay-gaps.md).
+What it can't catch, and why each choice was made, is in [docs/design/assay-gaps.md](docs/design/assay-gaps.md). How often the checks catch an error planted in notes and drafts, and how often they flag a right claim, is measured by a benchmark anyone can rerun: [validation/](validation/README.md).
 
 ### What a source can't do
 

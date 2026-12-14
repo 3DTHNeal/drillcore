@@ -1,0 +1,177 @@
+# A quarterly results release and a supplement: two sources, guidance, quotations and segment figures.
+title = "Quarterly release with a supplement"
+
+[sources]
+S1 = { url = "https://example.com/orrin/q3-2025-release.html", file = "q3-2025-release.html" }
+S2 = { url = "https://example.com/orrin/q3-2025-supplement.html", file = "q3-2025-supplement.html" }
+
+[[claims]]
+id = "revenue"
+file = "note"
+line = "Q3 2025 revenue was"
+target = "$214.3M"
+kind = "figure"
+errors.scale = "$214.3bn"
+errors.period = { find = "$214.3M (S1)", replace = "$196.2M (S2)" }
+
+[[claims]]
+id = "growth"
+file = "note"
+line = "Q3 2025 revenue grew"
+target = "9.2%"
+kind = "figure"
+
+[[claims]]
+id = "nine-months"
+file = "note"
+line = "nine months"
+target = "$618.0M"
+kind = "figure"
+errors.line = "$214.3M"
+
+[[claims]]
+id = "gaap-eps"
+file = "note"
+line = "GAAP diluted EPS"
+target = "$0.47"
+kind = "figure"
+errors.line = "$0.71"
+
+[[claims]]
+id = "adjusted-eps"
+file = "note"
+line = "Adjusted diluted EPS"
+target = "$0.71"
+kind = "figure"
+errors.line = "$0.47"
+
+[[claims]]
+id = "gross-margin"
+file = "note"
+line = "Gross margin in Q3"
+target = "64.8%"
+kind = "figure"
+errors.period = "63.1%"
+
+[[claims]]
+id = "guidance"
+file = "note"
+line = "revenue guidance"
+target = "$835M to $845M"
+kind = "figure"
+errors.superseded = "$820M to $835M"
+
+[[claims]]
+id = "cardiovascular"
+file = "note"
+line = "Cardiovascular revenue"
+target = "$131.6M"
+kind = "figure"
+errors.period = "$118.9M"
+errors.wrong_key = { find = "(S2)", replace = "(S1)" }
+
+[[claims]]
+id = "neurovascular"
+file = "note"
+line = "Neurovascular revenue"
+target = "$58.2M"
+kind = "figure"
+errors.period = "$54.0M"
+
+[[claims]]
+id = "research"
+file = "note"
+line = "R&D expense"
+target = "$27.9M"
+kind = "figure"
+errors.wrong_key = { find = "(S2)", replace = "(S1)" }
+
+[[claims]]
+id = "ceo-quote"
+file = "note"
+line = "The chief executive said"
+target = "Demand for the Tarnwell catheter line outpaced our supply plan for the second straight quarter"
+kind = "quote"
+errors.substitute = { find = "outpaced", replace = "exceeded" }
+errors.wrong_key = { find = "(S1)", replace = "(S2)" }
+
+[[claims]]
+id = "ceo-quote-2"
+file = "note"
+line = "She added"
+target = "We are adding a second shift at the Brackwater plant to close that gap"
+kind = "quote"
+errors.substitute = { find = "second shift", replace = "third shift" }
+legit.curly_quotes = { find = "\"We are adding a second shift at the Brackwater plant to close that gap\"", replace = "“We are adding a second shift at the Brackwater plant to close that gap”" }
+
+[[claims]]
+id = "cardiovascular-share"
+file = "note"
+line = "Cardiovascular share"
+target = "61.4%"
+kind = "working"
+formula = "131.6 / 214.3"
+
+[[claims]]
+id = "cardiovascular-growth"
+file = "note"
+line = "Cardiovascular growth"
+target = "+10.7%"
+kind = "working"
+formula = "131.6 / 118.9 - 1"
+
+[[claims]]
+id = "d-growth"
+file = "draft"
+line = "third-quarter revenue"
+target = "9.2%"
+kind = "figure"
+legit.rounded = "about 9%"
+
+[[claims]]
+id = "d-revenue"
+file = "draft"
+line = "third-quarter revenue"
+target = "$214.3M"
+kind = "figure"
+errors.scale = "$214.3bn"
+errors.period = "$196.2M"
+
+[[claims]]
+id = "d-adjusted-eps"
+file = "draft"
+line = "Adjusted diluted"
+target = "$0.71"
+kind = "figure"
+errors.line = "$0.47"
+
+[[claims]]
+id = "d-gross-margin"
+file = "draft"
+line = "Gross margin widened"
+target = "64.8%"
+kind = "figure"
+errors.period = "63.1%"
+
+[[claims]]
+id = "d-cardiovascular"
+file = "draft"
+line = "Cardiovascular products"
+target = "$131.6M"
+kind = "figure"
+
+[[claims]]
+id = "d-share"
+file = "draft"
+line = "Cardiovascular products"
+target = "61.4%"
+kind = "figure"
+legit.rounded = "61%"
+
+[[claims]]
+id = "d-guidance"
+file = "draft"
+line = "now expects"
+target = "$835M to $845M"
+kind = "figure"
+errors.superseded = "$820M to $835M"

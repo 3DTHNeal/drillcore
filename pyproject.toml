@@ -73,7 +73,7 @@ ignore = [
 "tools/tests/**" = ["E501", "S105", "S106", "S108", "S311", "S324"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["drillcore", "assay", "check_public", "changelog", "mirror_assay"]
+known-first-party = ["drillcore", "assay", "check_public", "changelog", "mirror_assay", "validate"]
 split-on-trailing-comma = false
 # The tests' support module points DRILLCORE_HOME at a throwaway workspace, so it loads before anything from drillcore.
 section-order = ["future", "standard-library", "third-party", "test-support", "first-party", "local-folder"]
@@ -83,7 +83,7 @@ test-support = ["support"]
 
 [tool.mypy]
 python_version = "3.11"
-files = ["tools/drillcore", "tools/assay", "tools/check_public.py", "tools/changelog.py", "tools/mirror_assay.py"]
+files = ["tools/drillcore", "tools/assay", "tools/check_public.py", "tools/changelog.py", "tools/mirror_assay.py", "tools/validate.py"]
 mypy_path = "tools"
 ignore_missing_imports = true
 # Without this, mypy skips the body of every function that has no annotations.

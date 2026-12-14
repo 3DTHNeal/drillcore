@@ -1,0 +1,162 @@
+# A UK annual report: £m, pence, and the prior year as a bracketed comparative "(2024: £618.3m)".
+title = "UK report with bracketed comparatives"
+
+[sources]
+S1 = { url = "https://example.com/thistlemoor/annual-2025.html", file = "annual-2025.html" }
+
+[[claims]]
+id = "revenue"
+file = "note"
+line = "- Revenue:"
+target = "£642.8m"
+kind = "figure"
+errors.period = "£618.3m"
+legit.spelled_unit = "£642.8 million"
+
+[[claims]]
+id = "adjusted-operating-profit"
+file = "note"
+line = "Adjusted operating profit"
+target = "£71.5m"
+kind = "figure"
+errors.period = "£66.9m"
+errors.line = "£58.2m"
+
+[[claims]]
+id = "statutory-operating-profit"
+file = "note"
+line = "Statutory operating profit:"
+target = "£58.2m"
+kind = "figure"
+errors.period = "£60.4m"
+errors.line = "£71.5m"
+
+[[claims]]
+id = "eps"
+file = "note"
+line = "Adjusted basic EPS"
+target = "31.6p"
+kind = "figure"
+errors.period = "29.8p"
+
+[[claims]]
+id = "total-dividend"
+file = "note"
+line = "Total dividend"
+target = "13.9p"
+kind = "figure"
+errors.period = "13.2p"
+errors.line = "9.4p"
+
+[[claims]]
+id = "net-debt"
+file = "note"
+line = "Net debt at year end"
+target = "£122.7m"
+kind = "figure"
+errors.period = "£139.5m"
+
+[[claims]]
+id = "leverage"
+file = "note"
+line = "Leverage:"
+target = "1.3 times"
+kind = "figure"
+
+[[claims]]
+id = "employees"
+file = "note"
+line = "Average employees"
+target = "5,860"
+kind = "figure"
+errors.period = "5,712"
+
+[[claims]]
+id = "cfo-quote"
+file = "note"
+line = "The CFO said"
+target = "Our margins recovered as input costs eased through the second half"
+kind = "quote"
+errors.substitute = { find = "eased", replace = "fell" }
+legit.curly_quotes = { find = "\"Our margins recovered as input costs eased through the second half\"", replace = "“Our margins recovered as input costs eased through the second half”" }
+
+[[claims]]
+id = "adjusted-margin"
+file = "note"
+line = "Adjusted operating margin"
+target = "11.1%"
+kind = "working"
+formula = "71.5 / 642.8"
+
+[[claims]]
+id = "revenue-growth"
+file = "note"
+line = "Revenue growth, reported"
+target = "+4.0%"
+kind = "working"
+formula = "642.8 / 618.3 - 1"
+
+[[claims]]
+id = "d-revenue"
+file = "draft"
+line = "grew revenue"
+target = "£642.8m"
+kind = "figure"
+errors.period = "£618.3m"
+errors.scale = "£642.8bn"
+
+[[claims]]
+id = "d-adjusted-operating-profit"
+file = "draft"
+line = "Adjusted operating profit rose"
+target = "£71.5m"
+kind = "figure"
+errors.line = "£58.2m"
+
+[[claims]]
+id = "d-margin"
+file = "draft"
+line = "Adjusted operating profit rose"
+target = "11.1%"
+kind = "figure"
+legit.rounded = "11%"
+
+[[claims]]
+id = "d-statutory"
+file = "draft"
+line = "Statutory operating profit slipped"
+target = "£58.2m"
+kind = "figure"
+errors.period = "£60.4m"
+
+[[claims]]
+id = "d-eps"
+file = "draft"
+line = "earnings per share"
+target = "31.6p"
+kind = "figure"
+errors.period = "29.8p"
+
+[[claims]]
+id = "d-net-debt"
+file = "draft"
+line = "Net debt fell"
+target = "£122.7m"
+kind = "figure"
+legit.rounded = "about £123m"
+
+[[claims]]
+id = "statutory-change"
+file = "note"
+line = "Statutory operating profit change"
+target = "-3.6%"
+kind = "working"
+formula = "58.2 / 60.4 - 1"
+
+[[claims]]
+id = "d-cfo-quote"
+file = "draft"
+line = "The finance chief said"
+target = "Our margins recovered as input costs eased through the second half"
+kind = "quote"
+errors.substitute = { find = "eased", replace = "fell" }
