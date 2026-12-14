@@ -21,7 +21,7 @@ ANNUAL_PAGE = """<html><head><title>Annual Report 2025</title></head><body>
 <p>Operating loss was (12,400) thousand.</p>
 <p>Legal and other expenses rose.</p>
 <p>ORDER BOOK REVIEW</p></body></html>""".encode()
-ORDERS_PAGE = b"Order book 95.4 million, 67.5 million due."
+ORDERS_PAGE = b"Order book update. Order book 95.4 million, 67.5 million due."
 
 NOTE = """# Checks
 

@@ -246,7 +246,7 @@ A typical pass after editing notes:
 drillcore sources && drillcore fetch && drillcore check
 ```
 
-Every report goes to the workspace's `data/` folder as CSV. `check`, `citations`, `quotes`, `arithmetic`, `claims`, `conflicts`, `consistency`, `names`, `overlap`, `assay`, `proof` and `recheck` exit 1 when they find a problem, `sec` when a request to the SEC fails, and `trace` when no chain reaches a stored passage, so any of them can stop a script. `figures`, `newer` and `inventory` only report. `codedocs`, which needs no workspace and writes a CSV only where `--csv` says, exits 1 on a failure too.
+Every report goes to the workspace's `data/` folder as CSV. `check`, `citations`, `quotes`, `arithmetic`, `claims`, `conflicts`, `consistency`, `names`, `overlap`, `assay`, `proof`, `stats` and `recheck` exit 1 when they find a problem, `sec` when a request to the SEC fails, and `trace` when no chain reaches a stored passage, so any of them can stop a script. `figures`, `newer` and `inventory` only report. `codedocs`, which needs no workspace and writes a CSV only where `--csv` says, exits 1 on a failure too.
 
 With nothing to work on, such as no notes, no drafts, no `checks/xbrl_claims.csv` or no `[[sec.company]]`, a command exits 0 and says so on stderr, so a script carries on but the run doesn't read as all clear. A few exit 1 instead, because an empty run is the problem there: `check` when it judged nothing, `search` when there's no text to search, and `import-text` when there's no file of gathered text to load.
 

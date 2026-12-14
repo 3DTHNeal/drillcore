@@ -32,6 +32,7 @@ from . import (
     review_server,
     settings,
     sourcedb,
+    stats,
     trace,
     waivers,
     workspace,
@@ -470,6 +471,9 @@ def build_parser() -> argparse.ArgumentParser:
     reviewed.add_argument("--port", type=int, default=identity.PORT, help=f"the port to serve on; {identity.PORT} unless taken")
     reviewed.add_argument("--no-open", action="store_true", help="print the page's address without opening a browser")
     reviewed.set_defaults(run=cmd_review)
+    counted = database_command("stats", stats.run, "recompute each reported test statistic's p-value (t, F, χ², r, z) and "
+                               "test each mean against whole-number answers (GRIM), in the drafts and notes", WRITTEN)
+    counted.add_argument("drafts", nargs="*", help="drafts to read, as paths or file names in the drafts folder; every draft and note if none")
     database_command("names", names.run, "list each proper name the notes and drafts spell more than one way, with where", WRITTEN)
     documented = commands.add_parser(
         "codedocs", help="check documentation written about a code base against the code: names, signatures, defaults, "

@@ -12,6 +12,10 @@ workspace. `assay` holds each figure of a draft to the notes; this holds the dra
   draft cites, and one whose web address is no source the notes cite, are warnings, unless `[assay.accept_addresses]`
   accepts that address, which passes with the reason it gives. An entry is cited by a narrative citation or a label
   too, "Poe (2019) argues" or "Framework: Poe 2019", as well as by brackets.
+- `entry details`: each entry whose address has stored text, held to that text (see `entry_details`): its title, its
+  authors' surnames and its year. A title nowhere in it fails, since the entry may name another work, or one that
+  doesn't exist; a title only partly there, a surname or the year missing, are warnings. So is an entry whose address
+  answered 404 or 410 when fetched, with no text kept for it.
 - `year letters`: an author's works in one year are lettered a, b, c in the order the list gives them, and a work alone
   in its year takes no letter, so "2024k" for an author's only work of 2024 fails, and says it should be 2024 and how
   often the drafts cite it. The findings together are the mapping that fixes the list.
@@ -112,14 +116,14 @@ from pathlib import Path
 from assay import numbers as assay_numbers
 from assay import text as assay_text
 
-from . import arithmetic, framework, record, record_log, research, sessions
+from . import arithmetic, entry_details, framework, record, record_log, research, sessions
 from .drafts import HEADING, read_draft, set_aside
 from .judge import ADDRESS, BOUND_WORDS, NOTES_POLICY, Row, address, note_rows, rules, sec_companies, sec_data, sentence_at
 from .overlap import draft_files, drafts_folder, records
 from .sourcedb import table_headers
 from .workspace import Workspace
 
-CHECKS = ("citations", "references", "year letters", "cited figures", "dates", "filings", "cross-references", "numbering",
+CHECKS = ("citations", "references", "entry details", "year letters", "cited figures", "dates", "filings", "cross-references", "numbering",
           "records", "exhibits", "summary", "pointers", "sums", "tables", "spelling", "personal data", "workspace figures")
 PASS, WARN, FAIL = "pass", "warn", "fail"
 REPORT = "proof.csv"
@@ -504,6 +508,41 @@ def check_references(entries: list[Entry], cited: dict[Entry, list[Cited]], sour
             else:
                 yield Result(entry.file, entry.line, "references", WARN, f"{entry.author} {entry.year}",
                              "its web address is no source the notes cite, so nothing checks what it's cited for")
+
+
+# ---------------------------------------------------------------- what an entry says against what's at its address
+
+GONE = (404, 410)
+
+
+def check_entry_details(entries: list[Entry], con: sqlite3.Connection) -> Iterator[Result]:
+    """Each entry whose address has stored text, held to it: its title, its authors' surnames and its year (see
+    `entry_details`). A title nowhere in the source fails; the rest are warnings. An entry whose address, with no text
+    stored, answered 404 or 410 when fetched is a warning: the work may not be there, or anywhere."""
+    def key(url: str) -> str:
+        found = address(url)
+        return found.casefold() if found.startswith("doi.org/") else found   # A DOI is the same in any case.
+
+    by_address = {key(url): url for (url,) in con.execute("SELECT url FROM documents WHERE text IS NOT NULL AND text != ''"
+                                                           " AND extractor IS NOT 'json'")}
+    gone = {key(url): status for url, status in con.execute("SELECT url, http_status FROM fetches") if status in GONE}
+    for entry in entries:
+        addresses = list(dict.fromkeys(key(match.group(0)) for match in ADDRESS.finditer(entry.text)))
+        stored = [by_address[found] for found in addresses if found in by_address]
+        name = f"{entry.author} {entry.year}"
+        if not stored:
+            dead = next((found for found in addresses if found in gone), None)
+            if dead is not None:
+                yield Result(entry.file, entry.line, "entry details", WARN, name,
+                             f"its address answered HTTP {gone[dead]} when fetched, and no text is kept for it: the work "
+                             "may not be at this address, or may not exist")
+            continue
+        title = entry_details.title_of(ADDRESS.sub(" ", entry.text), entry.year)
+        text = "\n".join(con.execute("SELECT COALESCE(title, '') || char(10) || text FROM documents WHERE url=?", (url,)).fetchone()[0]
+                         for url in stored)
+        for finding in entry_details.judge(entry.author, entry.year, title, text):
+            yield Result(entry.file, entry.line, "entry details", finding.verdict, f"{name}: {finding.item}",
+                         f"{finding.detail} ({', '.join(stored)[:200]})")
 
 
 # ---------------------------------------------------------------- the letters after a year
@@ -1628,6 +1667,7 @@ def proof(ws: Workspace, con: sqlite3.Connection) -> list[Result]:
             cited[entry] = list(mentioned(entry, drafts))
     found["references"] = list(check_references(entries, cited, sources, sec_companies(ws), accepted))
     found["references"] += list(check_named_authors(drafts, entries))
+    found["entry details"] = list(check_entry_details(entries, con))
     found["year letters"] = list(check_year_letters(entries, cited))
     found["cited figures"] = list(check_cited_figures(dict(drafts), cited, ws, con, sources))
     found["dates"] = list(check_dates(dict(drafts), cited, ws, con))

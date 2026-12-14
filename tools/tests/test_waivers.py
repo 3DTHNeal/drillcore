@@ -15,10 +15,10 @@ ANNUAL = "https://example.com/northbridge/annual-2025.html"
 ORDERS = "https://example.com/northbridge/orders.html"
 # Every figure the example's note takes from S1 and S2, except the $999.9M it says no source holds.
 PAGES = {
-    ANNUAL: b"<html><body><table><tr><td>Revenue</td><td>551.1</td><td>572.5</td></tr><tr><td>Gross margin</td><td>41.2%</td>"
+    ANNUAL: b"<html><head><title>Annual Report 2025</title></head><body><table><tr><td>Revenue</td><td>551.1</td><td>572.5</td></tr><tr><td>Gross margin</td><td>41.2%</td>"
             b"<td>44.9%</td></tr><tr><td>Staff</td><td>1,757</td><td>1,820</td></tr></table><p>Research spending was $77.3 million."
             b" We said \"discipline before growth\".</p></body></html>",
-    ORDERS: b"<html><body><p>The order book was $95.4 million, of which $67.5 million is due within a year.</p></body></html>",
+    ORDERS: b"<html><body><p>Order book update. The order book was $95.4 million, of which $67.5 million is due within a year.</p></body></html>",
 }
 HEADER = "check,note_file,line_no,item,reason,accepted_by,accepted_on\n"
 FIGURE = "numbers,01_northbridge.md,,$999.9M,Confirmed by phone with the press office,A. Researcher,2026-11-11\n"

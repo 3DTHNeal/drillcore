@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from . import identity, sourcedb, waivers
+from . import entry_details, identity, references, sourcedb, waivers
 from .workspace import Workspace
 
 Severity = Literal["error", "warning"]
@@ -40,7 +40,7 @@ class Finding:
     note: str
     line: int
     severity: Severity
-    kind: str  # no_entry, no_url, unused, not_fetched, fetch_failed, no_text, no_lender
+    kind: str  # no_entry, no_url, unused, not_fetched, fetch_failed, no_text, no_lender, entry_mismatch
     message: str
     key: str = ""
 
@@ -104,6 +104,35 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
         return "warning", "no_text", f"{url} was fetched, but no text was read from it, so nothing can be checked against it."
     return ("error", "fetch_failed", f"{url} failed when last fetched ({error or f'HTTP {status}'}). If the site refuses, "
             f"gather the text by hand and run `{identity.SLUG} import-text`.")
+
+
+def stored_text(con: sqlite3.Connection, url: str) -> str | None:
+    """The text kept for an address, with the title its page gave, to hold an entry to; None when there's none, or when
+    it's a data file read as text, which has no title or authors to hold an entry to."""
+    row = con.execute("SELECT title, text, extractor FROM documents WHERE url=?", (url,)).fetchone()
+    if not row or not row[1] or row[2] == "json":
+        return None
+    return f"{row[0] or ''}\n{row[1]}"
+
+
+def mismatch(con: sqlite3.Connection, note: str, line: int, key: str, written: str) -> Finding | None:
+    """A Sources entry whose title is nowhere in the stored text of its address, by `entry_details.title_absent`'s
+    lenient test (fewer than half its describing words there): the entry may describe another page. A warning, since
+    a note's entry is often the researcher's own description of a page, and only the title is held here: authors and
+    years are the reference list's to give, which `proof` holds."""
+    urls = [url for (url,) in con.execute("SELECT url FROM sources WHERE note_file=? AND line_no=? AND source_key=? AND origin='cited'"
+                                          " ORDER BY id", (note, line, key))]
+    texts = [(url, text) for url in urls if (text := stored_text(con, url)) is not None]
+    if not texts:
+        return None
+    words = sourcedb.FILE_ADDRESS.sub(" ", sourcedb.URL.sub(" ", written))
+    title = entry_details.title_of(words, references.read_entry(words)[2])
+    where = ", ".join(url for url, _ in texts)
+    if entry_details.title_absent(title, "\n".join(text for _, text in texts)):
+        return Finding(note, line, "warning", "entry_mismatch",
+                       f"The entry for {key} gives the title \"{title}\", which isn't in the stored text of {where}: "
+                       "the entry may describe another page.", key)
+    return None
 
 
 def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], list[Finding]]:
@@ -175,7 +204,11 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
         imported = {key for (key,) in con.execute(
             "SELECT source_key FROM sources WHERE note_file=? AND origin='imported' AND source_key IS NOT NULL", (name,))}
         borrowers = [other for other, source in borrows.items() if source == name and other in cited]
+        lines = path.read_text(encoding="utf-8").splitlines()
         for line, key in listed[name]:
+            listed_at = sourcedb.KEY_LINE.match(lines[line - 1])
+            if (wrong := mismatch(con, name, line, key, lines[line - 1][listed_at.end():] if listed_at else "")) is not None:
+                findings.append(wrong)
             if (key, line) not in with_url and key not in imported:
                 add(name, line, "error", "no_url", f"The entry for {key} gives no URL.", key)
             if key not in cited[name] and key not in named_from[name] and not any(
