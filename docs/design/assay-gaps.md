@@ -1,9 +1,9 @@
 # Design note: the assay's remaining gaps
 
-Status: titles, numbers bound to what they're for, names respelled with digits and `212 K` are built, in assay 1.4.0
-and `drillcore assay`. The model-based check is written up here as not built, with why. The two gaps that only a résumé
-has, a headline's title and the target company's name, are left to Pyrite's own gate, which can build them on the
-assay's `titles` module once it's mirrored there.
+Status: titles, numbers bound to what they're for, names respelled with digits and `212 K` are built, from assay 1.4.0
+(binding's facts from 1.7.0) and in `drillcore assay`. The model-based check is written up here as not built, with why.
+The two gaps that only a résumé has, a headline's title and the target company's name, are left to Pyrite's own gate,
+which can build them on the assay's `titles` module once it's mirrored there.
 
 The assay used to live in Pyrite, and a probe of it there listed what it could still miss. It lives here now, so this
 note takes up the gaps that are the assay's own and records what was decided for each.
@@ -93,8 +93,8 @@ Revisit when the benchmark gives a false-alarm rate to weigh it against.
 - **A name respelled with digits** (`Blueb1rd`). `names.flexible` now lets a digit stand for the letter it looks like
   (1 for i or l, 0 for o, 3 for e, 4 for a, 5 for s, 7 for t, 8 for b, 9 for g, 2 for z). Two guards keep it from
   matching what isn't a name: the first letter must stay a letter, so `8017` is never Bolt, and a digit stands for a
-  letter only when no digit follows it, so `l10n` is never Lion. A name respelled at every other letter, or with two
-  digits together (`Bl00bird`), still gets past it.
+  letter only when no digit follows it, so `l10n` is never Lion. A name respelled with two digits together
+  (`Bl00bird`) still gets past it.
 - **`212 K`**, with a space and no currency sign. It's still read as 212, since 300 K is a temperature, but a bare 212
   in the evidence no longer supports it: the evidence must write it the same way ("300 K") or hold it at that scale
   ("$212K", "212,000"). A source that writes "300 kelvin" no longer supports a draft's "300 K", which is the cost.

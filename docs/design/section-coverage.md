@@ -31,8 +31,8 @@ min_sourced = 2
 ```
 
 ```
-sections    4 covered, 1 thin
-  FAIL sections 03_industry.md:41 [-] 'Supplier power': 0 of 2 lines held to a source. Under it: 3 lines, 2 citing nothing, 1 with no figure or quotation to judge
+sections    1 thin, 4 covered
+  FAIL sections 03_industry.md:41 [-] 'Supplier power': 0 of 2 lines held to a source. Under it: 3 lines: 2 citing no source, 1 with nothing the checks judge against a source
 ```
 
 The rules are the person's own. Nothing is written into the notes and no heading is suggested. A workspace that
@@ -148,8 +148,8 @@ it ends. `Ledger.decide` needs a way to be given that text in place of the one l
   as before, and names a missing section by its note alone.
 - `waivers.py`: `sections` as a check, and `decide` takes the text a finding is held to in place of its line.
 - `example/workspace.toml`: a commented rule, like the others there.
-- `README.md`: the rule under "What `check` holds the notes to". `docs/setup.md`: a short Five Forces example in
-  "Write notes it can read", using fictional material.
+- `README.md`: the rule under "What `check` holds the notes to". `docs/setup.md`: a short Five Forces example under
+  "Check the notes", using fictional material.
 - `changelog.d/<branch>.md`: an Added entry.
 
 ## Tests
