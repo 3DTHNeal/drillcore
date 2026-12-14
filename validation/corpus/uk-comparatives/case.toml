@@ -160,3 +160,5 @@ line = "The finance chief said"
 target = "Our margins recovered as input costs eased through the second half"
 kind = "quote"
 errors.substitute = { find = "eased", replace = "fell" }
+# An invented quotation whose figure rounds one the notes give for 2025 (#30, #61).
+errors.invented = "We expect margins to recover to 11% next year"

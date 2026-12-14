@@ -158,6 +158,9 @@ DESCRIBED = {
     "drop_word": "quotation: a word left out",
     "swap_words": "quotation: two words swapped",
     "substitute": "quotation: a word changed",
+    "invented": "quotation: invented, with a figure rounding one the notes give",
+    "rounded_line": "rounding of another line item's figure",
+    "rounded_period": "rounding of another period's figure",
     "clean": "the claim as written",
 }
 
@@ -607,9 +610,10 @@ def tally(rows: Iterable[dict[str, Any]]) -> dict[str, dict[str, dict[str, dict[
 # The planted errors pooled by what a check would need to see them, for the summary.
 CLASSES = (
     ("a digit wrong (figures and workings)", ("last_digit", "inner_digit", "transpose", "flip_sign", "input")),
-    ("a quotation's words changed", ("drop_word", "swap_words", "substitute")),
+    ("a quotation's words changed", ("drop_word", "swap_words", "substitute", "invented")),
     ("cites a source that doesn't hold it", ("wrong_key",)),
     ("a true figure of another period, line or date", ("period", "line", "superseded")),
+    ("a rounding of a figure for another line or period", ("rounded_line", "rounded_period")),
     ("the right digits at the wrong scale or unit", ("scale", "unit")),
 )
 

@@ -457,8 +457,8 @@ def build_parser() -> argparse.ArgumentParser:
     shared = database_command("overlap", overlap.run, "find passages a draft shares word for word with a fetched source")
     shared.add_argument("--min-words", type=int,
                         help="the shortest shared run to report; 12 unless workspace.toml's [drafts] min_words says otherwise")
-    judged = database_command("assay", cmd_assay, "judge each draft against the notes: numbers, titles, links, confidential names, unsupported claims, "
-                              "unattributed judgments and dated plans")
+    judged = database_command("assay", cmd_assay, "judge each draft against the notes: numbers, quotations, titles, links, confidential names, "
+                              "unsupported claims, unattributed judgments and dated plans")
     judged.add_argument("drafts", nargs="*", help="drafts to judge, as paths or file names in the drafts folder; every draft there if none")
     judged.add_argument("--all", action="store_true", help="list every finding, not only the ones new since the draft was last judged")
     traced =database_command("trace", trace.run, "show where a figure came from: the draft line, the note row, the source and the passage")

@@ -2,7 +2,7 @@
 
 Written by `python tools/validate.py --write`; don't edit by hand. [README.md](README.md) explains what was done and how to read these figures.
 
-Tool 0.1.0, assay 1.9.0. 5 fictional cases, 94 claims, 371 variants.
+Tool 0.1.0, assay 1.9.0. 5 fictional cases, 94 claims, 374 variants.
 
 **Caught** counts a failure. **Flagged** counts a failure or a warning. **Told apart** counts a planted error flagged where the claim as written is not flagged, or is flagged less strongly: a warning that the right claim draws as well doesn't tell the error from it.
 
@@ -16,7 +16,7 @@ The interval in brackets is a 95% Wilson interval. In the summary and by class, 
 | `check` | correct claims | 70 | 0% (0–6) | 9% (4–19) |  | 0% (0–6) |
 | `figures` | planted errors | 164 | 73% (58–84) | 89% (76–95) | 86% (72–94) | 0% (0–9) |
 | `figures` | correct claims | 49 | 0% (0–9) | 8% (3–21) |  | 2% (0–12) |
-| `assay` | planted errors | 131 | 75% (59–86) | 86% (72–94) | 86% (72–94) | 0% (0–10) |
+| `assay` | planted errors | 134 | 79% (63–89) | 91% (77–97) | 91% (77–97) | 0% (0–10) |
 | `assay` | correct claims | 47 | 4% (1–16) | 9% (3–22) |  | 0% (0–10) |
 
 For planted errors, higher is better. For correct claims, caught and flagged are false alarms, and lower is better.
@@ -29,12 +29,13 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | a digit wrong (figures and workings) | `figures` | 122 | 41 | 97% (86–99) | 99% (90–100) | 98% (87–100) |
 | a digit wrong (figures and workings) | `assay` | 100 | 34 | 98% (87–100) | 99% (88–100) | 99% (88–100) |
 | a quotation's words changed | `check` | 15 | 5 | 100% (57–100) | 100% (57–100) | 100% (57–100) |
-| a quotation's words changed | `assay` | 6 | 2 | 0% (0–66) | 0% (0–66) | 0% (0–66) |
+| a quotation's words changed | `assay` | 7 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 | cites a source that doesn't hold it | `check` | 3 | 3 | 100% (44–100) | 100% (44–100) | 100% (44–100) |
 | cites a source that doesn't hold it | `figures` | 2 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 | a true figure of another period, line or date | `check` | 36 | 33 | 0% (0–10) | 8% (3–23) | 0% (0–10) |
 | a true figure of another period, line or date | `figures` | 36 | 33 | 0% (0–10) | 64% (47–78) | 56% (39–71) |
 | a true figure of another period, line or date | `assay` | 20 | 20 | 0% (0–16) | 50% (30–70) | 50% (30–70) |
+| a rounding of a figure for another line or period | `assay` | 2 | 2 | 50% (9–91) | 100% (34–100) | 100% (34–100) |
 | the right digits at the wrong scale or unit | `check` | 4 | 4 | 0% (0–49) | 0% (0–49) | 0% (0–49) |
 | the right digits at the wrong scale or unit | `figures` | 4 | 4 | 0% (0–49) | 0% (0–49) | 0% (0–49) |
 | the right digits at the wrong scale or unit | `assay` | 5 | 5 | 0% (0–43) | 80% (38–96) | 80% (38–96) |
@@ -101,19 +102,22 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | figure | figure of another line item | error | 3 | 0 | 1 | 0 | 2 | 0% (0–56) | 33% (6–79) | 33% (6–79) |
 | figure | figure of another period | error | 16 | 0 | 8 | 0 | 8 | 0% (0–19) | 50% (28–72) | 50% (28–72) |
 | figure | rounded | correct | 9 | 2 | 1 | 0 | 6 | 22% (6–55) | 33% (12–65) |  |
+| figure | rounding of another line item's figure | error | 1 | 1 | 0 | 0 | 0 | 100% (21–100) | 100% (21–100) | 100% (21–100) |
+| figure | rounding of another period's figure | error | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) | 100% (21–100) |
 | figure | rounded scale | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | wrong scale | error | 4 | 0 | 4 | 0 | 0 | 0% (0–49) | 100% (51–100) | 100% (51–100) |
 | figure | superseded figure | error | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) | 100% (21–100) |
 | figure | two digits swapped | error | 33 | 33 | 0 | 0 | 0 | 100% (90–100) | 100% (90–100) | 100% (90–100) |
 | figure | wrong unit | error | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) | 0% (0–79) |
 | quote | the claim as written | correct | 2 | 0 | 0 | 0 | 2 | 0% (0–66) | 0% (0–66) |  |
-| quote | quotation: a word left out | error | 2 | 0 | 0 | 0 | 2 | 0% (0–66) | 0% (0–66) | 0% (0–66) |
-| quote | quotation: a word changed | error | 2 | 0 | 0 | 0 | 2 | 0% (0–66) | 0% (0–66) | 0% (0–66) |
-| quote | quotation: two words swapped | error | 2 | 0 | 0 | 0 | 2 | 0% (0–66) | 0% (0–66) | 0% (0–66) |
+| quote | quotation: a word left out | error | 2 | 2 | 0 | 0 | 0 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
+| quote | quotation: invented, with a figure rounding one the notes give | error | 1 | 1 | 0 | 0 | 0 | 100% (21–100) | 100% (21–100) | 100% (21–100) |
+| quote | quotation: a word changed | error | 2 | 2 | 0 | 0 | 0 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
+| quote | quotation: two words swapped | error | 2 | 2 | 0 | 0 | 0 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 
 ## Planted errors not told apart
 
-83 of 512: passed, not judged, or flagged no more strongly than the claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold scale. A check that looks only for the figure can't tell such a figure from a right one.
+77 of 515: passed, not judged, or flagged no more strongly than the claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold scale. A check that looks only for the figure can't tell such a figure from a right one.
 
 | Case | Checker | Claim | Variant | Line as changed | In sources | Outcome |
 |---|---|---|---|---|---|---|
@@ -130,9 +134,6 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | annual-prose | `assay` | d-operating-income | figure of another period | Operating income reached $88.1M, an operating margin of 11.9%. | yes | pass |
 | annual-prose | `assay` | d-net-income | figure of another period | Net income was $57.2M, or $2.14 a diluted share. | yes | pass |
 | annual-prose | `assay` | d-eps | figure of another period | Net income was $61.7M, or $1.98 a diluted share. | yes | pass |
-| annual-prose | `assay` | d-ceo-quote | quotation: a word changed | Its chief executive said the company chose "to spend through the downturn rather than cut our way out of it". |  | pass |
-| annual-prose | `assay` | d-ceo-quote | quotation: a word left out | Its chief executive said the company chose "to invest through the downturn rather cut our way out of it". |  | pass |
-| annual-prose | `assay` | d-ceo-quote | quotation: two words swapped | Its chief executive said the company chose "to invest through the downturn rather cut than our way out of it". |  | pass |
 | price-release | `check` | headline-october | figure of another period | - Headline CPI: 3.1% y/y in October 2025 (S1). | yes | warn |
 | price-release | `check` | headline-october | last digit off by one | - Headline CPI: 3.5% y/y in October 2025 (S1). | yes | warn |
 | price-release | `figures` | headline-october | figure of another period | - Headline CPI: 3.1% y/y in October 2025 (S1). | yes | warn |
@@ -197,9 +198,6 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | uk-comparatives | `figures` | net-debt | figure of another period | - Net debt at year end: £139.5m (S1). | yes | pass |
 | uk-comparatives | `check` | employees | figure of another period | - Average employees: 5,712 in 2025 (S1). | yes | pass |
 | uk-comparatives | `assay` | d-adjusted-operating-profit | figure of another line item | Adjusted operating profit rose to £58.2m, a margin of 11.1%. | yes | pass |
-| uk-comparatives | `assay` | d-cfo-quote | quotation: a word changed | The finance chief said "Our margins recovered as input costs fell through the second half". |  | pass |
-| uk-comparatives | `assay` | d-cfo-quote | quotation: a word left out | The finance chief said "Our margins recovered as input eased through the second half". |  | pass |
-| uk-comparatives | `assay` | d-cfo-quote | quotation: two words swapped | The finance chief said "Our margins recovered as input eased costs through the second half". |  | pass |
 
 ## Correct claims flagged or not judged
 

@@ -1,0 +1,7 @@
+### Added
+
+- **`assay` checks a draft's quotations.** Each quotation in a draft, in double quotation marks or a blockquote, must be one the notes quote word for word, read as `check` reads one in a note. Words the notes give only as their own, a quotation only the text of a cited source holds, and a term of a word or two in quotation marks are warnings; any other quotation fails, saying how far it matched. A work's title the notes' Sources lists or the draft's reference list give passes, an inch mark (a 12" arm) isn't a quotation mark, and quotations of a document `[check.quotations] not_sources` names, and the sections `[drafts] records` names, are left alone. Results come under a new `quotations` check, so every draft's verdict line now lists it (#30).
+
+### Fixed
+
+- **`assay` no longer passes a rounding of a figure the notes give for something else, or for another year.** A rounding passes only against a line of the notes that shares a describing word of its own with the draft's sentence and gives the figure for the period the figure's clause gives: "the gross margin was 45% in 2025" is no longer a rounding of the notes' 44.9% for 2024, nor is 45% in a clause about next year, and the finding says why. A comparison ("down from 45%"), a date or a report's year gives no period, and where either side gives none the rounding still passes. A figure inside a quotation is never a rounding (#61).

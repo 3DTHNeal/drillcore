@@ -206,6 +206,20 @@ class Corpus(unittest.TestCase):
                 with self.subTest(case=case.name, claim=variant.claim.id, variant=variant.name):
                     self.assertTrue(validate.written_in(variant.value, held), line)
 
+    def test_every_planted_rounding_rounds_a_figure_the_note_gives_but_isnt_written_there(self):
+        """A rounding of another line's or period's figure is a figure the note gives more exactly, so only where it
+        stands makes it wrong: otherwise it belongs with the digit errors."""
+        for case in self.cases:
+            given = [Decimal(n.replace(",", "")) for n in validate.numbers(case.note)]
+            for variant in validate.variants(case):
+                if variant.name not in ("rounded_line", "rounded_period"):
+                    continue
+                written = validate.numbers(variant.value)[0]
+                value = Decimal(written.replace(",", ""))
+                with self.subTest(case=case.name, claim=variant.claim.id, variant=variant.name):
+                    self.assertNotRegex(case.note, rf"(?<![\d.,]){re.escape(written)}(?![\d]|[.,]\d)")
+                    self.assertTrue(any(n != value and n.quantize(value) == value for n in given), written)
+
     def test_every_clean_quotation_is_word_for_word_in_its_source(self):
         for case in self.cases:
             sources = " ".join(validate.source_text(case.path / "sources" / f) for _, f in case.sources.values())

@@ -7,7 +7,7 @@ It answers it with a benchmark anyone can run again. Errors of known kinds are p
 ## In short
 
 - **A wrong digit is caught.** The tool caught almost every figure with a digit changed, swapped or off by one in its last place, and every working whose result was changed. That holds for notes checked against sources (`check`, `figures`) and for drafts checked against notes (`assay`).
-- **A changed quotation is caught in notes, not in drafts.** `check` caught every quotation in a note with a word changed, dropped or swapped. `assay` doesn't check quotations in a draft at all ([#30](https://github.com/3DTHNeal/drillcore/issues/30)), and passes every such error.
+- **A changed quotation is caught in notes and in drafts.** `check` caught every quotation in a note with a word changed, dropped or swapped, and `assay` every such quotation in a draft, as well as a quotation the notes never give at all ([#30](https://github.com/3DTHNeal/drillcore/issues/30)).
 - **A true figure in the wrong place mostly isn't caught.** Some errors use a figure the source really gives, put where it doesn't belong: last year's figure in this year's column, statutory profit given as adjusted, guidance that was later replaced.
   - `check` tells none of these apart from the right claim, because the figure is in the source it cites ([#51](https://github.com/3DTHNeal/drillcore/issues/51)).
   - `figures` tells a little over half apart, when it can read a different period or label beside the figure in the source.
@@ -17,6 +17,7 @@ It answers it with a benchmark anyone can run again. Errors of known kinds are p
 - **False alarms are mostly warnings, and they cluster.** No correct claim in a note failed. The warnings on correct claims mostly came from two causes.
   - The note describes a figure in words the source doesn't use near it, such as "Headline CPI" for a source that says "consumer prices".
   - `figures` reads "the year to October 2025" as full year 2025 ([#54](https://github.com/3DTHNeal/drillcore/issues/54)).
+- **A rounding of another line's or year's figure is flagged in drafts.** `assay` used to pass "12%" in a sentence about revenue growth because the notes give 11.9% for the operating margin, and "$761M" for 2025 revenue because they give $760.9M for 2024. A rounding now passes only on a line of the notes about what the sentence says and for its year, so the first fails and the second draws a warning that only a source holds it ([#61](https://github.com/3DTHNeal/drillcore/issues/61)). A sentence that names no year still takes a rounding of a figure for any year: the check can't tell which year it means.
 - **Correct roundings sometimes fail in drafts.** Two correct roundings failed: "7%" for a note's "+6.8%" and "some 4,200" for 4,215. "About 9%" for 9.2% drew a warning ([#55](https://github.com/3DTHNeal/drillcore/issues/55)).
 
 The rates and their intervals are in [RESULTS.md](RESULTS.md#summary). Read them with the limits below in mind, because they come from a small corpus that isn't real-world data. The other problems the benchmark found are [#53](https://github.com/3DTHNeal/drillcore/issues/53) (some UK bracketed comparatives), [#56](https://github.com/3DTHNeal/drillcore/issues/56) (unmarked workings silently not recomputed) and [#57](https://github.com/3DTHNeal/drillcore/issues/57) (figures in cents not read).
@@ -53,7 +54,7 @@ From each claim, [`tools/validate.py`](../tools/validate.py) makes variants. Eac
 Planted errors, which should be flagged:
 
 - **By rule, for every claim of a kind**, so the authors couldn't choose easy cases. For a figure, the last digit is moved by one, the second digit by five, or the first two different neighbouring digits are swapped. For a working, its result has its last or second digit changed in the same way, or its sign turned over. For a quotation, its middle word is dropped, or swapped with the next one.
-- **Named in the case**, where an error needs knowledge of the source. These are a figure of another period or line item that the source also gives, a superseded figure, a figure at the wrong scale or in the wrong unit, a citation of a source that doesn't hold the figure, a changed word in a quotation, and a changed input to a working.
+- **Named in the case**, where an error needs knowledge of the source. These are a figure of another period or line item that the source also gives, a superseded figure, a figure at the wrong scale or in the wrong unit, a citation of a source that doesn't hold the figure, a changed word in a quotation, an invented quotation, a rounding of a figure the note gives for another line or year, and a changed input to a working.
 
 Correct variants, which shouldn't be flagged: the clean claims themselves, plus restatements named in the case. Those are a rounding in a draft, a unit spelled out, curly quotation marks, more or fewer decimal places, and a figure in cents. Two errors that would give the same text are made once. A restatement that would give an error's text is refused.
 

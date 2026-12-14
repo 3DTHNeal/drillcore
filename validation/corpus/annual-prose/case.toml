@@ -106,6 +106,8 @@ target = "$812.4M"
 kind = "figure"
 errors.period = "$760.9M"
 errors.scale = "$812.4bn"
+# A rounding of last year's revenue, in a sentence about this year's (#61).
+errors.rounded_period = "$761M"
 
 [[claims]]
 id = "d-growth"
@@ -114,6 +116,8 @@ line = "grew revenue"
 target = "6.8%"
 kind = "figure"
 legit.rounded = "7%"
+# A rounding of the operating margin, in a sentence about revenue growth (#61).
+errors.rounded_line = "12%"
 
 [[claims]]
 id = "d-operating-income"

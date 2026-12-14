@@ -13,4 +13,4 @@ waiting, and about $67.5M of it should turn into sales within the coming year.
 The annual report frames the year as one of "discipline before growth", a phrase a reader may weigh against the
 shrinking research budget.
 
-> A quotation set apart like this one, with its source named, is left out of the check.
+> A quotation set apart like this one, with its source named, is left out of the overlap check.
