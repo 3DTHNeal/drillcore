@@ -12,6 +12,10 @@ workspace. `assay` holds each figure of a draft to the notes; this holds the dra
   draft cites, and one whose web address is no source the notes cite, are warnings, unless `[assay.accept_addresses]`
   accepts that address, which passes with the reason it gives. An entry is cited by a narrative citation or a label
   too, "Poe (2019) argues" or "Framework: Poe 2019", as well as by brackets.
+- `entry details`: each entry whose address has stored text, held to that text (see `entry_details`): its title, its
+  authors' surnames and its year. A title nowhere in it fails, since the entry may name another work, or one that
+  doesn't exist; a title only partly there, a surname or the year missing, are warnings. So is an entry whose address
+  answered 404 or 410 when fetched, with no text kept for it.
 - `year letters`: an author's works in one year are lettered a, b, c in the order the list gives them, and a work alone
   in its year takes no letter, so "2024k" for an author's only work of 2024 fails, and says it should be 2024 and how
   often the drafts cite it. The findings together are the mapping that fixes the list.
