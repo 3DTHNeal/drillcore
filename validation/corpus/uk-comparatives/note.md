@@ -20,6 +20,7 @@ COMPUTED from the figures above:
 
 - Adjusted operating margin 2025: 11.1% (71.5 of 642.8).
 - Revenue growth, reported: +4.0% (642.8 against 618.3).
+- Statutory operating profit change: -3.6% (58.2 against 60.4).
 
 ## Sources
 

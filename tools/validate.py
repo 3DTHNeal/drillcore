@@ -31,6 +31,7 @@ import math
 import operator
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -231,41 +232,81 @@ def _edits(case: str, claim: str, target: str, table: dict[str, Any]) -> tuple[t
     return tuple(made)
 
 
+CLAIM_KEYS = {"id", "file", "line", "target", "kind", "formula", "support", "errors", "legit"}
+KEY = re.compile(r"\(([A-Z]+\d+)(?:[ ,][^)]*)?\)")
+
+
 def load_case(path: Path) -> Case:
-    """Read one case and check every claim is where it says it is, once."""
+    """Read one case and check it can be the ground truth: every file it names there, every source a line cites listed,
+    every claim where it says it is, once, and every field one the benchmark reads."""
     name = path.name
     try:
         spec = tomllib.loads((path / "case.toml").read_text(encoding="utf-8"))
+        note, draft = ((path / f).read_text(encoding="utf-8") for f in ("note.md", "draft.md"))
     except (OSError, tomllib.TOMLDecodeError) as failed:
-        raise CorpusError(f"{name}: case.toml: {failed}") from failed
-    sources = {key: (str(entry["url"]), str(entry["file"])) for key, entry in spec.get("sources", {}).items()}
-    case = Case(name, str(spec.get("title", name)), path, sources,
-                (path / "note.md").read_text(encoding="utf-8"), (path / "draft.md").read_text(encoding="utf-8"))
+        raise CorpusError(f"{name}: {failed}") from failed
+    sources: dict[str, tuple[str, str]] = {}
+    for key, entry in spec.get("sources", {}).items():
+        if not isinstance(entry, dict) or not entry.get("url") or not entry.get("file"):
+            raise CorpusError(f"{name}: source {key} needs a url and a file")
+        if not (path / "sources" / str(entry["file"])).is_file():
+            raise CorpusError(f"{name}: source {key}: no file sources/{entry['file']}")
+        sources[key] = (str(entry["url"]), str(entry["file"]))
+    for text, file in ((note, "note"), (draft, "draft")):
+        for key in sorted({k for k in KEY.findall(text)} - set(sources)):
+            raise CorpusError(f"{name}: the {file} cites {key}, which [sources] doesn't list")
+    case = Case(name, str(spec.get("title", name)), path, sources, note, draft)
+    claims = spec.get("claims", [])
+    if not isinstance(claims, list):
+        raise CorpusError(f"{name}: claims must be an array of tables, written [[claims]]")
     seen = set()
-    for raw in spec.get("claims", []):
+    for raw in claims:
         claim_id = str(raw.get("id", ""))
-        if not claim_id or claim_id in seen:
-            raise CorpusError(f"{name}: a claim has no id, or one another claim has: {claim_id!r}")
+        if not claim_id:
+            raise CorpusError(f"{name}: a claim has no id")
+        if claim_id in seen:
+            raise CorpusError(f"{name}: two claims are called {claim_id}")
         seen.add(claim_id)
-        file, kind, target, line = (str(raw.get(k, "")) for k in ("file", "kind", "target", "line"))
+        if unknown := sorted(set(raw) - CLAIM_KEYS):
+            raise CorpusError(f"{name}: {claim_id}: unknown field {', '.join(unknown)}; the fields are {', '.join(sorted(CLAIM_KEYS))}")
+        for needed in ("file", "line", "target", "kind"):
+            if not str(raw.get(needed, "")):
+                raise CorpusError(f"{name}: {claim_id}: no {needed}")
+        file, kind, target, line = (str(raw[k]) for k in ("file", "kind", "target", "line"))
         if file not in ("note", "draft"):
             raise CorpusError(f"{name}: {claim_id}: file must be note or draft")
         if kind not in KINDS:
             raise CorpusError(f"{name}: {claim_id}: kind must be one of {', '.join(KINDS)}")
+        if kind == "working" and not raw.get("formula"):
+            raise CorpusError(f"{name}: {claim_id}: a working needs the formula it comes from")
         at = [i for i, text in enumerate(case.text(file).splitlines(), 1) if line in text]
         if not at:
             raise CorpusError(f"{name}: {claim_id}: no line of the {file} holds {line!r}")
         if len(at) > 1:
             raise CorpusError(f"{name}: {claim_id}: {len(at)} lines of the {file} hold {line!r}")
-        if case.text(file).splitlines()[at[0] - 1].count(target) != 1:
-            raise CorpusError(f"{name}: {claim_id}: {target!r} is not in its line once")
+        times = case.text(file).splitlines()[at[0] - 1].count(target)
+        if times != 1:
+            raise CorpusError(f"{name}: {claim_id}: {target!r} is in its line {times} times, not once")
         case.claims.append(Claim(claim_id, file, line, target, kind, at[0], str(raw.get("formula", "")), str(raw.get("support", "")),
                                  _edits(name, claim_id, target, raw.get("errors", {})), _edits(name, claim_id, target, raw.get("legit", {}))))
     return case
 
 
 def load_corpus(root: Path = CORPUS) -> list[Case]:
-    return [load_case(p) for p in sorted(root.iterdir()) if (p / "case.toml").is_file()]
+    """Every case under `root`. A folder without a case.toml is refused, and so is a source address two cases give,
+    since one workspace holds every case's sources and one would take the other's place."""
+    cases = []
+    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+        if not (folder / "case.toml").is_file():
+            raise CorpusError(f"{folder.name}: no case.toml")
+        cases.append(load_case(folder))
+    owners: dict[str, str] = {}
+    for case in cases:
+        for url, _ in case.sources.values():
+            if url in owners:
+                raise CorpusError(f"{case.name}: {url} is a source of {owners[url]} too; give each case addresses of its own")
+            owners[url] = case.name
+    return cases
 
 
 def _applied(case: Case, claim: Claim, edit: Edit, label: str) -> tuple[str, str]:
@@ -281,16 +322,22 @@ def _applied(case: Case, claim: Claim, edit: Edit, label: str) -> tuple[str, str
 
 def variants(case: Case) -> list[Variant]:
     """Every variant of every claim in a case: the errors the case names, then the rules' errors that differ from them,
-    then the correct restatements it names. Two variants that give the same text are made once, the named one kept."""
+    then the correct restatements it names. Two errors that give the same text are made once, the named one kept, and a
+    restatement that gives an error's text is refused."""
     made: list[Variant] = []
     for claim in case.claims:
         texts: set[str] = set()
         named = [(n, e, True) for n, e in claim.errors]
         ruled = [(n, Edit(claim.target, changed), True) for n, rule in AUTO[claim.kind] if (changed := rule(claim.target))]
+        errors: set[str] = set()
         for label, edit, error in [*named, *ruled, *[(n, e, False) for n, e in claim.legit]]:
             text, value = _applied(case, claim, edit, label)
+            if not error and text in errors:
+                raise CorpusError(f"{case.name}: {claim.id}: {label} gives the same text as a planted error")
             if text in texts or text == case.text(claim.file):
                 continue
+            if error:
+                errors.add(text)
             texts.add(text)
             made.append(Variant(case.name, claim, label, error, text, value))
     return made
@@ -322,17 +369,26 @@ def numbers(text: str) -> list[str]:
     return NUMBER.findall(text)
 
 
+WRITTEN = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(%|per ?cent)?")
+
+
 def written_in(value: str, text: str) -> bool:
-    """Whether the first number of `value` is written in `text`, as it is or at a thousandfold scale (1,197.3 is in a
-    table in thousands as 1,197,342): a check that looks only for the figure can't tell such a value from a right one."""
-    found = numbers(value)
+    """Whether the first number of `value` is written in `text`, rounded to the places `value` gives, as it is or at a
+    thousandfold scale either way (101.9 is in a table in thousands as 101,876): a check that looks only for the figure
+    can't tell such a value from a right one. A percentage is looked for among percentages only."""
+    found = WRITTEN.search(value)
     if not found:
         return False
-    whole, _, places = found[0].replace(",", "").partition(".")
-    for other in numbers(text):
-        o_whole, _, o_places = other.replace(",", "").partition(".")
-        if (o_whole + o_places).startswith(whole + places) and len(o_whole) - len(whole) in (0, 3, 6, 9):
-            return True
+    wanted = Decimal(found.group(1).replace(",", ""))
+    places = Decimal(1).scaleb(wanted.as_tuple().exponent)  # type: ignore[arg-type]
+    percent = bool(found.group(2))
+    for other in WRITTEN.finditer(text):
+        if bool(other.group(2)) != percent:
+            continue
+        written = Decimal(other.group(1).replace(",", ""))
+        for k in (0, 3, -3, 6, -6, 9, -9):
+            if (written.scaleb(-k)).quantize(places) == wanted:
+                return True
     return False
 
 
@@ -343,8 +399,9 @@ def source_text(path: Path) -> str:
     return sourcedb.tidy("".join(reader.out))
 
 
-def wilson(successes: int, n: int, z: float = 1.959964) -> tuple[float, float] | None:
-    """The Wilson score interval for a proportion, 95% by default. None when there's nothing to estimate from."""
+def wilson(successes: float, n: int, z: float = 1.959964) -> tuple[float, float] | None:
+    """The Wilson score interval for a proportion, 95% by default. None when there's nothing to estimate from.
+    `successes` may be fractional, for a share of `n` units counted as if each were one trial."""
     if n == 0:
         return None
     p = successes / n
@@ -398,10 +455,13 @@ def _workspace(where: Path, cases: list[Case], extra: str = "") -> Path:
     return where
 
 
-def _ran(home: Path, *argv: str) -> None:
+def _ran(home: Path, *argv: str, writes: str = "") -> None:
+    """Run a command and stop the benchmark if it didn't do its job. A check exits 1 when it finds something, so 1 is
+    taken from a command that `writes` a report, and only when the report is there and nothing crashed."""
     done = _command(home, *argv)
-    if done.returncode not in (0, 1):
-        raise RuntimeError(f"{' '.join(argv)} failed ({done.returncode}): {done.stderr[-2000:]}")
+    findings = writes and done.returncode == 1 and "Traceback" not in done.stderr and (home / "data" / writes).is_file()
+    if done.returncode != 0 and not findings:
+        raise RuntimeError(f"{' '.join(argv)} failed ({done.returncode}): {(done.stderr or done.stdout)[-2000:]}")
 
 
 def _findings_check(path: Path) -> list[Finding]:
@@ -422,6 +482,17 @@ def _findings_figures(path: Path) -> list[Finding]:
     with path.open(encoding="utf-8", newline="") as rows:
         return [Finding(r["note_file"], int(r["line_no"] or 0), FIGURES_VERDICT[r["status"]], r["number_text"], "figures", r["detail"] or r["status"])
                 for r in csv.DictReader(rows) if r["status"] in FIGURES_VERDICT]
+
+
+def _figures_read(database: Path) -> set[tuple[str, int, str]]:
+    """Every figure `figures` read, confirmed or not, by note, line and number. A figure it never read is one it
+    didn't judge, though its report, which lists only what it couldn't confirm, leaves it out just as it leaves out a
+    figure it found."""
+    con = sqlite3.connect(database)
+    try:
+        return {(f, line, _key(text, "figure")) for f, line, text in con.execute("SELECT note_file, line_no, number_text FROM note_figures")}
+    finally:
+        con.close()
 
 
 def _findings_assay(path: Path) -> list[Finding]:
@@ -445,10 +516,12 @@ def run(corpus: Path, work: Path) -> dict[str, Any]:
         for v in made[case.name]:
             if v.claim.file == "note":
                 (notes / "research" / _file_name(case.name, v.claim.id, v.name)).write_text(v.text, encoding="utf-8")
-    for argv in (("sources",), ("import-text",), ("check", "--strict"), ("figures",)):
-        _ran(notes, *argv)
+    _ran(notes, "sources")
+    _ran(notes, "import-text")
+    _ran(notes, "check", "--strict", writes="research_checks.csv")
+    _ran(notes, "figures", writes="figures_not_found.csv")
 
-    scopes = "".join(f'\n[[assay.scope]]\ndrafts = ["{case.name}*.md"]\nnotes = ["{_file_name(case.name)}"]\n' for case in cases)
+    scopes = "".join(f'\n[[assay.scope]]\ndrafts = ["{case.name}.md", "{case.name}--*.md"]\nnotes = ["{_file_name(case.name)}"]\n' for case in cases)
     drafts = _workspace(work / "drafts", cases, scopes)
     (drafts / "drafts").mkdir(exist_ok=True)
     for case in cases:
@@ -457,8 +530,9 @@ def run(corpus: Path, work: Path) -> dict[str, Any]:
         for v in made[case.name]:
             if v.claim.file == "draft":
                 (drafts / "drafts" / _file_name(case.name, v.claim.id, v.name)).write_text(v.text, encoding="utf-8")
-    for argv in (("sources",), ("import-text",), ("assay",)):
-        _ran(drafts, *argv)
+    _ran(drafts, "sources")
+    _ran(drafts, "import-text")
+    _ran(drafts, "assay", writes="assay.csv")
 
     # Keyed by checker too: a case's note and its draft share a file name, each in its own workspace.
     found: dict[tuple[str, str, int], list[Finding]] = {}
@@ -468,10 +542,11 @@ def run(corpus: Path, work: Path) -> dict[str, Any]:
         for f in findings:
             found.setdefault((checker, f.file, f.line), []).append(f)
 
+    read = _figures_read(notes / "data" / identity.DATABASE)
     rows: list[dict[str, Any]] = []
     claimed: set[tuple[str, str, int]] = set()
     for case in cases:
-        texts = " ".join(source_text(case.path / "sources" / f) for _, f in case.sources.values())
+        texts = {key: source_text(case.path / "sources" / f) for key, (_, f) in case.sources.items()}
         for claim in case.claims:
             checkers = ("check", "figures") if claim.file == "note" and claim.kind == "figure" else ("check",) if claim.file == "note" else ("assay",)
             base = _file_name(case.name)
@@ -482,17 +557,28 @@ def run(corpus: Path, work: Path) -> dict[str, Any]:
                 neighbours = [c for c in case.claims if c.file == claim.file and c.line_no == claim.line_no
                               and (checker != "figures" or c.kind == "figure")]
                 claimed.add((checker, base, claim.line_no))
+                clean = ""
                 for file, name, error, value, text in judged:
+                    line = text.splitlines()[claim.line_no - 1]
                     targets = [value if c is claim else c.target for c in neighbours]
                     reported = found.get((checker, file, claim.line_no), [])
+                    result = outcome(value, claim.kind, targets, reported)
+                    if checker == "figures" and result == "pass" and (file, claim.line_no, _key(value, "figure")) not in read:
+                        result = "not judged"
+                    clean = clean or result
                     row: dict[str, Any] = {
                         "case": case.name, "checker": checker, "claim": claim.id, "kind": claim.kind, "variant": name,
-                        "expect": "error" if error else "correct", "line": text.splitlines()[claim.line_no - 1].strip(),
-                        "outcome": outcome(value, claim.kind, targets, reported),
+                        "expect": "error" if error else "correct", "line": line.strip(), "outcome": result,
                         "reported": sorted({f"{f.verdict}: {f.check}: {f.item}: {f.detail}" for f in reported}),
                     }
+                    if error:
+                        # Flagged where the claim as written is not, or more strongly: a warning the right claim draws
+                        # too doesn't tell the error from it.
+                        row["told_apart"] = result in ("fail", "warn") and OUTCOMES.index(result) < OUTCOMES.index(clean)
                     if error and claim.kind == "figure":
-                        row["value_in_sources"] = written_in(value, texts if claim.file == "note" else case.note)
+                        cited = KEY.findall(line) or list(texts)
+                        held = " ".join(texts.get(k, "") for k in cited) if claim.file == "note" else case.note
+                        row["value_in_sources"] = written_in(value, held)
                     rows.append(row)
 
     bases = {_file_name(case.name) for case in cases}
@@ -535,9 +621,44 @@ def _rate(k: int, n: int) -> str:
     return f"{100 * k / n:.0f}% ({100 * interval[0]:.0f}–{100 * interval[1]:.0f})"
 
 
-def _pooled(rows: list[dict[str, Any]], **match: str) -> dict[str, int]:
-    picked = [r for r in rows if all(r[k] == v for k, v in match.items())]
-    return {"n": len(picked), **{o: sum(r["outcome"] == o for r in picked) for o in OUTCOMES}}
+def clustered(rows: list[dict[str, Any]], hit: Callable[[dict[str, Any]], bool]) -> str:
+    """A rate over pooled rows, with a 95% Wilson interval taken as if there were only as many trials as claims. One
+    claim gives several variants, and what makes the tool catch or miss one of them often holds for the rest, so the
+    rows aren't independent and an interval that counted each as a trial would be too narrow. Counting each claim once
+    is the cautious bound: right if a claim's variants always go the same way, and wider than needed otherwise."""
+    if not rows:
+        return "–"
+    share = sum(map(hit, rows)) / len(rows)
+    claims = len({(r["case"], r["claim"]) for r in rows})
+    low, high = wilson(share * claims, claims) or (0.0, 1.0)
+    return f"{100 * share:.0f}% ({100 * low:.0f}–{100 * high:.0f})"
+
+
+def _flagged(r: dict[str, Any]) -> bool:
+    return bool(r["outcome"] in ("fail", "warn"))
+
+
+def _caught(r: dict[str, Any]) -> bool:
+    return bool(r["outcome"] == "fail")
+
+
+def _apart(r: dict[str, Any]) -> bool:
+    return bool(r.get("told_apart"))
+
+
+def _described(variant: str) -> str:
+    return DESCRIBED.get(variant, variant.replace("_", " "))
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|")
+
+
+def _table(header: str, lines: list[str]) -> list[str]:
+    if not lines:
+        return ["None.", ""]
+    columns = header.count("|") - 1
+    return [header, "|" + "---|" * columns, *lines, ""]
 
 
 def render(results: dict[str, Any]) -> str:
@@ -552,56 +673,64 @@ def render(results: dict[str, Any]) -> str:
         f"Tool {results['versions']['tool']}, assay {results['versions']['assay']}. "
         f"{results['corpus']['cases']} fictional cases, {results['corpus']['claims']} claims, {results['corpus']['variants']} variants.",
         "",
-        "Rates are of the claims in the row, with a 95% Wilson interval in brackets. **Caught** counts a failure; "
-        "**flagged** counts a failure or a warning.",
+        "**Caught** counts a failure. **Flagged** counts a failure or a warning. **Told apart** counts a planted error flagged where "
+        "the claim as written is not flagged, or is flagged less strongly: a warning that the right claim draws as well doesn't "
+        "tell the error from it.",
+        "",
+        "The interval in brackets is a 95% Wilson interval. In the summary and by class, where one claim gives several variants "
+        "that aren't independent, it counts each claim as one trial, which is the cautious bound. In the tables by variant, "
+        "where each claim gives one row, it counts each row.",
         "",
         "## Summary",
         "",
-        "| Checker | Claims | n | Caught | Flagged | Not judged |",
-        "|---|---|---|---|---|---|",
     ]
+    lines = []
     for checker in ("check", "figures", "assay"):
         for label, expect in (("planted errors", "error"), ("correct claims", "correct")):
-            c = _pooled(rows, checker=checker, expect=expect)
-            out.append(f"| `{checker}` | {label} | {c['n']} | {_rate(c['fail'], c['n'])} | {_rate(c['fail'] + c['warn'], c['n'])} | "
-                       f"{_rate(c['not judged'], c['n'])} |")
-    out += ["", "For planted errors, higher is better; for correct claims, every rate is a false alarm and lower is better.", "",
-            "## Planted errors by class", "", "| Class | Checker | n | Caught | Flagged |", "|---|---|---|---|---|"]
+            picked = [r for r in rows if r["checker"] == checker and r["expect"] == expect]
+            if picked:
+                apart = clustered(picked, _apart) if expect == "error" else ""
+                lines.append(f"| `{checker}` | {label} | {len(picked)} | {clustered(picked, _caught)} | {clustered(picked, _flagged)} | "
+                             f"{apart} | {clustered(picked, lambda r: r['outcome'] == 'not judged')} |")
+    out += _table("| Checker | Claims | n | Caught | Flagged | Told apart | Not judged |", lines)
+    out += ["For planted errors, higher is better. For correct claims, caught and flagged are false alarms, and lower is better.", "",
+            "## Planted errors by class", ""]
+    lines = []
     for label, names in CLASSES:
         for checker in ("check", "figures", "assay"):
             picked = [r for r in rows if r["checker"] == checker and r["expect"] == "error" and r["variant"] in names]
             if picked:
-                fails = sum(r["outcome"] == "fail" for r in picked)
-                flags = sum(r["outcome"] in ("fail", "warn") for r in picked)
-                out.append(f"| {label} | `{checker}` | {len(picked)} | {_rate(fails, len(picked))} | {_rate(flags, len(picked))} |")
-    out.append("")
+                claims = len({(r["case"], r["claim"]) for r in picked})
+                lines.append(f"| {label} | `{checker}` | {len(picked)} | {claims} | {clustered(picked, _caught)} | "
+                             f"{clustered(picked, _flagged)} | {clustered(picked, _apart)} |")
+    out += _table("| Class | Checker | Variants | Claims | Caught | Flagged | Told apart |", lines)
     for checker, heading in (("check", "Notes against sources (`check --strict`)"), ("figures", "Note figures against sources (`figures`)"),
                              ("assay", "Drafts against notes (`assay`)")):
-        out += [f"## {heading}", "", "| Claim | Variant | Expected | n | Fail | Warn | Not judged | Pass | Caught | Flagged |",
-                "|---|---|---|---|---|---|---|---|---|---|"]
+        out += [f"## {heading}", ""]
+        lines = []
         for kind, by_variant in sorted(results["tally"].get(checker, {}).items()):
             for variant, c in sorted(by_variant.items(), key=lambda kv: (kv[0] != "clean", kv[0])):
-                expect = next(r["expect"] for r in rows if r["checker"] == checker and r["kind"] == kind and r["variant"] == variant)
-                out.append(f"| {kind} | {DESCRIBED.get(variant, variant.replace('_', ' '))} | {expect} | {c['n']} | {c['fail']} | {c['warn']} | "
-                           f"{c['not judged']} | {c['pass']} | {_rate(c['fail'], c['n'])} | {_rate(c['fail'] + c['warn'], c['n'])} |")
-        out.append("")
-    missed = [r for r in rows if r["expect"] == "error" and r["outcome"] in ("pass", "not judged")]
-    out += ["## Planted errors not flagged", "", f"{len(missed)} of {sum(r['expect'] == 'error' for r in rows)}. "
-            "*In sources* says whether the wrong figure is itself written in what the claim is held to (the cited sources for a note, "
-            "the note for a draft), so a check that looks only for the figure can't tell it from a right one.", "",
-            "| Case | Checker | Claim | Variant | Line as changed | In sources | Outcome |", "|---|---|---|---|---|---|---|"]
-    for r in missed:
-        shown = r["line"].replace("|", "\\|")
-        within = {True: "yes", False: "no"}.get(r.get("value_in_sources"), "")
-        out.append(f"| {r['case']} | `{r['checker']}` | {r['claim']} | {DESCRIBED.get(r['variant'], r['variant'])} | {shown} | {within} | {r['outcome']} |")
+                picked = [r for r in rows if r["checker"] == checker and r["kind"] == kind and r["variant"] == variant]
+                expect = picked[0]["expect"]
+                apart = _rate(sum(map(_apart, picked)), len(picked)) if expect == "error" else ""
+                lines.append(f"| {kind} | {_described(variant)} | {expect} | {c['n']} | {c['fail']} | {c['warn']} | {c['not judged']} | "
+                             f"{c['pass']} | {_rate(c['fail'], c['n'])} | {_rate(c['fail'] + c['warn'], c['n'])} | {apart} |")
+        out += _table("| Claim | Variant | Expected | n | Fail | Warn | Not judged | Pass | Caught | Flagged | Told apart |", lines)
+    missed = [r for r in rows if r["expect"] == "error" and not r.get("told_apart")]
+    out += ["## Planted errors not told apart", "",
+            f"{len(missed)} of {sum(r['expect'] == 'error' for r in rows)}: passed, not judged, or flagged no more strongly than the "
+            "claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the "
+            "sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold "
+            "scale. A check that looks only for the figure can't tell such a figure from a right one.", ""]
+    out += _table("| Case | Checker | Claim | Variant | Line as changed | In sources | Outcome |",
+                  [f"| {r['case']} | `{r['checker']}` | {r['claim']} | {_described(r['variant'])} | {_cell(r['line'])} | "
+                   f"{ {True: 'yes', False: 'no'}.get(r.get('value_in_sources'), '') } | {r['outcome']} |" for r in missed])
     alarms = [r for r in rows if r["expect"] == "correct" and r["outcome"] != "pass"]
-    out += ["", "## Correct claims flagged", "", f"{len(alarms)} of {sum(r['expect'] == 'correct' for r in rows)}.", "",
-            "| Case | Checker | Claim | Variant | Line | Outcome | Reported |", "|---|---|---|---|---|---|---|"]
-    for r in alarms:
-        reported = "; ".join(r["reported"]).replace("|", "\\|")
-        out.append(f"| {r['case']} | `{r['checker']}` | {r['claim']} | {DESCRIBED.get(r['variant'], r['variant'].replace('_', ' '))} | "
-                   f"{r['line'].replace('|', chr(92) + '|')} | {r['outcome']} | {reported} |")
-    out += ["", "## Findings on lines no claim is on", "",
+    out += ["## Correct claims flagged or not judged", "", f"{len(alarms)} of {sum(r['expect'] == 'correct' for r in rows)}.", ""]
+    out += _table("| Case | Checker | Claim | Variant | Line | Outcome | Reported |",
+                  [f"| {r['case']} | `{r['checker']}` | {r['claim']} | {_described(r['variant'])} | {_cell(r['line'])} | {r['outcome']} | "
+                   f"{_cell('; '.join(r['reported']))} |" for r in alarms])
+    out += ["## Findings on lines no claim is on", "",
             "What the checks reported on the clean notes and drafts away from every labelled claim. Each is a false alarm unless "
             "the line is wrong.", ""]
     out += [f"- {u}" for u in results["unclaimed"]] or ["None."]
@@ -614,8 +743,12 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--write", action="store_true", help="write validation/results.json and validation/RESULTS.md")
     group.add_argument("--check", action="store_true", help="exit 1 unless the published results are current")
     args = parser.parse_args(argv)
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
-        results = run(CORPUS, Path(work))
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
+            results = run(CORPUS, Path(work))
+    except (CorpusError, RuntimeError, subprocess.TimeoutExpired) as failed:
+        print(f"validate: {failed}", file=sys.stderr)
+        return 2
     written = json.dumps(results, indent=1, ensure_ascii=False) + "\n"
     if args.write:
         RESULTS.write_text(written, encoding="utf-8")
@@ -627,7 +760,7 @@ def main(argv: list[str] | None = None) -> int:
             and REPORT.is_file() and REPORT.read_text(encoding="utf-8") == render(results)
         print("the published results are current" if current else "the published results are out of date: run tools/validate.py --write")
         return 0 if current else 1
-    summary = render(results).split("## Notes against sources")[0]
+    summary = render(results).split("## Notes against sources")[0]  # the summary and the classes
     print(summary)
     return 0
 

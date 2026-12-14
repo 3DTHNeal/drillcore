@@ -12,7 +12,7 @@ line = "Q3 2025 revenue was"
 target = "$214.3M"
 kind = "figure"
 errors.scale = "$214.3bn"
-errors.period = "$196.2M"
+errors.period = { find = "$214.3M (S1)", replace = "$196.2M (S2)" }
 
 [[claims]]
 id = "growth"

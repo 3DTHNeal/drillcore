@@ -25,7 +25,7 @@ errors.line = "£58.2m"
 [[claims]]
 id = "statutory-operating-profit"
 file = "note"
-line = "Statutory operating profit"
+line = "Statutory operating profit:"
 target = "£58.2m"
 kind = "figure"
 errors.period = "£60.4m"
@@ -124,7 +124,7 @@ legit.rounded = "11%"
 [[claims]]
 id = "d-statutory"
 file = "draft"
-line = "Statutory operating profit"
+line = "Statutory operating profit slipped"
 target = "£58.2m"
 kind = "figure"
 errors.period = "£60.4m"
@@ -144,3 +144,19 @@ line = "Net debt fell"
 target = "£122.7m"
 kind = "figure"
 legit.rounded = "about £123m"
+
+[[claims]]
+id = "statutory-change"
+file = "note"
+line = "Statutory operating profit change"
+target = "-3.6%"
+kind = "working"
+formula = "58.2 / 60.4 - 1"
+
+[[claims]]
+id = "d-cfo-quote"
+file = "draft"
+line = "The finance chief said"
+target = "Our margins recovered as input costs eased through the second half"
+kind = "quote"
+errors.substitute = { find = "eased", replace = "fell" }

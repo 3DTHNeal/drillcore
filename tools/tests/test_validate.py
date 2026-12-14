@@ -1,6 +1,7 @@
 """Tests for the validation benchmark: the seeded errors it makes, the corpus it makes them from, how it scores what the
 checks report, and that the results published in validation/ are the ones the code gives now."""
 import json
+import re
 import tempfile
 import unittest
 from decimal import Decimal
@@ -95,8 +96,51 @@ class Loading(unittest.TestCase):
 
     def test_a_target_missing_from_its_line_is_refused(self):
         case = write_case(self.root, self.claim(id="x", file="note", line="Revenue", target="9.9", kind="figure"))
-        with self.assertRaisesRegex(validate.CorpusError, "not in its line"):
+        with self.assertRaisesRegex(validate.CorpusError, "in its line 0 times"):
             validate.load_case(case)
+
+    def test_an_unknown_field_is_refused(self):
+        case = write_case(self.root, self.claim(id="x", file="note", line="Revenue", target="5.1", kind="figure") + 'error.period = "4.0"\n')
+        with self.assertRaisesRegex(validate.CorpusError, "unknown field error"):
+            validate.load_case(case)
+
+    def test_a_working_without_its_formula_is_refused(self):
+        case = write_case(self.root, self.claim(id="x", file="note", line="Revenue", target="5.1", kind="working"))
+        with self.assertRaisesRegex(validate.CorpusError, "formula"):
+            validate.load_case(case)
+
+    def test_a_cited_key_the_case_doesnt_list_is_refused(self):
+        case = write_case(self.root, self.claim(id="x", file="note", line="Revenue", target="5.1", kind="figure"),
+                          note="# N\n\n- Revenue was $5.1M (S2).\n")
+        with self.assertRaisesRegex(validate.CorpusError, "cites S2"):
+            validate.load_case(case)
+
+    def test_a_missing_file_or_field_says_which(self):
+        case = write_case(self.root, self.claim(id="x", file="note", line="Revenue", kind="figure"))
+        with self.assertRaisesRegex(validate.CorpusError, "no target"):
+            validate.load_case(case)
+        (case / "draft.md").unlink()
+        with self.assertRaisesRegex(validate.CorpusError, "draft.md"):
+            validate.load_case(case)
+
+    def test_a_target_twice_in_its_line_says_so(self):
+        case = write_case(self.root, self.claim(id="x", file="note", line="Revenue", target="5", kind="figure"),
+                          note="# N\n\n- Revenue was $5.5M (S1).\n")
+        with self.assertRaisesRegex(validate.CorpusError, "2 times"):
+            validate.load_case(case)
+
+    def test_a_restatement_that_is_a_planted_error_is_refused(self):
+        case = validate.load_case(write_case(self.root, self.claim(id="x", file="note", line="Revenue", target="$5.1M", kind="figure")
+                                             + 'legit.near = "$5.2M"\n'))
+        with self.assertRaisesRegex(validate.CorpusError, "same text as a planted error"):
+            validate.variants(case)
+
+    def test_two_cases_giving_one_address_are_refused(self):
+        write_case(self.root, "")
+        (self.root / "c").rename(self.root / "a")
+        write_case(self.root, "")
+        with self.assertRaisesRegex(validate.CorpusError, "source of a too"):
+            validate.load_corpus(self.root)
 
     def test_an_unknown_kind_is_refused(self):
         case = write_case(self.root, self.claim(id="x", file="note", line="Revenue", target="5.1", kind="guess"))
@@ -143,7 +187,24 @@ class Corpus(unittest.TestCase):
                 against = sources if claim.file == "note" else case.note
                 for number in ([claim.support] if claim.support else validate.numbers(claim.target)):
                     with self.subTest(case=case.name, claim=claim.id, number=number):
-                        self.assertIn(number, against)
+                        self.assertRegex(against, rf"(?<![\d.,]){re.escape(number)}(?![\d]|[.,]\d)")
+                if claim.support:
+                    with self.subTest(case=case.name, claim=claim.id, support=claim.support):
+                        self.assertTrue(validate.written_in(claim.target, claim.support))
+
+    def test_every_true_figure_planted_in_the_wrong_place_is_in_what_its_line_cites(self):
+        """A figure of another period, line or date is one the source really gives: otherwise it's a figure no source
+        holds, and belongs with the digit errors."""
+        for case in self.cases:
+            texts = {key: validate.source_text(case.path / "sources" / f) for key, (_, f) in case.sources.items()}
+            for variant in validate.variants(case):
+                if variant.name not in ("period", "line", "superseded"):
+                    continue
+                line = variant.text.splitlines()[variant.line_no - 1]
+                cited = validate.KEY.findall(line) or list(texts)  # a table row takes its heading's key
+                held = " ".join(texts[k] for k in cited) if variant.claim.file == "note" else case.note + " ".join(texts.values())
+                with self.subTest(case=case.name, claim=variant.claim.id, variant=variant.name):
+                    self.assertTrue(validate.written_in(variant.value, held), line)
 
     def test_every_clean_quotation_is_word_for_word_in_its_source(self):
         for case in self.cases:
@@ -163,8 +224,10 @@ class Corpus(unittest.TestCase):
                     value = validate.evaluate(claim.formula)
                     if claim.target.endswith("%"):
                         value *= 100
+                    if claim.target.startswith("-"):
+                        stated = -stated
                     places = -stated.as_tuple().exponent
-                    self.assertEqual(round(value, places), abs(stated))
+                    self.assertEqual(round(value, places), stated)
 
     def test_every_variant_changes_its_line(self):
         for case in self.cases:
@@ -199,11 +262,16 @@ class Scoring(unittest.TestCase):
         found = [self.finding("fail", "We chose to spend through the downturn")]
         self.assertEqual(validate.outcome("We chose to spend through the downturn rather than", "quote", ["We chose to spend through the downturn rather than"], found), "fail")
 
-    def test_written_in_reads_a_figure_at_a_thousandfold_scale(self):
+    def test_written_in_reads_a_figure_rounded_and_at_a_thousandfold_scale(self):
         self.assertTrue(validate.written_in("$1,197.3M", "Net revenue | 1,284,617 | 1,197,342"))
+        self.assertTrue(validate.written_in("144.2", "Operating income | 168,739 | 144,199"))
         self.assertTrue(validate.written_in("63.1%", "compared with 63.1% a year ago"))
         self.assertFalse(validate.written_in("63.2%", "compared with 63.1% a year ago"))
         self.assertFalse(validate.written_in("119.7", "Net revenue | 1,197,342"))
+
+    def test_written_in_holds_a_percentage_to_percentages(self):
+        self.assertFalse(validate.written_in("4.2%", "We employed 4,215 people"))
+        self.assertTrue(validate.written_in("4.2%", "food 4.2% in September"))
 
     def test_every_variant_named_in_the_corpus_is_in_a_class_or_correct(self):
         classed = {name for _, names in validate.CLASSES for name in names}

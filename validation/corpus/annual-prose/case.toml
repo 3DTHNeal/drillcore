@@ -162,3 +162,11 @@ line = "capital projects"
 target = "$43.8M"
 kind = "figure"
 legit.rounded = "$44M"
+
+[[claims]]
+id = "d-ceo-quote"
+file = "draft"
+line = "Its chief executive said"
+target = "to invest through the downturn rather than cut our way out of it"
+kind = "quote"
+errors.substitute = { find = "invest", replace = "spend" }

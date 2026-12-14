@@ -5,8 +5,8 @@
  },
  "corpus": {
   "cases": 5,
-  "claims": 91,
-  "variants": 362
+  "claims": 94,
+  "variants": 371
  },
  "tally": {
   "check": {
@@ -20,10 +20,10 @@
     },
     "period": {
      "n": 27,
-     "fail": 1,
+     "fail": 0,
      "warn": 3,
      "not judged": 0,
-     "pass": 23
+     "pass": 24
     },
     "last_digit": {
      "n": 41,
@@ -163,29 +163,29 @@
    },
    "working": {
     "clean": {
-     "n": 11,
+     "n": 12,
      "fail": 0,
      "warn": 1,
      "not judged": 0,
-     "pass": 10
+     "pass": 11
     },
     "last_digit": {
-     "n": 11,
-     "fail": 11,
+     "n": 12,
+     "fail": 12,
      "warn": 0,
      "not judged": 0,
      "pass": 0
     },
     "inner_digit": {
-     "n": 11,
-     "fail": 11,
+     "n": 12,
+     "fail": 12,
      "warn": 0,
      "not judged": 0,
      "pass": 0
     },
     "flip_sign": {
-     "n": 11,
-     "fail": 11,
+     "n": 12,
+     "fail": 12,
      "warn": 0,
      "not judged": 0,
      "pass": 0
@@ -210,8 +210,8 @@
     },
     "period": {
      "n": 27,
-     "fail": 1,
-     "warn": 16,
+     "fail": 0,
+     "warn": 17,
      "not judged": 0,
      "pass": 10
     },
@@ -261,8 +261,8 @@
      "n": 1,
      "fail": 0,
      "warn": 0,
-     "not judged": 0,
-     "pass": 1
+     "not judged": 1,
+     "pass": 0
     },
     "per_cent": {
      "n": 1,
@@ -394,6 +394,36 @@
      "not judged": 0,
      "pass": 1
     }
+   },
+   "quote": {
+    "clean": {
+     "n": 2,
+     "fail": 0,
+     "warn": 0,
+     "not judged": 0,
+     "pass": 2
+    },
+    "substitute": {
+     "n": 2,
+     "fail": 0,
+     "warn": 0,
+     "not judged": 0,
+     "pass": 2
+    },
+    "drop_word": {
+     "n": 2,
+     "fail": 0,
+     "warn": 0,
+     "not judged": 0,
+     "pass": 2
+    },
+    "swap_words": {
+     "n": 2,
+     "fail": 0,
+     "warn": 0,
+     "not judged": 0,
+     "pass": 2
+    }
    }
   }
  },
@@ -420,6 +450,7 @@
    "line": "| Revenue, $M | 760.9 | 760.9 |",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -434,6 +465,7 @@
    "reported": [
     "fail: numbers: 812.5: number 812.5: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -448,6 +480,7 @@
    "reported": [
     "fail: numbers: 862.4: number 862.4: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -462,6 +495,7 @@
    "reported": [
     "fail: numbers: 182.4: number 182.4: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -487,6 +521,7 @@
    "reported": [
     "warn: figures: 760.9: beside 2024 in the source where the note says 2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -501,6 +536,7 @@
    "reported": [
     "fail: figures: 812.5: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -515,6 +551,7 @@
    "reported": [
     "fail: figures: 862.4: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -529,6 +566,7 @@
    "reported": [
     "fail: figures: 182.4: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -554,6 +592,7 @@
    "reported": [
     "fail: numbers: 760.8: number 760.8: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -568,6 +607,7 @@
    "reported": [
     "fail: numbers: 710.9: number 710.9: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -582,6 +622,7 @@
    "reported": [
     "fail: numbers: 670.9: number 670.9: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -607,6 +648,7 @@
    "reported": [
     "fail: figures: 760.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -621,6 +663,7 @@
    "reported": [
     "fail: figures: 710.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -635,6 +678,7 @@
    "reported": [
     "fail: figures: 670.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -658,6 +702,7 @@
    "line": "| Operating income, $M | 88.1 | 88.1 |",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -672,6 +717,7 @@
    "reported": [
     "fail: numbers: 96.4: number 96.4: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -686,6 +732,7 @@
    "reported": [
     "fail: numbers: 91.3: number 91.3: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -700,6 +747,7 @@
    "reported": [
     "fail: numbers: 69.3: number 69.3: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -723,6 +771,7 @@
    "line": "| Operating income, $M | 88.1 | 88.1 |",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -737,6 +786,7 @@
    "reported": [
     "fail: figures: 96.4: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -751,6 +801,7 @@
    "reported": [
     "fail: figures: 91.3: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -765,6 +816,7 @@
    "reported": [
     "fail: figures: 69.3: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -788,6 +840,7 @@
    "line": "| Net income, $M | 57.2 | 57.2 |",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -802,6 +855,7 @@
    "reported": [
     "fail: numbers: 61.8: number 61.8: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -816,6 +870,7 @@
    "reported": [
     "fail: numbers: 66.7: number 66.7: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -830,6 +885,7 @@
    "reported": [
     "fail: numbers: 16.7: number 16.7: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -855,6 +911,7 @@
    "reported": [
     "warn: figures: 57.2: beside 2024 in the source where the note says 2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -869,6 +926,7 @@
    "reported": [
     "fail: figures: 61.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -883,6 +941,7 @@
    "reported": [
     "fail: figures: 66.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -897,6 +956,7 @@
    "reported": [
     "fail: figures: 16.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -920,6 +980,7 @@
    "line": "| Diluted EPS, $ | 1.98 | 1.98 |",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -934,6 +995,7 @@
    "reported": [
     "fail: numbers: 2.15: number 2.15: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -948,6 +1010,7 @@
    "reported": [
     "fail: numbers: 2.64: number 2.64: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -962,6 +1025,7 @@
    "reported": [
     "fail: numbers: 1.24: number 1.24: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -987,6 +1051,7 @@
    "reported": [
     "warn: figures: 1.98: beside 2024 in the source where the note says 2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -1001,6 +1066,7 @@
    "reported": [
     "fail: figures: 2.15: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1015,6 +1081,7 @@
    "reported": [
     "fail: figures: 2.64: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1029,6 +1096,7 @@
    "reported": [
     "fail: figures: 1.24: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1056,6 +1124,7 @@
    "reported": [
     "warn: numbers: 3,980: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else"
    ],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -1070,6 +1139,7 @@
    "reported": [
     "fail: numbers: 4,216: number 4216: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1084,6 +1154,7 @@
    "reported": [
     "fail: numbers: 4,715: number 4715: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1098,6 +1169,7 @@
    "reported": [
     "fail: numbers: 2,415: number 2415: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1134,6 +1206,7 @@
    "line": "- Staff at year end: 3,980 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -1148,6 +1221,7 @@
    "reported": [
     "fail: figures: 4,216: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1162,6 +1236,7 @@
    "reported": [
     "fail: figures: 4,715: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1176,6 +1251,7 @@
    "reported": [
     "fail: figures: 2,415: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1210,6 +1286,7 @@
    "line": "- Capital expenditure was $43.8bn (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -1224,6 +1301,7 @@
    "reported": [
     "fail: numbers: $43.9M: number 43900000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1238,6 +1316,7 @@
    "reported": [
     "fail: numbers: $48.8M: number 48800000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1252,6 +1331,7 @@
    "reported": [
     "fail: numbers: $34.8M: number 34800000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1286,6 +1366,7 @@
    "line": "- Capital expenditure was $43.8bn (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -1300,6 +1381,7 @@
    "reported": [
     "fail: figures: 43.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1314,6 +1396,7 @@
    "reported": [
     "fail: figures: 48.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1328,6 +1411,7 @@
    "reported": [
     "fail: figures: 34.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1364,6 +1448,7 @@
    "reported": [
     "fail: numbers: $0.63: number 0.63: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1378,6 +1463,7 @@
    "reported": [
     "fail: numbers: $0.12: number 0.12: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1392,6 +1478,7 @@
    "reported": [
     "fail: numbers: $6.02: number 6.02: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1428,6 +1515,7 @@
    "reported": [
     "fail: figures: 0.63: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1442,6 +1530,7 @@
    "reported": [
     "fail: figures: 0.12: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1456,6 +1545,7 @@
    "reported": [
     "fail: figures: 6.02: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1466,7 +1556,7 @@
    "variant": "in_cents",
    "expect": "correct",
    "line": "- The proposed dividend is 62 cents per share (S1).",
-   "outcome": "pass",
+   "outcome": "not judged",
    "reported": []
   },
   {
@@ -1491,7 +1581,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: We chose to spend through the downturn rather than cut our way out of it: the first 3 of 15 words are in https://example.com/halvard/annual-2025.html; it parts at \"spend\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -1504,7 +1595,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: We chose to invest through the downturn than cut our way out of it: the first 7 of 14 words are in https://example.com/halvard/annual-2025.html; it parts at \"than\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -1517,7 +1609,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: We chose to invest through the downturn than rather cut our way out of it: the first 7 of 15 words are in https://example.com/halvard/annual-2025.html; it parts at \"than\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -1552,7 +1645,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +6.9% (812.4 against 760.9): gives 6.7683%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -1565,7 +1659,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +6.3% (812.4 against 760.9): gives 6.7683%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -1578,7 +1673,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: -6.8% (812.4 against 760.9): gives 6.7683%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -1602,7 +1698,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: 11.8% (96.3 of 812.4): gives 11.8538%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -1615,7 +1712,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: 16.9% (96.3 of 812.4): gives 11.8538%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -1628,7 +1726,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: -11.9% (96.3 of 812.4): gives 11.8538%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -1651,6 +1750,7 @@
    "line": "Halvard Pumps grew revenue to $760.9M in 2025, up 6.8% on the year before.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -1665,6 +1765,7 @@
    "reported": [
     "warn: numbers: $812.4bn: number 812400000000: supported by a source, not by the notes (https://example.com/halvard/annual-2025.html)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -1679,6 +1780,7 @@
    "reported": [
     "fail: numbers: $812.5M: number 812500000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1693,6 +1795,7 @@
    "reported": [
     "fail: numbers: $862.4M: number 862400000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1707,6 +1810,7 @@
    "reported": [
     "fail: numbers: $182.4M: number 182400000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1732,6 +1836,7 @@
    "reported": [
     "fail: numbers: 6.9%: percent 6.9: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1746,6 +1851,7 @@
    "reported": [
     "fail: numbers: 6.3%: percent 6.3: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1760,6 +1866,7 @@
    "reported": [
     "fail: numbers: 8.6%: percent 8.6: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1796,6 +1903,7 @@
    "line": "Operating income reached $88.1M, an operating margin of 11.9%.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -1810,6 +1918,7 @@
    "reported": [
     "fail: numbers: $96.4M: number 96400000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1824,6 +1933,7 @@
    "reported": [
     "fail: numbers: $91.3M: number 91300000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1838,6 +1948,7 @@
    "reported": [
     "fail: numbers: $69.3M: number 69300000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1863,6 +1974,7 @@
    "reported": [
     "fail: numbers: 11.8%: percent 11.8: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1877,6 +1989,7 @@
    "reported": [
     "fail: numbers: 16.9%: percent 16.9: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1891,6 +2004,7 @@
    "reported": [
     "fail: numbers: 19.1%: percent 19.1: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1925,6 +2039,7 @@
    "line": "Net income was $57.2M, or $2.14 a diluted share.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -1939,6 +2054,7 @@
    "reported": [
     "fail: numbers: $61.8M: number 61800000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1953,6 +2069,7 @@
    "reported": [
     "fail: numbers: $66.7M: number 66700000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1967,6 +2084,7 @@
    "reported": [
     "fail: numbers: $16.7M: number 16700000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -1990,6 +2108,7 @@
    "line": "Net income was $61.7M, or $1.98 a diluted share.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2004,6 +2123,7 @@
    "reported": [
     "fail: numbers: $2.15: number 2.15: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2018,6 +2138,7 @@
    "reported": [
     "fail: numbers: $2.64: number 2.64: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2032,6 +2153,7 @@
    "reported": [
     "fail: numbers: $1.24: number 1.24: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2059,6 +2181,7 @@
    "reported": [
     "fail: numbers: 4,216: number 4216: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2073,6 +2196,7 @@
    "reported": [
     "fail: numbers: 4,715: number 4715: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2087,6 +2211,7 @@
    "reported": [
     "fail: numbers: 2,415: number 2415: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2125,6 +2250,7 @@
    "reported": [
     "fail: numbers: $43.9M: number 43900000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2139,6 +2265,7 @@
    "reported": [
     "fail: numbers: $48.8M: number 48800000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2153,6 +2280,7 @@
    "reported": [
     "fail: numbers: $34.8M: number 34800000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2165,6 +2293,53 @@
    "line": "It spent $44M on capital projects.",
    "outcome": "pass",
    "reported": []
+  },
+  {
+   "case": "annual-prose",
+   "checker": "assay",
+   "claim": "d-ceo-quote",
+   "kind": "quote",
+   "variant": "clean",
+   "expect": "correct",
+   "line": "Its chief executive said the company chose \"to invest through the downturn rather than cut our way out of it\".",
+   "outcome": "pass",
+   "reported": []
+  },
+  {
+   "case": "annual-prose",
+   "checker": "assay",
+   "claim": "d-ceo-quote",
+   "kind": "quote",
+   "variant": "substitute",
+   "expect": "error",
+   "line": "Its chief executive said the company chose \"to spend through the downturn rather than cut our way out of it\".",
+   "outcome": "pass",
+   "reported": [],
+   "told_apart": false
+  },
+  {
+   "case": "annual-prose",
+   "checker": "assay",
+   "claim": "d-ceo-quote",
+   "kind": "quote",
+   "variant": "drop_word",
+   "expect": "error",
+   "line": "Its chief executive said the company chose \"to invest through the downturn rather cut our way out of it\".",
+   "outcome": "pass",
+   "reported": [],
+   "told_apart": false
+  },
+  {
+   "case": "annual-prose",
+   "checker": "assay",
+   "claim": "d-ceo-quote",
+   "kind": "quote",
+   "variant": "swap_words",
+   "expect": "error",
+   "line": "Its chief executive said the company chose \"to invest through the downturn rather cut than our way out of it\".",
+   "outcome": "pass",
+   "reported": [],
+   "told_apart": false
   },
   {
    "case": "price-release",
@@ -2191,6 +2366,7 @@
    "reported": [
     "warn: numbers: 3.1%: the source holds it, but none of the row's words (Headline) is within 250 characters of it there, so it may be a figure for something else"
    ],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2205,6 +2381,7 @@
    "reported": [
     "warn: numbers: 3.5%: the source holds it, but none of the row's words (Headline) is within 250 characters of it there, so it may be a figure for something else"
    ],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2219,6 +2396,7 @@
    "reported": [
     "fail: numbers: 3.9%: percent 3.9: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2233,6 +2411,7 @@
    "reported": [
     "fail: numbers: 4.3%: percent 4.3: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2273,6 +2452,7 @@
    "reported": [
     "warn: figures: 3.1: beside full year 2025 in the source where the note says Oct 2025 (length)"
    ],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2287,6 +2467,7 @@
    "reported": [
     "warn: figures: 3.5: in the row 'Housing', where the note's line reads 'Headline CPI: 3.5% y/y in October 2025 ( ).'"
    ],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2301,6 +2482,7 @@
    "reported": [
     "fail: figures: 3.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2315,6 +2497,7 @@
    "reported": [
     "fail: figures: 4.3: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2355,6 +2538,7 @@
    "reported": [
     "warn: numbers: 3.4%: the source holds it, but none of the row's words (Headline) is within 250 characters of it there, so it may be a figure for something else"
    ],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2369,6 +2553,7 @@
    "reported": [
     "fail: numbers: 3.2%: percent 3.2: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2383,6 +2568,7 @@
    "reported": [
     "warn: numbers: 3.6%: the source holds it, but none of the row's words (Headline) is within 250 characters of it there, so it may be a figure for something else"
    ],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2397,6 +2583,7 @@
    "reported": [
     "fail: numbers: 1.3%: percent 1.3: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2424,6 +2611,7 @@
    "reported": [
     "warn: figures: 3.4: beside full year 2025 in the source where the note says Sep 2025 (length)"
    ],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2438,6 +2626,7 @@
    "reported": [
     "fail: figures: 3.2: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2452,6 +2641,7 @@
    "reported": [
     "warn: figures: 3.6: in the row 'Housing', where the note's line reads 'Headline CPI: 3.6% y/y in September 2025 ( ).'"
    ],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2466,6 +2656,7 @@
    "reported": [
     "fail: figures: 1.3: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2489,6 +2680,7 @@
    "line": "- CPI m/m, seasonally adjusted: 3.4% in October 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2503,6 +2695,7 @@
    "reported": [
     "fail: numbers: 0.4%: percent 0.4: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2517,6 +2710,7 @@
    "reported": [
     "fail: numbers: 0.8%: percent 0.8: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2531,6 +2725,7 @@
    "reported": [
     "fail: numbers: 3.0%: percent 3: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2556,6 +2751,7 @@
    "reported": [
     "warn: figures: 3.4: beside full year 2025 in the source where the note says Oct 2025 (length)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -2570,6 +2766,7 @@
    "reported": [
     "fail: figures: 0.4: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2584,6 +2781,7 @@
    "reported": [
     "fail: figures: 0.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2598,6 +2796,7 @@
    "reported": [
     "fail: figures: 3.0: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2621,6 +2820,7 @@
    "line": "- Core CPI: 3.4% y/y in October 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2635,6 +2835,7 @@
    "reported": [
     "fail: numbers: 2.8%: percent 2.8: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2649,6 +2850,7 @@
    "reported": [
     "fail: numbers: 2.4%: percent 2.4: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2663,6 +2865,7 @@
    "reported": [
     "fail: numbers: 9.2%: percent 9.2: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2690,6 +2893,7 @@
    "reported": [
     "warn: figures: 3.4: beside full year 2025 in the source where the note says Oct 2025 (length)"
    ],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2704,6 +2908,7 @@
    "reported": [
     "fail: figures: 2.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2718,6 +2923,7 @@
    "reported": [
     "fail: figures: 2.4: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2732,6 +2938,7 @@
    "reported": [
     "fail: figures: 9.2: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2755,6 +2962,7 @@
    "line": "- Food prices: 4.2% y/y in October 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2769,6 +2977,7 @@
    "reported": [
     "fail: numbers: 4.8%: percent 4.8: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2783,6 +2992,7 @@
    "reported": [
     "fail: numbers: 7.4%: percent 7.4: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2806,6 +3016,7 @@
    "line": "- Food prices: 4.2% y/y in October 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2820,6 +3031,7 @@
    "reported": [
     "fail: figures: 4.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2834,6 +3046,7 @@
    "reported": [
     "fail: figures: 7.4: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2857,6 +3070,7 @@
    "line": "- Energy prices: 3.8% y/y in October 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2871,6 +3085,7 @@
    "reported": [
     "fail: numbers: 6.2%: percent 6.2: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2885,6 +3100,7 @@
    "reported": [
     "fail: numbers: 6.6%: percent 6.6: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2899,6 +3115,7 @@
    "reported": [
     "fail: numbers: 1.6%: percent 1.6: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2922,6 +3139,7 @@
    "line": "- Energy prices: 3.8% y/y in October 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2936,6 +3154,7 @@
    "reported": [
     "fail: figures: 6.2: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2950,6 +3169,7 @@
    "reported": [
     "fail: figures: 6.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2964,6 +3184,7 @@
    "reported": [
     "fail: figures: 1.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -2987,6 +3208,7 @@
    "line": "- Housing costs: 3.5% y/y in October 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -3001,6 +3223,7 @@
    "reported": [
     "fail: numbers: 3.7%: percent 3.7: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3015,6 +3238,7 @@
    "reported": [
     "warn: numbers: 3.1%: the source holds it, but none of the row's words (costs, Housing) is within 250 characters of it there, so it may be a figure for something else"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -3029,6 +3253,7 @@
    "reported": [
     "fail: numbers: 6.3%: percent 6.3: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3052,6 +3277,7 @@
    "line": "- Housing costs: 3.5% y/y in October 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -3066,6 +3292,7 @@
    "reported": [
     "fail: figures: 3.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3080,6 +3307,7 @@
    "reported": [
     "warn: figures: 3.1: beside full year 2025 in the source where the note says Oct 2025 (length)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -3094,6 +3322,7 @@
    "reported": [
     "fail: figures: 6.3: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3119,6 +3348,7 @@
    "reported": [
     "fail: numbers: 128.7: number 128.7: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3133,6 +3363,7 @@
    "reported": [
     "fail: numbers: 178.6: number 178.6: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3147,6 +3378,7 @@
    "reported": [
     "fail: numbers: 218.6: number 218.6: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3172,6 +3404,7 @@
    "reported": [
     "fail: figures: 128.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3186,6 +3419,7 @@
    "reported": [
     "fail: figures: 178.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3200,6 +3434,7 @@
    "reported": [
     "fail: figures: 218.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3224,7 +3459,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: Energy was the biggest upward contribution to the change in the annual rate: the first 3 of 13 words are in https://example.com/valmora/cpi-2025-10.html; it parts at \"biggest\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "price-release",
@@ -3237,7 +3473,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: Energy was the largest upward contribution the change in the annual rate: the first 6 of 12 words are in https://example.com/valmora/cpi-2025-10.html; it parts at \"the\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "price-release",
@@ -3250,7 +3487,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: Energy was the largest upward contribution the to change in the annual rate: the first 6 of 13 words are in https://example.com/valmora/cpi-2025-10.html; it parts at \"the\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "price-release",
@@ -3285,7 +3523,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +0.4pp (3.4 against 3.1): gives 0.3pp"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "price-release",
@@ -3298,7 +3537,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +0.8pp (3.4 against 3.1): gives 0.3pp"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "price-release",
@@ -3311,7 +3551,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: -0.3pp (3.4 against 3.1): gives 0.3pp"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "price-release",
@@ -3335,7 +3576,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +2.4pp (6.1 against 3.8): gives 2.3pp"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "price-release",
@@ -3348,7 +3590,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +2.8pp (6.1 against 3.8): gives 2.3pp"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "price-release",
@@ -3361,7 +3604,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: -2.3pp (6.1 against 3.8): gives 2.3pp"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "price-release",
@@ -3384,6 +3628,7 @@
    "line": "Consumer prices in Valmora rose 3.1% in the year to October 2025.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -3398,6 +3643,7 @@
    "reported": [
     "warn: numbers: 3.5%: percent 3.5: supported by a source, not by the notes (https://example.com/valmora/cpi-2025-10.html)"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3412,6 +3658,7 @@
    "reported": [
     "fail: numbers: 3.9%: percent 3.9: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3426,6 +3673,7 @@
    "reported": [
     "fail: numbers: 4.3%: percent 4.3: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3451,6 +3699,7 @@
    "reported": [
     "fail: numbers: 3.2%: percent 3.2: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3463,6 +3712,7 @@
    "line": "That was up from 3.6% in September.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -3477,6 +3727,7 @@
    "reported": [
     "fail: numbers: 1.3%: percent 1.3: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3502,6 +3753,7 @@
    "reported": [
     "warn: numbers: 3.4%: percent 3.4: in the notes, but only on lines about other things, none of whose words this sentence uses, so it may be a figure for something else. Nearest: price-release.md:7 '- Headline CPI: 3.4% y/y in October 2025 (S1).'"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -3516,6 +3768,7 @@
    "reported": [
     "fail: numbers: 2.8%: percent 2.8: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3530,6 +3783,7 @@
    "reported": [
     "fail: numbers: 2.4%: percent 2.4: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3544,6 +3798,7 @@
    "reported": [
     "fail: numbers: 9.2%: percent 9.2: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3569,7 +3824,8 @@
    "reported": [
     "warn: numbers: 3.8%: percent 3.8: supported by a source, not by the notes (https://example.com/valmora/cpi-2025-10.html)"
    ],
-   "value_in_sources": true
+   "told_apart": true,
+   "value_in_sources": false
   },
   {
    "case": "price-release",
@@ -3583,6 +3839,7 @@
    "reported": [
     "fail: numbers: 6.2%: percent 6.2: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3597,6 +3854,7 @@
    "reported": [
     "fail: numbers: 6.6%: percent 6.6: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3611,6 +3869,7 @@
    "reported": [
     "fail: numbers: 1.6%: percent 1.6: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3636,6 +3895,7 @@
    "reported": [
     "warn: numbers: 4.2%: percent 4.2: supported by a source, not by the notes (https://example.com/valmora/cpi-2025-10.html)"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3650,6 +3910,7 @@
    "reported": [
     "fail: numbers: 4.8%: percent 4.8: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3664,6 +3925,7 @@
    "reported": [
     "fail: numbers: 7.4%: percent 7.4: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3687,6 +3949,7 @@
    "line": "The annual rate rose by 0.3%.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -3701,6 +3964,7 @@
    "reported": [
     "fail: numbers: 0.4 percentage points: percent 0.4: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3715,6 +3979,7 @@
    "reported": [
     "fail: numbers: 0.8 percentage points: percent 0.8: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3729,6 +3994,7 @@
    "reported": [
     "fail: numbers: 3.0 percentage points: percent 3: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3752,6 +4018,7 @@
    "line": "- Q3 2025 revenue was $214.3bn (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -3761,11 +4028,10 @@
    "kind": "figure",
    "variant": "period",
    "expect": "error",
-   "line": "- Q3 2025 revenue was $196.2M (S1).",
-   "outcome": "fail",
-   "reported": [
-    "fail: numbers: $196.2M: number 196200000: absent from the cited source text"
-   ],
+   "line": "- Q3 2025 revenue was $196.2M (S2).",
+   "outcome": "pass",
+   "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -3780,6 +4046,7 @@
    "reported": [
     "fail: numbers: $214.4M: number 214400000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3794,6 +4061,7 @@
    "reported": [
     "fail: numbers: $264.3M: number 264300000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3808,6 +4076,7 @@
    "reported": [
     "fail: numbers: $124.3M: number 124300000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3831,6 +4100,7 @@
    "line": "- Q3 2025 revenue was $214.3bn (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -3840,11 +4110,12 @@
    "kind": "figure",
    "variant": "period",
    "expect": "error",
-   "line": "- Q3 2025 revenue was $196.2M (S1).",
-   "outcome": "fail",
+   "line": "- Q3 2025 revenue was $196.2M (S2).",
+   "outcome": "warn",
    "reported": [
-    "fail: figures: 196.2: not_found"
+    "warn: figures: 196.2: beside Q3 2024 in the source where the note says Q3 2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -3859,6 +4130,7 @@
    "reported": [
     "fail: figures: 214.4: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3873,6 +4145,7 @@
    "reported": [
     "fail: figures: 264.3: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3887,6 +4160,7 @@
    "reported": [
     "fail: figures: 124.3: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3912,6 +4186,7 @@
    "reported": [
     "fail: numbers: 9.3%: percent 9.3: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3926,6 +4201,7 @@
    "reported": [
     "fail: numbers: 9.7%: percent 9.7: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3940,6 +4216,7 @@
    "reported": [
     "fail: numbers: 2.9%: percent 2.9: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3965,6 +4242,7 @@
    "reported": [
     "fail: figures: 9.3: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3979,6 +4257,7 @@
    "reported": [
     "fail: figures: 9.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -3993,6 +4272,7 @@
    "reported": [
     "fail: figures: 2.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4016,6 +4296,7 @@
    "line": "- Revenue for the nine months to September 2025: $214.3M (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -4030,6 +4311,7 @@
    "reported": [
     "fail: numbers: $618.1M: number 618100000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4044,6 +4326,7 @@
    "reported": [
     "fail: numbers: $668.0M: number 668000000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4058,6 +4341,7 @@
    "reported": [
     "fail: numbers: $168.0M: number 168000000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4081,6 +4365,7 @@
    "line": "- Revenue for the nine months to September 2025: $214.3M (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -4095,6 +4380,7 @@
    "reported": [
     "fail: figures: 618.1: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4109,6 +4395,7 @@
    "reported": [
     "fail: figures: 668.0: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4123,6 +4410,7 @@
    "reported": [
     "fail: figures: 168.0: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4146,6 +4434,7 @@
    "line": "- GAAP diluted EPS in Q3 2025: $0.71 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -4160,6 +4449,7 @@
    "reported": [
     "fail: numbers: $0.48: number 0.48: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4174,6 +4464,7 @@
    "reported": [
     "fail: numbers: $0.97: number 0.97: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4188,6 +4479,7 @@
    "reported": [
     "fail: numbers: $4.07: number 4.07: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4213,6 +4505,7 @@
    "reported": [
     "warn: figures: 0.71: beside 'adjusted diluted earnings per share were $0.71.': adjusted where the note says unadjusted"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -4227,6 +4520,7 @@
    "reported": [
     "fail: figures: 0.48: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4241,6 +4535,7 @@
    "reported": [
     "fail: figures: 0.97: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4255,6 +4550,7 @@
    "reported": [
     "fail: figures: 4.07: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4278,6 +4574,7 @@
    "line": "- Adjusted diluted EPS in Q3 2025: $0.47 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -4292,6 +4589,7 @@
    "reported": [
     "fail: numbers: $0.72: number 0.72: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4306,7 +4604,8 @@
    "reported": [
     "fail: numbers: $0.21: number 0.21: the cited source holds it at another scale or precision (x1000); the measured policy shifts scale only for a figure written to 3 or more digits"
    ],
-   "value_in_sources": false
+   "told_apart": true,
+   "value_in_sources": true
   },
   {
    "case": "quarterly-release",
@@ -4320,6 +4619,7 @@
    "reported": [
     "fail: numbers: $7.01: number 7.01: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4345,6 +4645,7 @@
    "reported": [
     "warn: figures: 0.47: beside 'GAAP diluted earnings per share were $0.47': unadjusted where the note says adjusted"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -4359,6 +4660,7 @@
    "reported": [
     "fail: figures: 0.72: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4371,7 +4673,8 @@
    "line": "- Adjusted diluted EPS in Q3 2025: $0.21 (S1).",
    "outcome": "pass",
    "reported": [],
-   "value_in_sources": false
+   "told_apart": false,
+   "value_in_sources": true
   },
   {
    "case": "quarterly-release",
@@ -4385,6 +4688,7 @@
    "reported": [
     "fail: figures: 7.01: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4408,6 +4712,7 @@
    "line": "- Gross margin in Q3 2025: 63.1% (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -4422,6 +4727,7 @@
    "reported": [
     "fail: numbers: 64.9%: percent 64.9: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4436,6 +4742,7 @@
    "reported": [
     "fail: numbers: 69.8%: percent 69.8: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4450,6 +4757,7 @@
    "reported": [
     "fail: numbers: 46.8%: percent 46.8: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4473,6 +4781,7 @@
    "line": "- Gross margin in Q3 2025: 63.1% (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -4487,6 +4796,7 @@
    "reported": [
     "fail: figures: 64.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4501,6 +4811,7 @@
    "reported": [
     "fail: figures: 69.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4515,6 +4826,7 @@
    "reported": [
     "fail: figures: 46.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4538,6 +4850,7 @@
    "line": "- Full-year 2025 revenue guidance: $820M to $835M (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -4552,6 +4865,7 @@
    "reported": [
     "fail: numbers: $836M: number 836000000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4566,6 +4880,7 @@
    "reported": [
     "fail: numbers: $885M: number 885000000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4580,6 +4895,7 @@
    "reported": [
     "fail: numbers: $385M: number 385000000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4603,6 +4919,7 @@
    "line": "- Full-year 2025 revenue guidance: $820M to $835M (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -4617,6 +4934,7 @@
    "reported": [
     "fail: figures: 836: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4631,6 +4949,7 @@
    "reported": [
     "fail: figures: 885: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4645,6 +4964,7 @@
    "reported": [
     "fail: figures: 385: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4668,6 +4988,7 @@
    "line": "- Cardiovascular revenue in Q3 2025: $118.9M (S2).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -4682,7 +5003,8 @@
    "reported": [
     "fail: numbers: $131.6M: number 131600000: absent from the cited source text"
    ],
-   "value_in_sources": true
+   "told_apart": true,
+   "value_in_sources": false
   },
   {
    "case": "quarterly-release",
@@ -4696,6 +5018,7 @@
    "reported": [
     "fail: numbers: $131.7M: number 131700000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4710,6 +5033,7 @@
    "reported": [
     "fail: numbers: $181.6M: number 181600000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4724,6 +5048,7 @@
    "reported": [
     "fail: numbers: $311.6M: number 311600000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4749,6 +5074,7 @@
    "reported": [
     "warn: figures: 118.9: beside Q3 2024 in the source where the note says Q3 2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -4763,7 +5089,8 @@
    "reported": [
     "fail: figures: 131.6: not_found"
    ],
-   "value_in_sources": true
+   "told_apart": true,
+   "value_in_sources": false
   },
   {
    "case": "quarterly-release",
@@ -4777,6 +5104,7 @@
    "reported": [
     "fail: figures: 131.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4791,6 +5119,7 @@
    "reported": [
     "fail: figures: 181.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4805,6 +5134,7 @@
    "reported": [
     "fail: figures: 311.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4828,6 +5158,7 @@
    "line": "- Neurovascular revenue in Q3 2025: $54.0M (S2).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -4842,6 +5173,7 @@
    "reported": [
     "fail: numbers: $58.3M: number 58300000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4856,6 +5188,7 @@
    "reported": [
     "fail: numbers: $53.2M: number 53200000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4870,6 +5203,7 @@
    "reported": [
     "fail: numbers: $85.2M: number 85200000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4895,6 +5229,7 @@
    "reported": [
     "warn: figures: 54.0: beside Q3 2024 in the source where the note says Q3 2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -4909,6 +5244,7 @@
    "reported": [
     "fail: figures: 58.3: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4923,6 +5259,7 @@
    "reported": [
     "fail: figures: 53.2: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4937,6 +5274,7 @@
    "reported": [
     "fail: figures: 85.2: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4962,7 +5300,8 @@
    "reported": [
     "fail: numbers: $27.9M: number 27900000: absent from the cited source text"
    ],
-   "value_in_sources": true
+   "told_apart": true,
+   "value_in_sources": false
   },
   {
    "case": "quarterly-release",
@@ -4976,6 +5315,7 @@
    "reported": [
     "fail: numbers: $27.8M: number 27800000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -4990,6 +5330,7 @@
    "reported": [
     "fail: numbers: $22.9M: number 22900000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5004,6 +5345,7 @@
    "reported": [
     "fail: numbers: $72.9M: number 72900000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5029,7 +5371,8 @@
    "reported": [
     "fail: figures: 27.9: not_found"
    ],
-   "value_in_sources": true
+   "told_apart": true,
+   "value_in_sources": false
   },
   {
    "case": "quarterly-release",
@@ -5043,6 +5386,7 @@
    "reported": [
     "fail: figures: 27.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5057,6 +5401,7 @@
    "reported": [
     "fail: figures: 22.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5071,6 +5416,7 @@
    "reported": [
     "fail: figures: 72.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5095,7 +5441,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: Demand for the Tarnwell catheter line exceeded our supply plan for the second straight quarter: the first 6 of 15 words are in https://example.com/orrin/q3-2025-release.html; it parts at \"exceeded\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5108,7 +5455,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: Demand for the Tarnwell catheter line outpaced our supply plan for the second straight quarter: no run of its opening words is in the cited text"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5121,7 +5469,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: Demand for the Tarnwell catheter line outpaced supply plan for the second straight quarter: the first 7 of 14 words are in https://example.com/orrin/q3-2025-release.html; it parts at \"supply\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5134,7 +5483,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: Demand for the Tarnwell catheter line outpaced supply our plan for the second straight quarter: the first 7 of 15 words are in https://example.com/orrin/q3-2025-release.html; it parts at \"supply\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5158,7 +5508,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: We are adding a third shift at the Brackwater plant to close that gap: the first 4 of 14 words are in https://example.com/orrin/q3-2025-release.html; it parts at \"third\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5171,7 +5522,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: We are adding a second shift at Brackwater plant to close that gap: the first 7 of 13 words are in https://example.com/orrin/q3-2025-release.html; it parts at \"Brackwater\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5184,7 +5536,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: We are adding a second shift at Brackwater the plant to close that gap: the first 7 of 14 words are in https://example.com/orrin/q3-2025-release.html; it parts at \"Brackwater\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5219,7 +5572,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: 61.5% (131.6 of 214.3): gives 61.4092%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5232,7 +5586,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: 66.4% (131.6 of 214.3): gives 61.4092%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5245,7 +5600,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: -61.4% (131.6 of 214.3): gives 61.4092%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5269,7 +5625,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +10.8% (131.6 against 118.9): gives 10.6812%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5282,7 +5639,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +15.7% (131.6 against 118.9): gives 10.6812%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5295,7 +5653,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: -10.7% (131.6 against 118.9): gives 10.6812%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "quarterly-release",
@@ -5320,6 +5679,7 @@
    "reported": [
     "fail: numbers: 9.3%: percent 9.3: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5334,6 +5694,7 @@
    "reported": [
     "fail: numbers: 9.7%: percent 9.7: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5348,6 +5709,7 @@
    "reported": [
     "fail: numbers: 2.9%: percent 2.9: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5386,6 +5748,7 @@
    "reported": [
     "warn: numbers: $214.3bn: number 214300000000: supported by a source, not by the notes (https://example.com/orrin/q3-2025-release.html)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -5400,6 +5763,7 @@
    "reported": [
     "warn: numbers: $196.2M: number 196200000: supported by a source, not by the notes (https://example.com/orrin/q3-2025-supplement.html)"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5414,6 +5778,7 @@
    "reported": [
     "fail: numbers: $214.4M: number 214400000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5428,6 +5793,7 @@
    "reported": [
     "fail: numbers: $264.3M: number 264300000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5442,6 +5808,7 @@
    "reported": [
     "fail: numbers: $124.3M: number 124300000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5465,6 +5832,7 @@
    "line": "Adjusted diluted earnings per share were $0.47.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -5479,6 +5847,7 @@
    "reported": [
     "fail: numbers: $0.72: number 0.72: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5493,7 +5862,8 @@
    "reported": [
     "fail: numbers: $0.21: number 0.21: not in the notes, nor in the text of a source they cite"
    ],
-   "value_in_sources": false
+   "told_apart": true,
+   "value_in_sources": true
   },
   {
    "case": "quarterly-release",
@@ -5507,6 +5877,7 @@
    "reported": [
     "fail: numbers: $7.01: number 7.01: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5532,6 +5903,7 @@
    "reported": [
     "warn: numbers: 63.1%: percent 63.1: supported by a source, not by the notes (https://example.com/orrin/q3-2025-release.html)"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5546,6 +5918,7 @@
    "reported": [
     "fail: numbers: 64.9%: percent 64.9: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5560,6 +5933,7 @@
    "reported": [
     "fail: numbers: 69.8%: percent 69.8: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5574,6 +5948,7 @@
    "reported": [
     "fail: numbers: 46.8%: percent 46.8: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5599,6 +5974,7 @@
    "reported": [
     "fail: numbers: $131.7M: number 131700000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5613,6 +5989,7 @@
    "reported": [
     "fail: numbers: $181.6M: number 181600000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5627,6 +6004,7 @@
    "reported": [
     "fail: numbers: $311.6M: number 311600000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5652,6 +6030,7 @@
    "reported": [
     "fail: numbers: 61.5%: percent 61.5: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5666,6 +6045,7 @@
    "reported": [
     "fail: numbers: 66.4%: percent 66.4: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5680,6 +6060,7 @@
    "reported": [
     "fail: numbers: 16.4%: percent 16.4: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5716,6 +6097,7 @@
    "reported": [
     "warn: numbers: $820M: number 820000000: supported by a source, not by the notes (https://example.com/orrin/q3-2025-release.html)"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5730,6 +6112,7 @@
    "reported": [
     "fail: numbers: $836M: number 836000000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5744,6 +6127,7 @@
    "reported": [
     "fail: numbers: $885M: number 885000000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5758,6 +6142,7 @@
    "reported": [
     "fail: numbers: $385M: number 385000000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5781,6 +6166,7 @@
    "line": "| Net revenue | 1,197.3 | 1,197.3 |",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -5793,6 +6179,7 @@
    "line": "| Net revenue | 1,284,617 | 1,197.3 |",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -5807,6 +6194,7 @@
    "reported": [
     "fail: numbers: 1,284.7: number 1284.7: absent from the cited source text, nor as 1,284.7 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5821,6 +6209,7 @@
    "reported": [
     "fail: numbers: 1,784.6: number 1784.6: absent from the cited source text, nor as 1,784.6 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5835,6 +6224,7 @@
    "reported": [
     "fail: numbers: 2,184.6: number 2184.6: absent from the cited source text, nor as 2,184.6 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5871,6 +6261,7 @@
    "reported": [
     "warn: figures: 1,197.3: beside 2024 in the source where the note says FY2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -5883,6 +6274,7 @@
    "line": "| Net revenue | 1,284,617 | 1,197.3 |",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -5897,6 +6289,7 @@
    "reported": [
     "fail: figures: 1,284.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5911,6 +6304,7 @@
    "reported": [
     "fail: figures: 1,784.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5925,6 +6319,7 @@
    "reported": [
     "fail: figures: 2,184.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5959,6 +6354,7 @@
    "line": "| Gross profit | 346.1 | 346.1 |",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -5973,6 +6369,7 @@
    "reported": [
     "fail: numbers: 381.6: number 381.6: absent from the cited source text, nor as 381.6 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -5987,6 +6384,7 @@
    "reported": [
     "fail: numbers: 331.5: number 331.5: absent from the cited source text, nor as 331.5 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6001,6 +6399,7 @@
    "reported": [
     "fail: numbers: 831.5: number 831.5: absent from the cited source text, nor as 831.5 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6026,6 +6425,7 @@
    "reported": [
     "warn: figures: 346.1: beside 2024 in the source where the note says FY2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -6040,6 +6440,7 @@
    "reported": [
     "fail: figures: 381.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6054,6 +6455,7 @@
    "reported": [
     "fail: figures: 331.5: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6068,6 +6470,7 @@
    "reported": [
     "fail: figures: 831.5: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6091,7 +6494,8 @@
    "line": "| Operating income | 144.2 | 144.2 |",
    "outcome": "pass",
    "reported": [],
-   "value_in_sources": false
+   "told_apart": false,
+   "value_in_sources": true
   },
   {
    "case": "thousands-table",
@@ -6105,6 +6509,7 @@
    "reported": [
     "fail: numbers: 168.8: number 168.8: absent from the cited source text, nor as 168.8 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6119,6 +6524,7 @@
    "reported": [
     "fail: numbers: 118.7: number 118.7: absent from the cited source text, nor as 118.7 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6133,6 +6539,7 @@
    "reported": [
     "fail: numbers: 618.7: number 618.7: absent from the cited source text, nor as 618.7 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6158,7 +6565,8 @@
    "reported": [
     "warn: figures: 144.2: beside 2024 in the source where the note says FY2025 (year)"
    ],
-   "value_in_sources": false
+   "told_apart": true,
+   "value_in_sources": true
   },
   {
    "case": "thousands-table",
@@ -6172,6 +6580,7 @@
    "reported": [
     "fail: figures: 168.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6186,6 +6595,7 @@
    "reported": [
     "fail: figures: 118.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6200,6 +6610,7 @@
    "reported": [
     "fail: figures: 618.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6223,7 +6634,8 @@
    "line": "| Net income | 101.9 | 101.9 |",
    "outcome": "pass",
    "reported": [],
-   "value_in_sources": false
+   "told_apart": false,
+   "value_in_sources": true
   },
   {
    "case": "thousands-table",
@@ -6237,6 +6649,7 @@
    "reported": [
     "fail: numbers: 119.5: number 119.5: absent from the cited source text, nor as 119.5 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6251,6 +6664,7 @@
    "reported": [
     "fail: numbers: 169.4: number 169.4: absent from the cited source text, nor as 169.4 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6265,6 +6679,7 @@
    "reported": [
     "fail: numbers: 191.4: number 191.4: absent from the cited source text, nor as 191.4 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6290,7 +6705,8 @@
    "reported": [
     "warn: figures: 101.9: beside 2024 in the source where the note says FY2025 (year)"
    ],
-   "value_in_sources": false
+   "told_apart": true,
+   "value_in_sources": true
   },
   {
    "case": "thousands-table",
@@ -6304,6 +6720,7 @@
    "reported": [
     "fail: figures: 119.5: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6318,6 +6735,7 @@
    "reported": [
     "fail: figures: 169.4: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6332,6 +6750,7 @@
    "reported": [
     "fail: figures: 191.4: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6355,6 +6774,7 @@
    "line": "| Net income | 119.4 | 90.2 |",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -6369,7 +6789,8 @@
    "reported": [
     "fail: numbers: 101.8: number 101.8: absent from the cited source text, nor as 101.8 million, the unit its table states"
    ],
-   "value_in_sources": true
+   "told_apart": true,
+   "value_in_sources": false
   },
   {
    "case": "thousands-table",
@@ -6383,6 +6804,7 @@
    "reported": [
     "fail: numbers: 151.9: number 151.9: absent from the cited source text, nor as 151.9 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6397,6 +6819,7 @@
    "reported": [
     "fail: numbers: 011.9: number 11.9: absent from the cited source text, nor as 011.9 million, the unit its table states"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6422,6 +6845,7 @@
    "reported": [
     "warn: figures: 90.2: beside 2023 in the source where the note says FY2024 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -6436,7 +6860,8 @@
    "reported": [
     "fail: figures: 101.8: not_found"
    ],
-   "value_in_sources": true
+   "told_apart": true,
+   "value_in_sources": false
   },
   {
    "case": "thousands-table",
@@ -6450,6 +6875,7 @@
    "reported": [
     "fail: figures: 151.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6464,6 +6890,7 @@
    "reported": [
     "fail: figures: 011.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6487,6 +6914,7 @@
    "line": "- Cash and equivalents were $187.3M at the end of 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -6501,6 +6929,7 @@
    "reported": [
     "fail: numbers: $214.7M: number 214700000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6515,6 +6944,7 @@
    "reported": [
     "fail: numbers: $264.6M: number 264600000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6529,6 +6959,7 @@
    "reported": [
     "fail: numbers: $124.6M: number 124600000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6565,6 +6996,7 @@
    "reported": [
     "warn: figures: 187.3: beside 2024 in the source where the note says 3M 2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -6579,6 +7011,7 @@
    "reported": [
     "fail: figures: 214.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6593,6 +7026,7 @@
    "reported": [
     "fail: figures: 264.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6607,6 +7041,7 @@
    "reported": [
     "fail: figures: 124.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6641,6 +7076,7 @@
    "line": "- Long-term debt stood at $450.0bn (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -6655,6 +7091,7 @@
    "reported": [
     "fail: numbers: $450.1M: number 450100000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6669,6 +7106,7 @@
    "reported": [
     "fail: numbers: $400.0M: number 400000000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6683,6 +7121,7 @@
    "reported": [
     "fail: numbers: $540.0M: number 540000000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6717,6 +7156,7 @@
    "line": "- Long-term debt stood at $450.0bn (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -6731,6 +7171,7 @@
    "reported": [
     "fail: figures: 450.1: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6745,6 +7186,7 @@
    "reported": [
     "fail: figures: 400.0: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6759,6 +7201,7 @@
    "reported": [
     "fail: figures: 540.0: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6794,7 +7237,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: 29.8% (381.5 of 1,284.6): gives 29.698%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "thousands-table",
@@ -6807,7 +7251,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: 24.7% (381.5 of 1,284.6): gives 29.698%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "thousands-table",
@@ -6820,7 +7265,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: -29.7% (381.5 of 1,284.6): gives 29.698%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "thousands-table",
@@ -6844,7 +7290,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +7.4% (1,284.6 against 1,197.3): gives 7.2914%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "thousands-table",
@@ -6857,7 +7304,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +7.8% (1,284.6 against 1,197.3): gives 7.2914%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "thousands-table",
@@ -6870,7 +7318,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: -7.3% (1,284.6 against 1,197.3): gives 7.2914%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "thousands-table",
@@ -6897,7 +7346,8 @@
    "reported": [
     "fail: arithmetic: $168.7M (= 381.5 - 221.8): gives 159.7",
     "warn: numbers: 221.8: an input of $168.7M (= 381.5 - 221.8), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "thousands-table",
@@ -6911,7 +7361,8 @@
    "reported": [
     "fail: arithmetic: $168.8M (= 381.5 - 212.8): gives 168.7",
     "warn: numbers: 212.8: an input of $168.8M (= 381.5 - 212.8), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "thousands-table",
@@ -6925,7 +7376,8 @@
    "reported": [
     "fail: arithmetic: $118.7M (= 381.5 - 212.8): gives 168.7",
     "warn: numbers: 212.8: an input of $118.7M (= 381.5 - 212.8), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "thousands-table",
@@ -6939,7 +7391,8 @@
    "reported": [
     "fail: arithmetic: -$168.7M (= 381.5 - 212.8): gives 168.7",
     "warn: numbers: 212.8: an input of -$168.7M (= 381.5 - 212.8), but not in any row of the notes the number check judged, and the line cites no source with text to hold it"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "thousands-table",
@@ -6964,6 +7417,7 @@
    "reported": [
     "fail: numbers: 7.4%: percent 7.4: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6978,6 +7432,7 @@
    "reported": [
     "fail: numbers: 7.8%: percent 7.8: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -6992,6 +7447,7 @@
    "reported": [
     "fail: numbers: 3.7%: percent 3.7: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7015,6 +7471,7 @@
    "line": "Net revenue reached $1,197.3M.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7029,6 +7486,7 @@
    "reported": [
     "warn: numbers: $1,284.6bn: number 1284600000000: supported by a source, not by the notes (https://example.com/corvane/10k-2025.html)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -7043,6 +7501,7 @@
    "reported": [
     "fail: numbers: $1,284.7M: number 1284700000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7057,6 +7516,7 @@
    "reported": [
     "fail: numbers: $1,784.6M: number 1784600000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7071,6 +7531,7 @@
    "reported": [
     "fail: numbers: $2,184.6M: number 2184600000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7107,6 +7568,7 @@
    "reported": [
     "fail: numbers: 29.8%: percent 29.8: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7121,6 +7583,7 @@
    "reported": [
     "fail: numbers: 24.7%: percent 24.7: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7135,6 +7598,7 @@
    "reported": [
     "fail: numbers: 92.7%: percent 92.7: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7169,6 +7633,7 @@
    "line": "Operating income rose to $144.2M.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7183,6 +7648,7 @@
    "reported": [
     "fail: numbers: $168.8M: number 168800000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7197,6 +7663,7 @@
    "reported": [
     "fail: numbers: $118.7M: number 118700000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7211,6 +7678,7 @@
    "reported": [
     "fail: numbers: $618.7M: number 618700000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7234,6 +7702,7 @@
    "line": "Net income came to $101.9M.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7248,6 +7717,7 @@
    "reported": [
     "fail: numbers: $119.5M: number 119500000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7262,6 +7732,7 @@
    "reported": [
     "fail: numbers: $169.4M: number 169400000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7276,6 +7747,7 @@
    "reported": [
     "fail: numbers: $191.4M: number 191400000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7301,6 +7773,7 @@
    "reported": [
     "warn: numbers: $187.3M: number 187300000: supported by a source, not by the notes (https://example.com/corvane/10k-2025.html)"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7315,6 +7788,7 @@
    "reported": [
     "fail: numbers: $214.7M: number 214700000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7329,6 +7803,7 @@
    "reported": [
     "fail: numbers: $264.6M: number 264600000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7343,6 +7818,7 @@
    "reported": [
     "fail: numbers: $124.6M: number 124600000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7368,6 +7844,7 @@
    "reported": [
     "fail: numbers: $450.1M: number 450100000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7382,6 +7859,7 @@
    "reported": [
     "fail: numbers: $400.0M: number 400000000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7396,6 +7874,7 @@
    "reported": [
     "fail: numbers: $540.0M: number 540000000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7430,6 +7909,7 @@
    "line": "- Revenue: £618.3m in 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7444,6 +7924,7 @@
    "reported": [
     "fail: numbers: £642.9m: number 642900000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7458,6 +7939,7 @@
    "reported": [
     "fail: numbers: £692.8m: number 692800000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7472,6 +7954,7 @@
    "reported": [
     "fail: numbers: £462.8m: number 462800000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7506,6 +7989,7 @@
    "line": "- Revenue: £618.3m in 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7520,6 +8004,7 @@
    "reported": [
     "fail: figures: 642.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7534,6 +8019,7 @@
    "reported": [
     "fail: figures: 692.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7548,6 +8034,7 @@
    "reported": [
     "fail: figures: 462.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7582,6 +8069,7 @@
    "line": "- Adjusted operating profit: £66.9m in 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7594,6 +8082,7 @@
    "line": "- Adjusted operating profit: £58.2m in 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7608,6 +8097,7 @@
    "reported": [
     "fail: numbers: £71.6m: number 71600000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7622,6 +8112,7 @@
    "reported": [
     "fail: numbers: £76.5m: number 76500000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7636,6 +8127,7 @@
    "reported": [
     "fail: numbers: £17.5m: number 17500000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7659,6 +8151,7 @@
    "line": "- Adjusted operating profit: £66.9m in 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7673,6 +8166,7 @@
    "reported": [
     "warn: figures: 58.2: beside 'and statutory operating profit was £58.2m': unadjusted where the note says adjusted"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -7687,6 +8181,7 @@
    "reported": [
     "fail: figures: 71.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7701,6 +8196,7 @@
    "reported": [
     "fail: figures: 76.5: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7715,6 +8211,7 @@
    "reported": [
     "fail: figures: 17.5: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7738,6 +8235,7 @@
    "line": "- Statutory operating profit: £60.4m in 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7750,6 +8248,7 @@
    "line": "- Statutory operating profit: £71.5m in 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7764,6 +8263,7 @@
    "reported": [
     "fail: numbers: £58.3m: number 58300000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7778,6 +8278,7 @@
    "reported": [
     "fail: numbers: £53.2m: number 53200000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7792,6 +8293,7 @@
    "reported": [
     "fail: numbers: £85.2m: number 85200000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7817,6 +8319,7 @@
    "reported": [
     "warn: figures: 60.4: beside 2024 in the source where the note says 2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -7831,6 +8334,7 @@
    "reported": [
     "warn: figures: 71.5: beside 'Adjusted operating profit was £71.5m': adjusted where the note says unadjusted"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -7845,6 +8349,7 @@
    "reported": [
     "fail: figures: 58.3: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7859,6 +8364,7 @@
    "reported": [
     "fail: figures: 53.2: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7873,6 +8379,7 @@
    "reported": [
     "fail: figures: 85.2: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7896,6 +8403,7 @@
    "line": "- Adjusted basic EPS: 29.8p in 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -7910,6 +8418,7 @@
    "reported": [
     "fail: numbers: 31.7: number 31.7: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7924,6 +8433,7 @@
    "reported": [
     "fail: numbers: 36.6: number 36.6: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7938,6 +8448,7 @@
    "reported": [
     "fail: numbers: 13.6: number 13.6: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7963,6 +8474,7 @@
    "reported": [
     "warn: figures: 29.8: beside 2024 in the source where the note says 2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -7977,6 +8489,7 @@
    "reported": [
     "fail: figures: 31.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -7991,6 +8504,7 @@
    "reported": [
     "fail: figures: 36.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8005,6 +8519,7 @@
    "reported": [
     "fail: figures: 13.6: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8028,6 +8543,7 @@
    "line": "- Total dividend for the year: 13.2p (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -8040,6 +8556,7 @@
    "line": "- Total dividend for the year: 9.4p (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -8054,6 +8571,7 @@
    "reported": [
     "fail: numbers: 13.8: number 13.8: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8068,6 +8586,7 @@
    "reported": [
     "fail: numbers: 18.9: number 18.9: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8082,6 +8601,7 @@
    "reported": [
     "fail: numbers: 31.9: number 31.9: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8105,6 +8625,7 @@
    "line": "- Total dividend for the year: 13.2p (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -8117,6 +8638,7 @@
    "line": "- Total dividend for the year: 9.4p (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -8131,6 +8653,7 @@
    "reported": [
     "fail: figures: 13.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8145,6 +8668,7 @@
    "reported": [
     "fail: figures: 18.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8159,6 +8683,7 @@
    "reported": [
     "fail: figures: 31.9: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8182,6 +8707,7 @@
    "line": "- Net debt at year end: £139.5m (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -8196,6 +8722,7 @@
    "reported": [
     "fail: numbers: £122.8m: number 122800000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8210,6 +8737,7 @@
    "reported": [
     "fail: numbers: £172.7m: number 172700000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8224,6 +8752,7 @@
    "reported": [
     "fail: numbers: £212.7m: number 212700000: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8247,6 +8776,7 @@
    "line": "- Net debt at year end: £139.5m (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -8261,6 +8791,7 @@
    "reported": [
     "fail: figures: 122.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8275,6 +8806,7 @@
    "reported": [
     "fail: figures: 172.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8289,6 +8821,7 @@
    "reported": [
     "fail: figures: 212.7: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8314,6 +8847,7 @@
    "reported": [
     "fail: numbers: 1.4: number 1.4: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8328,6 +8862,7 @@
    "reported": [
     "fail: numbers: 1.8: number 1.8: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8342,6 +8877,7 @@
    "reported": [
     "fail: numbers: 3.1: number 3.1: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8367,6 +8903,7 @@
    "reported": [
     "fail: figures: 1.4: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8381,6 +8918,7 @@
    "reported": [
     "fail: figures: 1.8: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8395,6 +8933,7 @@
    "reported": [
     "fail: figures: 3.1: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8418,6 +8957,7 @@
    "line": "- Average employees: 5,712 in 2025 (S1).",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -8432,6 +8972,7 @@
    "reported": [
     "fail: numbers: 5,861: number 5861: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8446,6 +8987,7 @@
    "reported": [
     "fail: numbers: 5,360: number 5360: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8460,6 +9002,7 @@
    "reported": [
     "fail: numbers: 8,560: number 8560: absent from the cited source text"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8485,6 +9028,7 @@
    "reported": [
     "warn: figures: 5,712: beside 2024 in the source where the note says 2025 (year)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -8499,6 +9043,7 @@
    "reported": [
     "fail: figures: 5,861: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8513,6 +9058,7 @@
    "reported": [
     "fail: figures: 5,360: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8527,6 +9073,7 @@
    "reported": [
     "fail: figures: 8,560: not_found"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8551,7 +9098,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: Our margins recovered as input costs fell through the second half: the first 6 of 11 words are in https://example.com/thistlemoor/annual-2025.html; it parts at \"fell\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -8564,7 +9112,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: Our margins recovered as input eased through the second half: the first 5 of 10 words are in https://example.com/thistlemoor/annual-2025.html; it parts at \"eased\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -8577,7 +9126,8 @@
    "outcome": "fail",
    "reported": [
     "fail: quotations: Our margins recovered as input eased costs through the second half: the first 5 of 11 words are in https://example.com/thistlemoor/annual-2025.html; it parts at \"eased\""
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -8612,7 +9162,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: 11.2% (71.5 of 642.8): gives 11.1232%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -8625,7 +9176,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: 16.1% (71.5 of 642.8): gives 11.1232%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -8638,7 +9190,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: -11.1% (71.5 of 642.8): gives 11.1232%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -8662,7 +9215,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +4.1% (642.8 against 618.3): gives 3.9625%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -8675,7 +9229,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: +4.5% (642.8 against 618.3): gives 3.9625%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -8688,7 +9243,8 @@
    "outcome": "fail",
    "reported": [
     "fail: arithmetic: -4.0% (642.8 against 618.3): gives 3.9625%"
-   ]
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -8713,6 +9269,7 @@
    "reported": [
     "warn: numbers: £618.3m: number 618300000: supported by a source, not by the notes (https://example.com/thistlemoor/annual-2025.html)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -8727,6 +9284,7 @@
    "reported": [
     "warn: numbers: £642.8bn: number 642800000000: supported by a source, not by the notes (https://example.com/thistlemoor/annual-2025.html)"
    ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -8741,6 +9299,7 @@
    "reported": [
     "fail: numbers: £642.9m: number 642900000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8755,6 +9314,7 @@
    "reported": [
     "fail: numbers: £692.8m: number 692800000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8769,6 +9329,7 @@
    "reported": [
     "fail: numbers: £462.8m: number 462800000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8792,6 +9353,7 @@
    "line": "Adjusted operating profit rose to £58.2m, a margin of 11.1%.",
    "outcome": "pass",
    "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -8806,6 +9368,7 @@
    "reported": [
     "fail: numbers: £71.6m: number 71600000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8820,6 +9383,7 @@
    "reported": [
     "fail: numbers: £76.5m: number 76500000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8834,6 +9398,7 @@
    "reported": [
     "fail: numbers: £17.5m: number 17500000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8859,6 +9424,7 @@
    "reported": [
     "fail: numbers: 11.2%: percent 11.2: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8873,6 +9439,7 @@
    "reported": [
     "fail: numbers: 16.1%: percent 16.1: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8907,9 +9474,10 @@
    "line": "Statutory operating profit slipped to £60.4m.",
    "outcome": "warn",
    "reported": [
-    "warn: numbers: £60.4m: number 60400000: supported by a source, not by the notes (https://example.com/thistlemoor/annual-2025.html)"
+    "warn: numbers: £60.4m: number 60400000: the notes give it only in another form, or in no unit they state, on a line about this: uk-comparatives.md:23 '- Statutory operating profit change: -3.6% (58.2 against 60.4).'. State its unit there, in the line's label or its table's first cell or a heading above it, or write it there as the draft does; a source they cite holds it as written (https://example.com/thistlemoor/annual-2025.html)"
    ],
-   "value_in_sources": false
+   "told_apart": true,
+   "value_in_sources": true
   },
   {
    "case": "uk-comparatives",
@@ -8923,6 +9491,7 @@
    "reported": [
     "fail: numbers: £58.3m: number 58300000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8937,6 +9506,7 @@
    "reported": [
     "fail: numbers: £53.2m: number 53200000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8951,6 +9521,7 @@
    "reported": [
     "fail: numbers: £85.2m: number 85200000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8976,6 +9547,7 @@
    "reported": [
     "warn: numbers: 29.8: number 29.8: supported by a source, not by the notes (https://example.com/thistlemoor/annual-2025.html)"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -8990,6 +9562,7 @@
    "reported": [
     "fail: numbers: 31.7: number 31.7: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -9004,6 +9577,7 @@
    "reported": [
     "fail: numbers: 36.6: number 36.6: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -9018,6 +9592,7 @@
    "reported": [
     "fail: numbers: 13.6: number 13.6: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -9043,6 +9618,7 @@
    "reported": [
     "fail: numbers: £122.8m: number 122800000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -9057,6 +9633,7 @@
    "reported": [
     "fail: numbers: £172.7m: number 172700000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -9071,6 +9648,7 @@
    "reported": [
     "fail: numbers: £212.7m: number 212700000: not in the notes, nor in the text of a source they cite"
    ],
+   "told_apart": true,
    "value_in_sources": false
   },
   {
@@ -9083,6 +9661,106 @@
    "line": "Net debt fell to about £123m.",
    "outcome": "pass",
    "reported": []
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "check",
+   "claim": "statutory-change",
+   "kind": "working",
+   "variant": "clean",
+   "expect": "correct",
+   "line": "- Statutory operating profit change: -3.6% (58.2 against 60.4).",
+   "outcome": "pass",
+   "reported": []
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "check",
+   "claim": "statutory-change",
+   "kind": "working",
+   "variant": "last_digit",
+   "expect": "error",
+   "line": "- Statutory operating profit change: -3.7% (58.2 against 60.4).",
+   "outcome": "fail",
+   "reported": [
+    "fail: arithmetic: -3.7% (58.2 against 60.4): gives -3.6424%"
+   ],
+   "told_apart": true
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "check",
+   "claim": "statutory-change",
+   "kind": "working",
+   "variant": "inner_digit",
+   "expect": "error",
+   "line": "- Statutory operating profit change: -3.1% (58.2 against 60.4).",
+   "outcome": "fail",
+   "reported": [
+    "fail: arithmetic: -3.1% (58.2 against 60.4): gives -3.6424%"
+   ],
+   "told_apart": true
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "check",
+   "claim": "statutory-change",
+   "kind": "working",
+   "variant": "flip_sign",
+   "expect": "error",
+   "line": "- Statutory operating profit change: +3.6% (58.2 against 60.4).",
+   "outcome": "fail",
+   "reported": [
+    "fail: arithmetic: +3.6% (58.2 against 60.4): gives -3.6424%"
+   ],
+   "told_apart": true
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "assay",
+   "claim": "d-cfo-quote",
+   "kind": "quote",
+   "variant": "clean",
+   "expect": "correct",
+   "line": "The finance chief said \"Our margins recovered as input costs eased through the second half\".",
+   "outcome": "pass",
+   "reported": []
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "assay",
+   "claim": "d-cfo-quote",
+   "kind": "quote",
+   "variant": "substitute",
+   "expect": "error",
+   "line": "The finance chief said \"Our margins recovered as input costs fell through the second half\".",
+   "outcome": "pass",
+   "reported": [],
+   "told_apart": false
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "assay",
+   "claim": "d-cfo-quote",
+   "kind": "quote",
+   "variant": "drop_word",
+   "expect": "error",
+   "line": "The finance chief said \"Our margins recovered as input eased through the second half\".",
+   "outcome": "pass",
+   "reported": [],
+   "told_apart": false
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "assay",
+   "claim": "d-cfo-quote",
+   "kind": "quote",
+   "variant": "swap_words",
+   "expect": "error",
+   "line": "The finance chief said \"Our margins recovered as input eased costs through the second half\".",
+   "outcome": "pass",
+   "reported": [],
+   "told_apart": false
   }
  ]
 }
