@@ -659,7 +659,7 @@ Fictional, for the tests.
 
 ## Gaps and cautions
 
-- A blog says the chair called it "a reckoning". Nothing confirms it.
+- A blog says the chair called it "a reckoning for the whole board". Nothing confirms it.
 
 ## Sources
 
@@ -721,8 +721,8 @@ class Quotations(Judged):
         self.assertEqual(self.results(judge.VERDICT)[0].verdict, judge.WARN)
 
     def test_the_gaps_approve_no_quotation(self):
-        self.draft('# Draft\n\nThe chair called it "a reckoning".\n')
-        self.assertEqual(self.found(), [(3, "fail", "a reckoning")])
+        self.draft('# Draft\n\nThe chair called it "a reckoning for the whole board".\n')
+        self.assertEqual(self.found(), [(3, "fail", "a reckoning for the whole board")])
 
     def test_a_blockquote_is_a_quotation_too(self):
         self.draft("# Draft\n\nThe chief executive wrote:\n\n> We chose to protect the margin rather than chase sales.\n")
@@ -787,3 +787,127 @@ class RoundingBound(Judged):
     def test_a_citations_year_isnt_the_sentences_period(self):
         self.draft("# Draft\n\nThe gross margin was 45% in 2024 (Northbridge Robotics 2026).\n")
         self.assertEqual(self.numbers(), [("pass", "45%")])
+
+
+class RoundingPeriodRead(Judged):
+    """The period a rounding is held to is the figure's own, read from its clause: a comparative ("down from 45%", "the
+    year before"), a date, a title or another clause's year leaves it unread, and an unread period binds (#61, #55)."""
+
+    def verdicts(self, text):
+        self.draft("# Draft\n\n" + text + "\n")
+        return [(r.verdict, r.item) for r in self.results("numbers") if r.line]
+
+    def test_comparatives_with_no_year_of_their_own_still_round(self):
+        for text in ("The gross margin fell to 41% in 2025, down from 45%.",
+                     "In 2025 the gross margin was 41%, against 45% in the prior year.",
+                     "The gross margin was 41% in 2025 from 45% the year before."):
+            with self.subTest(text):
+                self.assertEqual(self.verdicts(text), [("pass", "41%"), ("pass", "45%")])
+
+    def test_a_date_a_founding_year_or_a_reports_year_isnt_the_period(self):
+        for text in ("On 12 March 2026 the company reported a gross margin of 41%.",
+                     "The 2026 annual report gives a gross margin of 41%.",
+                     "Founded in 2010, the company now runs a gross margin of about 41%.",
+                     "Revenue was $551M, up from 2024.",
+                     "Revenue was $551M, compared with 2024.",
+                     "The gross margin was 41%, the best since 2019."):
+            with self.subTest(text):
+                self.assertEqual([v for v, _ in self.verdicts(text)], ["pass"])
+
+    def test_a_period_ahead_in_another_clause_doesnt_reach_the_figure(self):
+        for text in ("The gross margin was 45% in 2024 and fell the next year.",
+                     "In 2024 the gross margin was 45%, though management warned of a harder coming year."):
+            with self.subTest(text):
+                self.assertEqual(self.verdicts(text), [("pass", "45%")])
+
+    def test_each_figure_takes_its_own_clauses_year(self):
+        self.assertEqual(self.verdicts("The gross margin was 41% in 2024 and 45% in 2025."), [("fail", "41%"), ("fail", "45%")])
+        self.assertEqual(self.verdicts("The gross margin rose to 45% in 2025 from 41% in 2024."), [("fail", "45%"), ("fail", "41%")])
+        self.assertEqual(self.verdicts("In 2025, the gross margin was 45%."), [("fail", "45%")])
+
+    def test_a_fiscal_year_is_a_year(self):
+        self.assertEqual(self.verdicts("The gross margin was 45% in FY2025."), [("fail", "45%")])
+        self.assertEqual(self.verdicts("The gross margin was 45% in FY24."), [("pass", "45%")])
+
+    def test_a_draft_tables_prior_year_column_isnt_the_rows_year(self):
+        self.assertEqual(self.verdicts("| Year | Gross margin | Prior year |\n|---|---|---|\n| 2025 | 41% | 45% |"),
+                         [("pass", "41%"), ("pass", "45%")])
+        self.assertEqual(self.verdicts("| Gross margin | 2025 | 2024 |\n|---|---|---|\n| Northbridge | 41% | 45% |"),
+                         [("pass", "41%"), ("pass", "45%")])
+        self.assertEqual(self.verdicts("| Gross margin | 2025 | 2024 |\n|---|---|---|\n| Northbridge | 45% | 41% |"),
+                         [("fail", "45%"), ("fail", "41%")])
+
+    def test_a_refused_rounding_says_why(self):
+        self.draft("# Draft\n\nThe gross margin was 45% in 2025.\n")
+        [found] = [r for r in self.results("numbers") if r.line]
+        self.assertIn("rounds 44.9%, which the notes give for 2024", found.detail)
+        self.draft('# Draft\n\nThe chief executive said "the margin was 45%".\n')
+        [found] = [r for r in self.results("numbers") if r.line]
+        self.assertIn("inside a quotation", found.detail)
+
+    def test_a_figure_only_a_notes_heading_gives_still_rounds(self):
+        (self.ws.root / "research" / "03_heading.md").write_text(
+            "# Heading\n\n## 1. Operating margin fell to 11.87% (S1)\n\n- More detail (S1).\n", encoding="utf-8")
+        sourcedb.record_sources(self.ws, self.con)
+        self.assertEqual(self.verdicts("The operating margin fell to 11.9%."), [("pass", "11.9%")])
+
+    def test_the_notes_side_reads_its_figures_own_year(self):
+        (self.ws.root / "research" / "03_years.md").write_text(
+            "# Years\n\n## 1. Results 2025 (S1)\n\n- Operating margin a year earlier: 12.36% (S1).\n"
+            "- Net margin of 9.87%, the best since 2019 (S1).\n- Order margin was 7.21% in 2025 against 6.54% in 2024 (S1).\n",
+            encoding="utf-8")
+        sourcedb.record_sources(self.ws, self.con)
+        self.assertEqual(self.verdicts("The operating margin was 12.4% in 2024."), [("pass", "12.4%")])
+        self.assertEqual(self.verdicts("The net margin was 9.9% in 2025."), [("pass", "9.9%")])
+        self.assertEqual(self.verdicts("The order margin was 6.5% in 2025."), [("fail", "6.5%")])
+        self.assertEqual(self.verdicts("The order margin was 6.5% in 2024."), [("pass", "6.5%")])
+
+    def test_a_headings_words_alone_dont_bind_a_rounding(self):
+        (self.ws.root / "research" / "03_larkspur.md").write_text(
+            "# Larkspur\n\n## 1. Larkspur Printing (S1)\n\n- Operating margin: 11.87% (S1).\n", encoding="utf-8")
+        sourcedb.record_sources(self.ws, self.con)
+        self.assertEqual(self.verdicts("Larkspur Printing's revenue grew 12%."), [("fail", "12%")])
+        self.assertEqual(self.verdicts("Larkspur Printing's operating margin was 12%."), [("pass", "12%")])
+
+
+class QuotationsRead(Judged):
+    """What looks like a quotation and isn't one, and a quotation the notes hold only as their own words."""
+
+    def setUp(self):
+        super().setUp()
+        (self.ws.root / "research" / "03_quoted.md").write_text(QUOTED, encoding="utf-8")
+        sourcedb.record_sources(self.ws, self.con)
+
+    def found(self, text):
+        self.draft("# Draft\n\n" + text + "\n")
+        return [(r.verdict, r.item) for r in self.results("quotations") if r.line]
+
+    def test_inch_marks_and_coordinates_arent_quotation_marks(self):
+        self.assertEqual(self.found('It sells a 12" arm and a 15" arm. The gross margin was about 45% in 2024.'), [])
+        self.assertEqual(self.found("The arm reaches 5'10\" at full stretch, and 6'2\" with the extension."), [])
+        self.draft('# Draft\n\n- Arm length: 12"\n- Gross margin in 2024: 45%\n- Grip width: 3"\n')
+        self.assertIn(("pass", "45%"), [(r.verdict, r.item) for r in self.results("numbers") if r.line])
+
+    def test_a_term_in_quotation_marks_is_a_warning(self):
+        self.assertEqual(self.found('The so-called "turnaround" never came, and the "new normal" arrived.'),
+                         [("warn", "turnaround"), ("warn", "new normal")])
+
+    def test_a_title_the_drafts_own_reference_list_gives_passes(self):
+        self.assertEqual(self.found('Doe wrote "Hands Across the Sea of Robots" (Doe 2024).\n\n## References\n\n'
+                                    '- Doe, J. 2024. "Hands Across the Sea of Robots." Press.'), [])
+
+    def test_words_the_notes_give_only_as_their_own_are_a_warning(self):
+        [(verdict, item)] = self.found('The chief executive said "research spending fell to $77.3M".')
+        self.assertEqual((verdict, item), ("warn", "research spending fell to $77.3M"))
+
+    def test_a_quotation_must_match_whole_words(self):
+        self.assertEqual([v for v, _ in self.found('He said "rotect the margin rather than chase vol".')], ["fail"])
+
+    def test_a_callout_isnt_a_quotation_and_an_attribution_isnt_part_of_one(self):
+        self.assertEqual(self.found("> [!NOTE]\n> The gross margin was 45% in 2024."), [])
+        self.assertEqual(self.found("> We chose to protect the margin rather than chase volume.\n> — the chief executive"), [])
+
+    def test_a_miss_counts_the_words_matched_whatever_the_first_letters_case(self):
+        self.draft('# Draft\n\nHe said "we chose to protect the margin rather than chase sales".\n')
+        [found] = [r for r in self.results("quotations") if r.line]
+        self.assertIn("the first 9 of 10 words are in the notes", found.detail)

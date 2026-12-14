@@ -1799,7 +1799,7 @@
    "line": "Halvard Pumps grew revenue to $761M in 2025, up 6.8% on the year before.",
    "outcome": "warn",
    "reported": [
-    "warn: numbers: $761M: number 761000000: supported by a source, not by the notes (https://example.com/halvard/annual-2025.html)"
+    "warn: numbers: $761M: number 761000000: rounds 760900000, which the notes give for 2024 at annual-prose.md:9, not for 2025; a source they cite holds it as written (https://example.com/halvard/annual-2025.html)"
    ],
    "told_apart": true,
    "value_in_sources": true
@@ -1870,7 +1870,7 @@
    "line": "Halvard Pumps grew revenue to $812.4M in 2025, up 12% on the year before.",
    "outcome": "fail",
    "reported": [
-    "fail: numbers: 12%: percent 12: not in the notes, nor in the text of a source they cite"
+    "fail: numbers: 12%: percent 12: rounds 11.9%, which the notes give at annual-prose.md:24, on a line about something else: it shares no describing word with this sentence"
    ],
    "told_apart": true,
    "value_in_sources": true
@@ -9807,8 +9807,8 @@
    "line": "The finance chief said \"We expect margins to recover to 11% next year\".",
    "outcome": "fail",
    "reported": [
-    "fail: numbers: 11%: percent 11: not in the notes, nor in the text of a source they cite",
-    "fail: quotations: We expect margins to recover to 11% next year: not in the notes, nor in the text of a source they cite: no run of its opening words is in the notes or a source they cite"
+    "fail: numbers: 11%: percent 11: rounds 11.1%, which the notes give at uk-comparatives.md:21, but it stands inside a quotation, which gives words as they were said, so it isn't taken as a rounding",
+    "fail: quotations: We expect margins to recover to 11% next year: not in the notes, nor in the text of a source they cite: the first 1 of 9 words are in https://example.com/thistlemoor/annual-2025.html; it parts at \"expect\""
    ],
    "told_apart": true
   },
