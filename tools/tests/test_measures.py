@@ -52,6 +52,21 @@ class Periods(unittest.TestCase):
         self.assertEqual(measures.source_unit(head, head.index("214.3"))[0], "million")
         self.assertEqual(measures.source_unit(head, head.index("27.9")), ("", ""))  # Prose, not a table.
         self.assertEqual(measures.source_unit("Revenue | 551.1\n", 10), ("", ""))  # A table that states no unit.
+        piped = "| (in thousands) | 2025 |\n| Revenue | 1,284,617 |\n"  # A Markdown table, as `import-text` keeps one.
+        self.assertEqual(measures.source_unit(piped, piped.index("1,284,617"))[0], "thousand")
+        glued = "(in thousands)\n | 2025\nRevenue | 1,284,617\nSegment, $ millions | 2025\nNorth sales | 640.2\n"
+        self.assertEqual(measures.source_unit(glued, glued.index("640.2"))[0], "million")  # Its own heading, not the one above.
+
+    def test_a_source_table_gives_a_year_only_where_it_cant_be_read_two_ways(self):
+        table = "Year ended December 31\n | 2025 | 2024 | Change from 2024\nRevenue | 812.4 | 760.9 | 51.5\n"
+        self.assertEqual(measures.table_year(table, table.index("760.9")), Period(None, "", "", 2024))
+        self.assertIsNone(measures.table_year(table, table.index("51.5")))  # A change, not a year.
+        stacked = " | Three months ended | \n | 2025 | 2024\nRevenue | 214.3 | 196.2\n"
+        self.assertIsNone(measures.table_year(stacked, stacked.index("196.2")))
+        march = "Year ended 31 March\n | 2025 | 2024\nRevenue | 812.4 | 760.9\n"
+        self.assertIsNone(measures.table_year(march, march.index("760.9")))
+        rows = "Year | Revenue\n2025 | 812.4\n2024 | 760.9\n"
+        self.assertIsNone(measures.table_year(rows, rows.index("760.9")))
 
     def test_two_periods_differ_only_in_what_both_say(self):
         self.assertEqual(measures.differ(Period(3, "Q3", "", 2025), Period(9, "", "", 2025)), "length")

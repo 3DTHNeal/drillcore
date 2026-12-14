@@ -264,7 +264,7 @@ NOUNS: tuple[tuple[re.Pattern[str], frozenset[str] | str], ...] = (
     (re.compile(r"lines?\b|rows?\b", re.I), LINES),
 )
 JOINED_NOUN = re.compile(r"\s*(?:,\s*)?(?:and|or|&)\s+|\s*,\s*", re.I)
-KIND_SAID = {"quotation": "quotations", "row": "rows of figures", "figure": "single figures warned about",
+KIND_SAID = {"quotation": "quotations", "row": "rows of figures", "figure": "single figures failed or warned about",
              "input": "inputs of worked-out rows", "working": "workings", "total": "table totals",
              "entry": "source entries"}
 

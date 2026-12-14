@@ -486,7 +486,7 @@
    "line": "| Revenue, $M | 812,400 | 760.9 |",
    "outcome": "fail",
    "reported": [
-    "fail: numbers: 812,400: the note's 812,400 is in millions, in millions as its table states, but the source gives 812.4 under '(in millions, except per share)', in millions: the right digits at another scale"
+    "fail: numbers: 812,400: the note's 812,400 is in millions, as its row's label states, but the source gives 812.4 under '(in millions, except per share)', in millions: the right digits at another scale"
    ],
    "told_apart": true,
    "value_in_sources": true
@@ -6326,7 +6326,7 @@
    "line": "| Net revenue | 1,284,617 | 1,197.3 |",
    "outcome": "fail",
    "reported": [
-    "fail: numbers: 1,284,617: the note's 1,284,617 is in millions, in millions as its table states, but the source gives 1,284,617 under '(in thousands, except per share amounts)', in thousands: the right digits at another scale"
+    "fail: numbers: 1,284,617: the note's 1,284,617 is in millions, as its table's heading states, but the source gives 1,284,617 under '(in thousands, except per share amounts)', in thousands: the right digits at another scale"
    ],
    "told_apart": true,
    "value_in_sources": true

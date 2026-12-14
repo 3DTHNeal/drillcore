@@ -284,28 +284,89 @@ def unit_stated(text: str) -> str:
     return word.lower() if word else UNIT_WORD[stated.group("letter").lower()]
 
 
-def source_unit(text: str, start: int) -> tuple[str, str]:
-    """The unit a source's table states for a bare figure in it at `start`, and the words that state it: read from the
-    table's heading row, its first cell or the figure's column, or from the line leading into the table, as "(in
-    thousands, except per share amounts)" leads into a filing's statement. ("", "") outside a table, or for a table that
-    states none."""
+# A table's heading cell that names a year and nothing else: "2025", "FY2025", "fiscal 2025", "December 31, 2025",
+# "2024 (restated)". "Change from 2024", "January 3, 2026" or "2024/25" isn't one.
+YEAR_CELL = re.compile(r"\s*(?:(?P<fy>FY|fiscal(?:\s+year)?)\s*)?(?:(?:Dec(?:ember)?\.?\s+31,?|31\s+Dec(?:ember)?\.?,?)\s*)?"
+                       r"(?P<year>(?:19|20)\d{2})(?:\s*\((?:restated|audited|unaudited)\)|\s+(?:restated|as reported))?\s*", re.I)
+# Words in a table's heading or lead-in that say its columns aren't each a whole year as the calendar names it: a part
+# of a year, or a year ending in another month than December.
+NOT_WHOLE_YEARS = re.compile(r"\b(?:months?|weeks?|quarters?|half|halves|period|ytd|year[\s-]to[\s-]date|Jan(?:uary)?"
+                             r"|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?"
+                             r"|Oct(?:ober)?|Nov(?:ember)?)\b", re.I)
+
+
+def year_cell(cell: str) -> Period | None:
+    """The year a table's heading cell names, when it names one and nothing else (`YEAR_CELL`); None otherwise."""
+    found = YEAR_CELL.fullmatch(cell)
+    if not found:
+        return None
+    return Period(None, "", "fiscal" if found.group("fy") else "", int(found.group("year")))
+
+
+def _heading_cell(cell: str) -> bool:
+    """Whether a table's cell reads as a heading's: no digit in it but those of the periods it names."""
+    rest = cell
+    for low, high, _ in period_spans(cell):
+        rest = rest[:low] + " " * (high - low) + rest[high:]
+    return not re.search(r"\d", rest)
+
+
+def _heading_row(text: str, start: int) -> tuple[list[str], list[str], int, str, bool] | None:
+    """For a figure in a source's table, (the heading row's cells, the figure's row's cells, the figure's column, the
+    line leading into the table, whether another heading row stands above it). The heading is the nearest row above
+    with no figure in it but the periods it names, every row between having as many cells; the lead-in is the line
+    above the heading, when that line isn't a table's. None outside a table, or when no such heading can be found."""
     line_start = text.rfind("\n", 0, start) + 1
     line_end = text.find("\n", start)
     line_end = len(text) if line_end < 0 else line_end
     row = text[line_start:line_end]
     if "|" not in row:
-        return "", ""
-    lines = text[max(0, line_start - 4000):line_end].split("\n")
-    at = len(lines) - 1
-    top = at
-    while top > 0 and "|" in lines[top - 1]:
-        top -= 1
-    head = lines[top].split("|")
+        return None
     cells = row.split("|")
     column = row.count("|", 0, start - line_start)
-    stating = [head[0]] + ([head[column]] if len(head) == len(cells) and 0 < column < len(head) else [])
-    stating += [lines[top - 1]] if top > 0 else []
-    for words in stating:
+    lines = text[max(0, line_start - 4000):line_start].split("\n")[:-1]
+    for at in range(len(lines) - 1, -1, -1):
+        above = lines[at]
+        if "|" not in above:
+            return None
+        heads = above.split("|")
+        if len(heads) != len(cells):
+            return None
+        if all(_heading_cell(cell) for cell in heads):
+            stacked = at > 0 and "|" in lines[at - 1]
+            return heads, cells, column, "" if stacked or at == 0 else lines[at - 1], stacked
+    return None
+
+
+def table_year(text: str, start: int) -> Period | None:
+    """The one whole year a source's table gives the figure at `start`, read only where it can't be read two ways: its
+    column's heading names a year and nothing else (`year_cell`), the heading is the table's first row (no heading
+    above it, such as "Three months ended"), the row's own label names no date or number, and neither the heading nor
+    the line leading into the table speaks of months, weeks, quarters, halves or a year ending in another month than
+    December. None otherwise."""
+    found = _heading_row(text, start)
+    if found is None:
+        return None
+    heads, cells, column, lead, stacked = found
+    if stacked:
+        return None
+    label = next((cell for cell in cells[:column] if cell.strip()), "")
+    if not label or re.search(r"\d", label) or NOT_WHOLE_YEARS.search(label) or NOT_WHOLE_YEARS.search(" ".join([*heads, lead])):
+        return None
+    return year_cell(heads[column]) if column < len(heads) else None
+
+
+def source_unit(text: str, start: int) -> tuple[str, str]:
+    """The unit a source's table states for a bare figure in it at `start`, and the words that state it: read from the
+    table's heading row, its first cell or the figure's column, or from the line leading into the table, as "(in
+    thousands, except per share amounts)" leads into a filing's statement. ("", "") outside a table, or for a table that
+    states none or whose heading can't be found."""
+    found = _heading_row(text, start)
+    if found is None:
+        return "", ""
+    heads, _, column, lead, _ = found
+    first = next((cell for cell in heads if cell.strip()), "")
+    for words in (first, heads[column] if column < len(heads) else "", lead):
         unit = unit_stated(words)
         if unit:
             return unit, words.strip()
