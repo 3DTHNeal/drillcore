@@ -48,7 +48,7 @@ from assay.findings import Finding
 
 from . import arithmetic as arithmetic_check
 from . import citations as citation_check
-from . import cjk, formula, pages, sections, waivers
+from . import cjk, formula, measures, pages, sections, waivers
 from . import quotes as quote_check
 from .measures import MONEY, unit_stated
 from .sourcedb import CJK, URL, NoteLine, doc_numbers, find_number, keys_by_note, note_files, note_lines, record_sources, table_headers, without_keys
@@ -77,6 +77,8 @@ VERDICT = {
     "recomputes": PASS, "does_not_recompute": FAIL, "not_parsed": NOT_JUDGED,
     # numbers: a figure the source holds, and one it holds only away from every word the row describes it by
     "supported": PASS, "not_near_label": WARN,
+    # numbers: a figure the source holds, but at a scale it contradicts, or only for another full year
+    "wrong_scale": FAIL, "other_period": FAIL,
     # numbers, on a worked-out row: the figures its working starts from, traced to the notes or a source
     "inputs_traced": PASS, "input_not_traced": WARN, "input_not_judged": NOT_JUDGED,
     # any check that needs a source
@@ -130,7 +132,7 @@ class Result:
         if self.check == "numbers":
             if self.status.startswith("input"):
                 return "input"
-            return "figure" if self.status == "not_near_label" else "row"
+            return "figure" if self.status in ("not_near_label", "wrong_scale", "other_period") else "row"
         return self.check
 
 
@@ -149,6 +151,7 @@ class Sources:
         self._joined: dict[tuple[tuple[str, pages.Pin | None], ...], assay_numbers.Evidence] = {}
         self._regions: dict[tuple[str, pages.Pin], tuple[pages.Region | None, str]] = {}
         self._places: dict[str, dict[str, tuple[list[Decimal], list[int]]]] = {}
+        self._at: dict[str, dict[int, assay_numbers.Quantity]] = {}
 
     def text(self, url: str) -> str | None:
         if url not in self._text:
@@ -219,6 +222,7 @@ class Sources:
             if quantity.kind in index and quantity.amount is not None:
                 index[quantity.kind].append((quantity.amount, quantity.start))
         self._places[url] = {}
+        self._at[url] = {quantity.start: quantity for quantity in found}
         for kind, held in index.items():
             held.sort()
             self._places[url][kind] = ([amount for amount, _ in held], [start for _, start in held])
@@ -247,6 +251,11 @@ class Sources:
                 i += 1
         return starts
 
+    def quantity_at(self, url: str, start: int) -> assay_numbers.Quantity:
+        """The quantity a source's readable text states at a place `places` gave."""
+        if url not in self._at:
+            self._read(url)
+        return self._at[url][start]
 
 def evidence_of(found: list[assay_numbers.Quantity]) -> assay_numbers.Evidence:
     """What `assay_numbers.evidence(text, policy=POLICY)` gives, from the quantities it would read in that text. The
@@ -575,12 +584,14 @@ def unlabelled(claim: assay_numbers.Quantity, labels: dict[str, str], urls: list
 
 
 def numbers(lines: list[NoteLine], sources: Sources, units: dict[tuple[str, int], str] | None = None,
-            headers: dict[tuple[str, int], list[str]] | None = None) -> Iterator[Result]:
+            headers: dict[tuple[str, int], list[str]] | None = None,
+            scales: dict[tuple[str, int], Stated] | None = None) -> Iterator[Result]:
     """The assay's number check on each sourced row, against the text of the sources that row cites, at the page or
     section a pinpoint names. A worked-out row is left to the arithmetic check, as `figures` leaves it, and its inputs
     to `inputs`. `units` is what `table_units` read: a bare cell in a table that states its unit passes as written or in
     that unit. `headers` are the cells of each table row's header, whose words describe its figures as much as the
-    row's own label does."""
+    row's own label does. `scales` are the units each table row's table states (`stated_units`), which a figure is
+    held to when its digits are the source's at another scale (`wrong_scale`)."""
     for line in lines:
         if line.kind != "row" or line.section != "notes" or line.worked_out:
             continue
@@ -624,16 +635,182 @@ def numbers(lines: list[NoteLine], sources: Sources, units: dict[tuple[str, int]
             also = f", nor as {finding.text} {unit}, the unit its table states" if unit and bare_cell(finding, body) else ""
             yield Result("numbers", line.note, line.line_no, "not_in_source", line.keys, finding.text,
                          f"{finding.kind} {finding.value}: {why_missing(finding, urls, sources)}{also}{blind}", line.text)
-        if not found:
-            yield Result("numbers", line.note, line.line_no, "supported", line.keys, "", unread, line.text)
         missing = {finding.start for finding in found}
-        labels = label_words(" ".join([body, *(headers or {}).get((line.note, line.line_no), [])]))
+        header = (headers or {}).get((line.note, line.line_no), [])
+        bound: list[Result] = []
+        for claim in claims:
+            if claim.start in missing:
+                continue
+            if why := wrong_scale(claim, body, (scales or {}).get((line.note, line.line_no)), urls, sources):
+                bound.append(Result("numbers", line.note, line.line_no, "wrong_scale", line.keys, claim.text, why, line.text))
+            elif why := other_period(claim, body, header, line.heading, urls, sources):
+                bound.append(Result("numbers", line.note, line.line_no, "other_period", line.keys, claim.text, why, line.text))
+        if not found and not bound:
+            yield Result("numbers", line.note, line.line_no, "supported", line.keys, "", unread, line.text)
+        yield from bound
+        missing |= {claim.start for claim in claims if any(r.item == claim.text for r in bound)}
+        labels = label_words(" ".join([body, *header]))
         for claim in claims:
             if claim.start not in missing and unlabelled(claim, labels, urls, sources):
                 named = ", ".join(sorted(labels.values(), key=str.lower)[:5])
                 yield Result("numbers", line.note, line.line_no, "not_near_label", line.keys, claim.text,
                              f"the source holds it, but none of the row's words ({named}) is within {NEAR} characters of "
                              "it there, so it may be a figure for something else", line.text)
+
+
+# ---------------------------------------------------------------- a figure's scale and period, as the source gives it
+
+# A figure the source holds at another scale is right when the source states its own scale apart from the figure, as a
+# table in thousands does, and the note restates it in millions. It isn't right when the note gives it a scale and the
+# source, beside the very figure, gives another: "$43.8bn" for a source's "$43.8 million", or 1,284,617 in a note's
+# table in $M for a source's table in thousands. So each figure the measured policy found only at another scale is
+# read on both sides for the scale its own words state (`written_scale`), or for a bare cell the unit its table states,
+# and fails (`wrong_scale`) when every place the source gives it states a scale and none comes to the note's value. A
+# place whose scale the source doesn't state, such as a bare figure in prose, may be the one meant, so nothing fails.
+#
+# A table's "except per share amounts" means its unit doesn't reach every row. A row named for a per-share figure, a
+# ratio, a rate or a count, in the note or the source, is then read as stating no scale.
+SCALE_WORD = {3: "thousand", 6: "million", 9: "billion", 12: "trillion"}
+EXCEPTED = frozenset({"eps", "pershare", "share", "staff", "ratio", "margin", "rate", "number", "count", "unit", "per"})
+# How many places in a source are read for what stands around a figure, as `figures` reads them (`sourcedb.MOST_PLACES`).
+MOST_PLACES = 60
+
+
+def written_scale(quantity: assay_numbers.Quantity) -> int | None:
+    """The power of ten a figure's own words scale it by: 6 for $43.8M or 43.8 million, 0 for a bare 1,284,617. None
+    for what isn't a plain number, or one written with a letter after a space, such as 212 K, which may be a unit."""
+    if quantity.kind != "number" or quantity.amount is None or quantity.spaced:
+        return None
+    digits = digits_of(quantity.text)
+    if digits is None:
+        return None
+    return next((power for power in (0, 3, 6, 9, 12) if digits.scaleb(power) == abs(quantity.amount)), None)
+
+
+def as_scaled(quantity: assay_numbers.Quantity, power: int) -> tuple[Decimal, Decimal]:
+    """A figure's value at a scale, and how far a rounding of it may be off: half its last written digit."""
+    digits = digits_of(quantity.text) or Decimal(0)
+    exponent = int(digits.as_tuple().exponent) + power
+    return digits.scaleb(power), Decimal(5).scaleb(exponent - 1)
+
+
+def excepted(label: str) -> bool:
+    """Whether a row's label names a figure a table's unit "except per share amounts" may not reach."""
+    return bool(measures.label_words(label) & EXCEPTED) or "%" in label
+
+
+def note_scale(claim: assay_numbers.Quantity, body: str, stated: Stated | None) -> tuple[int, str] | None:
+    """The scale a note gives a figure, as (power, how): written against it, or for a bare cell past the row's label,
+    the unit its row's label, its column's heading or its table states (`unit_spans`). None when the note states none."""
+    power = written_scale(claim)
+    if power:
+        return power, ""
+    unit = unit_at(unit_spans(body, stated), claim.start) if body.lstrip().startswith("|") else ""
+    if power == 0 and unit and BARE.fullmatch(claim.text):
+        label = body.split("|")[1] if body.count("|") > 1 else ""
+        if not excepted(label):
+            return assay_numbers.SCALE[unit], f", in {unit}s as its table states"
+    return None
+
+
+def source_scale(text: str, quantity: assay_numbers.Quantity) -> tuple[int, str] | None:
+    """The scale a source gives a figure where it stands, as (power, how): written against it, or for a bare cell of a
+    table, the unit the table states. None when it states none there."""
+    power = written_scale(quantity)
+    if power:
+        return power, ""
+    if power is None:
+        return None
+    unit, stating = measures.source_unit(text, quantity.start)
+    if not unit:
+        return None
+    if "except" in stating.lower() and excepted(measures.source_context(text, quantity.start, quantity.end).label):
+        return None
+    return assay_numbers.SCALE[unit], f" under {stating[:60]!r}"
+
+
+def places_of(claim: assay_numbers.Quantity, urls: list[str], sources: Sources) -> list[tuple[str, assay_numbers.Quantity]]:
+    """Every place the sources give a figure, as the measured policy finds it, with the quantity there."""
+    return [(url, sources.quantity_at(url, start)) for url in urls for start in sources.places(url, claim)]
+
+
+def wrong_scale(claim: assay_numbers.Quantity, body: str, stated: Stated | None, urls: list[str], sources: Sources) -> str:
+    """Why a figure is the source's digits at a scale the source contradicts, or "" when it isn't, or can't be told."""
+    said = note_scale(claim, body, stated)
+    if said is None:
+        return ""
+    value, slack = as_scaled(claim, said[0])
+    found = places_of(claim, urls, sources)
+    if not found or len(found) > MOST_PLACES:
+        return ""
+    first = ""
+    for url, there in found:
+        given = source_scale(sources.matchable(url), there)
+        if given is None:
+            return ""
+        other, other_slack = as_scaled(there, given[0])
+        if abs(value - other) <= max(slack, other_slack):
+            return ""
+        first = first or (f"the note's {claim.text} is in {SCALE_WORD.get(said[0], f'10^{said[0]}')}s{said[1]}, but the "
+                          f"source gives {there.text}{given[1]}, in {SCALE_WORD.get(given[0], 'units') if given[0] else 'units'}"
+                          "s: the right digits at another scale")
+    return first
+
+
+# A figure the source gives for one full year, set in a note's column or clause for another, is the commonest error the
+# number check passes: last year's figure in this year's column (#51). Only what can't be read two ways fails
+# (`other_period`): the note's own column heading or clause names a year, and every place the source gives the figure
+# names one year, of the same basis (fiscal, calendar or neither), with no quarter, half or month, and not the note's.
+# A place the source names no period beside, or names a part of a year, may be the one meant, so nothing fails; nor does
+# an opening balance ("at the start of 2025", "1 January 2025"), which is the last year's closing one.
+BOUNDARY = re.compile(r"\b(?:beginning|start|opening|brought forward|commencement)\b|\bJan(?:uary)?\.?\s+1\b"
+                      r"|\b1(?:st)?\s+Jan(?:uary)?\b", re.I)
+
+
+
+def full_year(period: measures.Period) -> bool:
+    """Whether a period is a year, whole, with nothing said of a quarter, a half, a month or another length."""
+    return bool(period.year) and not period.part and period.months in (None, 12)
+
+
+def note_period(claim: assay_numbers.Quantity, body: str, header: list[str], heading: str) -> measures.Period | None:
+    """The one full year a note gives a figure for by its own words: its column's heading, or the clause it stands in,
+    with its section's heading saying only how long a period is. None when they name none, or not one full year."""
+    if body.startswith("|"):
+        column = body.count("|", 0, claim.start) - 1
+        own = measures.periods(header[column]) if 0 <= column < len(header) else []
+        label = body.split("|")[1] if body.count("|") > 1 else ""
+    else:
+        own = list(measures.nearest_period(body, claim.start, claim.end))
+        low, high = measures.clause(body, claim.start, claim.end)
+        label = body[low:high]
+    if not own or BOUNDARY.search(label) or (header and BOUNDARY.search(" ".join(header))):
+        return None
+    said = measures.one(measures.note_context(body, claim.start, claim.end, header, heading).periods)
+    if said is None or not full_year(said) or measures.differ(said, measures.one(own) or said):
+        return None
+    return said
+
+
+def other_period(claim: assay_numbers.Quantity, body: str, header: list[str], heading: str, urls: list[str],
+                 sources: Sources) -> str:
+    """Why a figure is one the source gives only for another full year, or "" when it isn't, or can't be told."""
+    said = note_period(claim, body, header, heading)
+    if said is None:
+        return ""
+    found = places_of(claim, urls, sources)
+    if not found or len(found) > MOST_PLACES:
+        return ""
+    given: list[measures.Period] = []
+    for url, there in found:
+        context = measures.source_context(sources.matchable(url), there.start, there.end)
+        period = measures.one(context.periods)
+        if (period is None or not full_year(period) or BOUNDARY.search(context.label) or period.basis != said.basis
+                or measures.differ(said, period) != "year"):
+            return ""
+        given.append(period)
+    shown = ", ".join(dict.fromkeys(period.shown() for period in given))
+    return f"the source gives it for {shown}, where the note says {said.shown()}"
 
 
 # ---------------------------------------------------------------- the inputs of a worked-out figure
@@ -817,7 +994,9 @@ def results(ws: Workspace, con: sqlite3.Connection, workings: list[arithmetic_ch
     workings = arithmetic_check.check(ws) if workings is None else workings
     headers = {(path.name, line_no): header for path in note_files(ws)
                for line_no, header in table_headers(path.read_text(encoding="utf-8")).items()}
-    checked = list(numbers(lines, sources, table_units(ws), headers))
+    scales = {(path.name, line_no): stated for path in note_files(ws)
+              for line_no, stated in stated_units(path.read_text(encoding="utf-8")).items()}
+    checked = list(numbers(lines, sources, table_units(ws), headers, scales))
     found = [*citations(ws, lines, sources), *quotations(ws, lines, sources), *arithmetic(workings, lines),
              *checked, *inputs(lines, sources, checked, workings)]
     found += coverage(ws, lines, found)

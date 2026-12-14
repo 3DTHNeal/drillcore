@@ -39,6 +39,20 @@ class Periods(unittest.TestCase):
             with self.subTest(written):
                 self.assertEqual(measures.periods(written), [])
 
+    def test_a_figure_in_millions_isnt_a_length_of_months(self):
+        # The 3M of $187.3M is the figure's last digit and its scale, not three months.
+        self.assertEqual(measures.periods("$187.3M at the end of 2025"), [Period(None, "", "", 2025)])
+        self.assertEqual(measures.periods("6M 2025 and 9 months 2025"), [Period(6, "", "", 2025), Period(9, "", "", 2025)])
+
+    def test_a_source_table_states_its_unit_in_its_heading_or_the_line_leading_into_it(self):
+        lead = "Results\n(in thousands, except per share amounts)\n | 2025 | 2024\nNet revenue | 1,284,617 | 1,197,342\n"
+        self.assertEqual(measures.source_unit(lead, lead.index("1,284,617")),
+                         ("thousand", "(in thousands, except per share amounts)"))
+        head = "Segment revenue ($ millions) | Q3 2025\nTotal | 214.3\nR&D was 27.9 in the quarter.\n"
+        self.assertEqual(measures.source_unit(head, head.index("214.3"))[0], "million")
+        self.assertEqual(measures.source_unit(head, head.index("27.9")), ("", ""))  # Prose, not a table.
+        self.assertEqual(measures.source_unit("Revenue | 551.1\n", 10), ("", ""))  # A table that states no unit.
+
     def test_two_periods_differ_only_in_what_both_say(self):
         self.assertEqual(measures.differ(Period(3, "Q3", "", 2025), Period(9, "", "", 2025)), "length")
         self.assertEqual(measures.differ(Period(None, "", "", 2025), Period(3, "Q3", "", 2025)), "")

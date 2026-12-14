@@ -333,6 +333,128 @@ class Labelled(Checked):
         self.assertEqual({r.verdict for r in found}, {research.WAIVED})
 
 
+BOUND_PAGE = b"""<html><body>
+<p>Capital expenditure was $43.8 million. Long-term debt was $450.0 million at both dates.</p>
+<p>(in thousands, except per share amounts)</p>
+<table><tr><th></th><th>2025</th><th>2024</th></tr>
+<tr><td>Net revenue</td><td>1,284,617</td><td>1,197,342</td></tr>
+<tr><td>Operating income</td><td>168,739</td><td>144,199</td></tr>
+<tr><td>Diluted earnings per share</td><td>2.14</td><td>1.98</td></tr>
+</table>
+<p>Cash was $214.6 million at December 31, 2025, compared with $187.3 million at December 31, 2024.</p>
+<p>Fiscal 2024 orders were $377.9 million.</p>
+<p>Third quarter 2025 bookings were $512.6 million.</p>
+<p>The plant has 2,315 robots.</p>
+<p>Segment sales ($ millions)</p>
+<table><tr><th></th><th>2025</th><th>2024</th></tr>
+<tr><td>North</td><td>640.2</td><td>640.2</td></tr>
+</table>
+</body></html>"""
+BOUND = f"""# Bound
+
+## 1. Results (S1)
+
+| Item, $M | 2025 | 2024 |
+|---|---|---|
+| Net revenue | 1,284.6 | 1,197.3 |
+| Operating income | 168.7 | 144.2 |
+| Diluted EPS, $ | 2.14 | 1.98 |
+| North sales | 640.2 | 640.2 |
+
+| Wrong, $M | 2025 |
+|---|---|
+| Net revenue | 1,284,617 |
+| Operating income | 144.2 |
+
+- Capital expenditure was $43.8M (S1).
+- Capital expenditure, spelled out, was $43.8 million (S1).
+- Capital expenditure, at the wrong scale, was $43.8bn (S1).
+- Long-term debt, at the wrong scale, was $450.0bn (S1).
+- Cash was $214.6M at the end of 2025 (S1).
+- Cash, a year out, was $187.3M at the end of 2025 (S1).
+- Cash at the start of 2025 was $187.3M (S1).
+- Orders in 2025 were $377.9M (S1).
+- Bookings in 2024 were $512.6M (S1).
+- Robots at the plant: 2,315 in 2026 (S1).
+- Robots at the plant: 2.315 thousand (S1).
+
+## Sources
+
+- **S1.** Northbridge Robotics. 2026. *Annual Report 2025.* {ANNUAL}
+"""
+
+
+class Bound(Checked):
+    """A figure the source holds is supported only when what the note says it measures, its scale and its period,
+    agrees with what the source says of it there (#52, #51)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.ws.root / "research" / "02_checks.md").write_text(BOUND, encoding="utf-8")
+
+    def judged(self):
+        found: dict[tuple[str, str], str] = {}
+        for r in self.results("numbers", {ANNUAL: BOUND_PAGE}):
+            if not r.status.startswith("input"):
+                found[r.row_text, r.item] = r.status
+        return found
+
+    def statuses(self, row):
+        return {status for (text, _), status in self.judged().items() if text == row}
+
+    def test_the_right_digits_at_a_scale_the_source_contradicts_fail(self):
+        found = {r.row_text: r for r in self.results("numbers", {ANNUAL: BOUND_PAGE}) if r.status == "wrong_scale"}
+        self.assertEqual(set(found), {"- Capital expenditure, at the wrong scale, was $43.8bn (S1).",
+                                      "- Long-term debt, at the wrong scale, was $450.0bn (S1).",
+                                      "| Net revenue | 1,284,617 |"})
+        self.assertEqual({r.verdict for r in found.values()}, {research.FAIL})
+        self.assertEqual(found["- Capital expenditure, at the wrong scale, was $43.8bn (S1)."].item, "$43.8bn")
+        detail = found["- Capital expenditure, at the wrong scale, was $43.8bn (S1)."].detail
+        self.assertIn("43.8 million", detail)
+        self.assertIn("billion", detail)
+        # A bare cell under a table's "$M" is in millions; the source's table says thousands.
+        self.assertIn("thousand", found["| Net revenue | 1,284,617 |"].detail)
+
+    def test_a_scale_the_source_agrees_with_or_doesnt_state_passes(self):
+        for row in ("| Net revenue | 1,284.6 | 1,197.3 |",  # Millions, from a table in thousands.
+                    "| Diluted EPS, $ | 2.14 | 1.98 |",  # A per-share figure, which a table in thousands excepts.
+                    "- Capital expenditure was $43.8M (S1).",
+                    "- Capital expenditure, spelled out, was $43.8 million (S1).",
+                    "- Robots at the plant: 2.315 thousand (S1)."):  # The source writes 2,315 with no scale.
+            self.assertEqual(self.statuses(row), {"supported"}, row)
+
+    def test_a_true_figure_for_another_full_year_fails(self):
+        found = {r.row_text: r for r in self.results("numbers", {ANNUAL: BOUND_PAGE}) if r.status == "other_period"}
+        self.assertEqual(set(found), {"| Operating income | 144.2 |", "- Cash, a year out, was $187.3M at the end of 2025 (S1)."})
+        self.assertEqual({r.verdict for r in found.values()}, {research.FAIL})
+        self.assertIn("2024", found["| Operating income | 144.2 |"].detail)
+        self.assertIn("2025", found["| Operating income | 144.2 |"].detail)
+
+    def test_a_period_that_isnt_plainly_another_full_year_isnt_failed(self):
+        for row in ("| Operating income | 168.7 | 144.2 |",  # Each in its own year's column.
+                    "| North sales | 640.2 | 640.2 |",  # The same in both years: one place agrees.
+                    "- Cash was $214.6M at the end of 2025 (S1).",
+                    "- Cash at the start of 2025 was $187.3M (S1).",  # The start of a year is the end of the last.
+                    "- Orders in 2025 were $377.9M (S1).",  # A fiscal year may not be the calendar year of its name.
+                    "- Bookings in 2024 were $512.6M (S1).",  # A quarter, not a full year (#54).
+                    "- Robots at the plant: 2,315 in 2026 (S1)."):  # The source names no period beside it.
+            self.assertNotIn("other_period", self.statuses(row), row)
+            self.assertNotIn("wrong_scale", self.statuses(row), row)
+
+    def test_a_row_with_a_figure_failed_isnt_also_supported(self):
+        self.assertNotIn("supported", self.statuses("| Net revenue | 1,284,617 |"))
+        self.assertNotIn("supported", self.statuses("| Operating income | 144.2 |"))
+
+    def test_a_waiver_accepts_either(self):
+        (self.ws.root / "checks" / "waivers.csv").write_text(
+            "check,note_file,line_no,item,reason,accepted_by,accepted_on\n"
+            "numbers,02_checks.md,,$43.8bn,A test of the waiver,A. Researcher,2026-12-14\n"
+            "numbers,02_checks.md,,144.2,A test of the waiver,A. Researcher,2026-12-14\n", encoding="utf-8")
+        found = [r for r in self.results("numbers", {ANNUAL: BOUND_PAGE}) if r.status in ("wrong_scale", "other_period")]
+        waived = {r.item for r in found if r.verdict == research.WAIVED}
+        self.assertEqual(waived, {"$43.8bn", "144.2"})
+
+
 TRACED = f"""# Traced
 
 ## 1. Results (S1)

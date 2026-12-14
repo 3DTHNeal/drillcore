@@ -10,6 +10,7 @@ Fictional, for the validation corpus.
 - Adjusted basic EPS: 31.6p in 2025 (S1).
 - Total dividend for the year: 13.9p (S1).
 - Net debt at year end: £122.7m (S1).
+- Opening net debt for 2025: £139.5m (S1).
 - Leverage: 1.3 times adjusted EBITDA (S1).
 - Average employees: 5,860 in 2025 (S1).
 - The CFO said "Our margins recovered as input costs eased through the second half" (S1).

@@ -2,7 +2,7 @@
 
 Written by `python tools/validate.py --write`; don't edit by hand. [README.md](README.md) explains what was done and how to read these figures.
 
-Tool 0.1.0, assay 1.9.0. 5 fictional cases, 94 claims, 374 variants.
+Tool 0.1.0, assay 1.9.0. 5 fictional cases, 95 claims, 381 variants.
 
 **Caught** counts a failure. **Flagged** counts a failure or a warning. **Told apart** counts a planted error flagged where the claim as written is not flagged, or is flagged less strongly: a warning that the right claim draws as well doesn't tell the error from it.
 
@@ -12,10 +12,10 @@ The interval in brackets is a 95% Wilson interval. In the summary and by class, 
 
 | Checker | Claims | n | Caught | Flagged | Told apart | Not judged |
 |---|---|---|---|---|---|---|
-| `check` | planted errors | 217 | 80% (68–88) | 83% (71–90) | 81% (69–89) | 0% (0–6) |
-| `check` | correct claims | 70 | 0% (0–6) | 9% (4–19) |  | 0% (0–6) |
-| `figures` | planted errors | 164 | 73% (58–84) | 89% (76–95) | 86% (72–94) | 0% (0–9) |
-| `figures` | correct claims | 49 | 0% (0–9) | 8% (3–21) |  | 2% (0–12) |
+| `check` | planted errors | 223 | 87% (76–93) | 89% (79–95) | 87% (76–93) | 0% (0–6) |
+| `check` | correct claims | 72 | 0% (0–6) | 11% (5–22) |  | 0% (0–6) |
+| `figures` | planted errors | 170 | 72% (57–84) | 89% (77–96) | 86% (73–94) | 0% (0–8) |
+| `figures` | correct claims | 51 | 0% (0–8) | 10% (4–22) |  | 2% (0–12) |
 | `assay` | planted errors | 134 | 79% (63–89) | 91% (77–97) | 91% (77–97) | 0% (0–10) |
 | `assay` | correct claims | 47 | 4% (1–16) | 9% (3–22) |  | 0% (0–10) |
 
@@ -25,39 +25,39 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 
 | Class | Checker | Variants | Claims | Caught | Flagged | Told apart |
 |---|---|---|---|---|---|---|
-| a digit wrong (figures and workings) | `check` | 159 | 53 | 98% (90–100) | 100% (93–100) | 99% (91–100) |
-| a digit wrong (figures and workings) | `figures` | 122 | 41 | 97% (86–99) | 99% (90–100) | 98% (87–100) |
+| a digit wrong (figures and workings) | `check` | 162 | 54 | 98% (90–100) | 100% (93–100) | 99% (91–100) |
+| a digit wrong (figures and workings) | `figures` | 125 | 42 | 97% (86–99) | 99% (90–100) | 98% (88–100) |
 | a digit wrong (figures and workings) | `assay` | 100 | 34 | 98% (87–100) | 99% (88–100) | 99% (88–100) |
 | a quotation's words changed | `check` | 15 | 5 | 100% (57–100) | 100% (57–100) | 100% (57–100) |
 | a quotation's words changed | `assay` | 7 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 | cites a source that doesn't hold it | `check` | 3 | 3 | 100% (44–100) | 100% (44–100) | 100% (44–100) |
 | cites a source that doesn't hold it | `figures` | 2 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
-| a true figure of another period, line or date | `check` | 36 | 33 | 0% (0–10) | 8% (3–23) | 0% (0–10) |
-| a true figure of another period, line or date | `figures` | 36 | 33 | 0% (0–10) | 64% (47–78) | 56% (39–71) |
+| a true figure of another period, line or date | `check` | 36 | 33 | 25% (13–42) | 33% (20–50) | 25% (13–42) |
+| a true figure of another period, line or date | `figures` | 36 | 33 | 0% (0–10) | 72% (55–85) | 64% (47–78) |
 | a true figure of another period, line or date | `assay` | 20 | 20 | 0% (0–16) | 50% (30–70) | 50% (30–70) |
 | a rounding of a figure for another line or period | `assay` | 2 | 2 | 50% (9–91) | 100% (34–100) | 100% (34–100) |
-| the right digits at the wrong scale or unit | `check` | 4 | 4 | 0% (0–49) | 0% (0–49) | 0% (0–49) |
-| the right digits at the wrong scale or unit | `figures` | 4 | 4 | 0% (0–49) | 0% (0–49) | 0% (0–49) |
+| the right digits at the wrong scale or unit | `check` | 7 | 7 | 100% (65–100) | 100% (65–100) | 100% (65–100) |
+| the right digits at the wrong scale or unit | `figures` | 7 | 7 | 0% (0–35) | 0% (0–35) | 0% (0–35) |
 | the right digits at the wrong scale or unit | `assay` | 5 | 5 | 0% (0–43) | 80% (38–96) | 80% (38–96) |
 
 ## Notes against sources (`check --strict`)
 
 | Claim | Variant | Expected | n | Fail | Warn | Not judged | Pass | Caught | Flagged | Told apart |
 |---|---|---|---|---|---|---|---|---|---|---|
-| figure | the claim as written | correct | 41 | 0 | 3 | 0 | 38 | 0% (0–9) | 7% (3–19) |  |
+| figure | the claim as written | correct | 42 | 0 | 3 | 0 | 39 | 0% (0–8) | 7% (2–19) |  |
 | figure | fewer places | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | in cents | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
-| figure | second digit off by five | error | 40 | 38 | 2 | 0 | 0 | 95% (83–99) | 100% (91–100) | 98% (87–100) |
-| figure | last digit off by one | error | 41 | 40 | 1 | 0 | 0 | 98% (87–100) | 100% (91–100) | 98% (87–100) |
+| figure | second digit off by five | error | 41 | 39 | 2 | 0 | 0 | 95% (84–99) | 100% (91–100) | 98% (87–100) |
+| figure | last digit off by one | error | 42 | 41 | 1 | 0 | 0 | 98% (88–100) | 100% (92–100) | 98% (88–100) |
 | figure | figure of another line item | error | 8 | 0 | 0 | 0 | 8 | 0% (0–32) | 0% (0–32) | 0% (0–32) |
 | figure | more places | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | no separator | correct | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) |  |
 | figure | per cent | correct | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) |  |
-| figure | figure of another period | error | 27 | 0 | 3 | 0 | 24 | 0% (0–12) | 11% (4–28) | 0% (0–12) |
-| figure | wrong scale | error | 4 | 0 | 0 | 0 | 4 | 0% (0–49) | 0% (0–49) | 0% (0–49) |
-| figure | spelled unit | correct | 3 | 0 | 0 | 0 | 3 | 0% (0–56) | 0% (0–56) |  |
+| figure | figure of another period | error | 27 | 9 | 3 | 0 | 15 | 33% (19–52) | 44% (28–63) | 33% (19–52) |
+| figure | wrong scale | error | 7 | 7 | 0 | 0 | 0 | 100% (65–100) | 100% (65–100) | 100% (65–100) |
+| figure | spelled unit | correct | 4 | 0 | 0 | 0 | 4 | 0% (0–49) | 0% (0–49) |  |
 | figure | superseded figure | error | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) | 0% (0–79) |
-| figure | two digits swapped | error | 41 | 41 | 0 | 0 | 0 | 100% (91–100) | 100% (91–100) | 100% (91–100) |
+| figure | two digits swapped | error | 42 | 42 | 0 | 0 | 0 | 100% (92–100) | 100% (92–100) | 100% (92–100) |
 | figure | cites the wrong source | error | 2 | 2 | 0 | 0 | 0 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 | quote | the claim as written | correct | 5 | 0 | 0 | 0 | 5 | 0% (0–43) | 0% (0–43) |  |
 | quote | curly quotes | correct | 4 | 0 | 0 | 0 | 4 | 0% (0–49) | 0% (0–49) |  |
@@ -65,7 +65,7 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | quote | quotation: a word changed | error | 5 | 5 | 0 | 0 | 0 | 100% (57–100) | 100% (57–100) | 100% (57–100) |
 | quote | quotation: two words swapped | error | 5 | 5 | 0 | 0 | 0 | 100% (57–100) | 100% (57–100) | 100% (57–100) |
 | quote | cites the wrong source | error | 1 | 1 | 0 | 0 | 0 | 100% (21–100) | 100% (21–100) | 100% (21–100) |
-| working | the claim as written | correct | 12 | 0 | 1 | 0 | 11 | 0% (0–24) | 8% (1–35) |  |
+| working | the claim as written | correct | 12 | 0 | 3 | 0 | 9 | 0% (0–24) | 25% (9–53) |  |
 | working | sign turned over | error | 12 | 12 | 0 | 0 | 0 | 100% (76–100) | 100% (76–100) | 100% (76–100) |
 | working | second digit off by five | error | 12 | 12 | 0 | 0 | 0 | 100% (76–100) | 100% (76–100) | 100% (76–100) |
 | working | a working's input changed | error | 1 | 1 | 0 | 0 | 0 | 100% (21–100) | 100% (21–100) | 100% (21–100) |
@@ -75,20 +75,20 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 
 | Claim | Variant | Expected | n | Fail | Warn | Not judged | Pass | Caught | Flagged | Told apart |
 |---|---|---|---|---|---|---|---|---|---|---|
-| figure | the claim as written | correct | 41 | 0 | 3 | 0 | 38 | 0% (0–9) | 7% (3–19) |  |
+| figure | the claim as written | correct | 42 | 0 | 4 | 0 | 38 | 0% (0–8) | 10% (4–22) |  |
 | figure | fewer places | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | in cents | correct | 1 | 0 | 0 | 1 | 0 | 0% (0–79) | 0% (0–79) |  |
-| figure | second digit off by five | error | 40 | 37 | 2 | 0 | 1 | 92% (80–97) | 98% (87–100) | 95% (83–99) |
-| figure | last digit off by one | error | 41 | 40 | 1 | 0 | 0 | 98% (87–100) | 100% (91–100) | 98% (87–100) |
-| figure | figure of another line item | error | 8 | 0 | 6 | 0 | 2 | 0% (0–32) | 75% (41–93) | 62% (31–86) |
+| figure | second digit off by five | error | 41 | 38 | 2 | 0 | 1 | 93% (81–97) | 98% (87–100) | 95% (84–99) |
+| figure | last digit off by one | error | 42 | 41 | 1 | 0 | 0 | 98% (88–100) | 100% (92–100) | 98% (88–100) |
+| figure | figure of another line item | error | 8 | 0 | 7 | 0 | 1 | 0% (0–32) | 88% (53–98) | 75% (41–93) |
 | figure | more places | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | no separator | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | per cent | correct | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) |  |
-| figure | figure of another period | error | 27 | 0 | 17 | 0 | 10 | 0% (0–12) | 63% (44–78) | 56% (37–72) |
-| figure | wrong scale | error | 4 | 0 | 0 | 0 | 4 | 0% (0–49) | 0% (0–49) | 0% (0–49) |
-| figure | spelled unit | correct | 3 | 0 | 0 | 0 | 3 | 0% (0–56) | 0% (0–56) |  |
+| figure | figure of another period | error | 27 | 0 | 19 | 0 | 8 | 0% (0–12) | 70% (52–84) | 63% (44–78) |
+| figure | wrong scale | error | 7 | 0 | 0 | 0 | 7 | 0% (0–35) | 0% (0–35) | 0% (0–35) |
+| figure | spelled unit | correct | 4 | 0 | 0 | 0 | 4 | 0% (0–49) | 0% (0–49) |  |
 | figure | superseded figure | error | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) | 0% (0–79) |
-| figure | two digits swapped | error | 41 | 41 | 0 | 0 | 0 | 100% (91–100) | 100% (91–100) | 100% (91–100) |
+| figure | two digits swapped | error | 42 | 42 | 0 | 0 | 0 | 100% (92–100) | 100% (92–100) | 100% (92–100) |
 | figure | cites the wrong source | error | 2 | 2 | 0 | 0 | 0 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 
 ## Drafts against notes (`assay`)
@@ -117,18 +117,15 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 
 ## Planted errors not told apart
 
-77 of 515: passed, not judged, or flagged no more strongly than the claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold scale. A check that looks only for the figure can't tell such a figure from a right one.
+64 of 527: passed, not judged, or flagged no more strongly than the claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold scale. A check that looks only for the figure can't tell such a figure from a right one.
 
 | Case | Checker | Claim | Variant | Line as changed | In sources | Outcome |
 |---|---|---|---|---|---|---|
-| annual-prose | `check` | revenue-2025 | figure of another period | \| Revenue, $M \| 760.9 \| 760.9 \| | yes | pass |
+| annual-prose | `figures` | revenue-2025 | wrong scale | \| Revenue, $M \| 812,400 \| 760.9 \| | yes | pass |
 | annual-prose | `check` | operating-income-2025 | figure of another period | \| Operating income, $M \| 88.1 \| 88.1 \| | yes | pass |
 | annual-prose | `figures` | operating-income-2025 | figure of another period | \| Operating income, $M \| 88.1 \| 88.1 \| | yes | pass |
-| annual-prose | `check` | net-income-2025 | figure of another period | \| Net income, $M \| 57.2 \| 57.2 \| | yes | pass |
-| annual-prose | `check` | eps-2025 | figure of another period | \| Diluted EPS, $ \| 1.98 \| 1.98 \| | yes | pass |
 | annual-prose | `check` | staff | figure of another period | - Staff at year end: 3,980 (S1). | yes | warn |
 | annual-prose | `figures` | staff | figure of another period | - Staff at year end: 3,980 (S1). | yes | pass |
-| annual-prose | `check` | capex | wrong scale | - Capital expenditure was $43.8bn (S1). | yes | pass |
 | annual-prose | `figures` | capex | wrong scale | - Capital expenditure was $43.8bn (S1). | yes | pass |
 | annual-prose | `assay` | d-revenue | figure of another period | Halvard Pumps grew revenue to $760.9M in 2025, up 6.8% on the year before. | yes | pass |
 | annual-prose | `assay` | d-operating-income | figure of another period | Operating income reached $88.1M, an operating margin of 11.9%. | yes | pass |
@@ -154,11 +151,9 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | price-release | `assay` | d-headline | figure of another period | Consumer prices in Valmora rose 3.1% in the year to October 2025. | yes | pass |
 | price-release | `assay` | d-september | second digit off by five | That was up from 3.6% in September. | yes | pass |
 | price-release | `assay` | d-rate-change | wrong unit | The annual rate rose by 0.3%. | yes | pass |
-| quarterly-release | `check` | revenue | wrong scale | - Q3 2025 revenue was $214.3bn (S1). | yes | pass |
 | quarterly-release | `check` | revenue | figure of another period | - Q3 2025 revenue was $196.2M (S2). | yes | pass |
 | quarterly-release | `figures` | revenue | wrong scale | - Q3 2025 revenue was $214.3bn (S1). | yes | pass |
 | quarterly-release | `check` | nine-months | figure of another line item | - Revenue for the nine months to September 2025: $214.3M (S1). | yes | pass |
-| quarterly-release | `figures` | nine-months | figure of another line item | - Revenue for the nine months to September 2025: $214.3M (S1). | yes | pass |
 | quarterly-release | `check` | gaap-eps | figure of another line item | - GAAP diluted EPS in Q3 2025: $0.71 (S1). | yes | pass |
 | quarterly-release | `check` | adjusted-eps | figure of another line item | - Adjusted diluted EPS in Q3 2025: $0.47 (S1). | yes | pass |
 | quarterly-release | `figures` | adjusted-eps | second digit off by five | - Adjusted diluted EPS in Q3 2025: $0.21 (S1). | yes | pass |
@@ -167,41 +162,33 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | quarterly-release | `check` | guidance | superseded figure | - Full-year 2025 revenue guidance: $820M to $835M (S1). | yes | pass |
 | quarterly-release | `figures` | guidance | superseded figure | - Full-year 2025 revenue guidance: $820M to $835M (S1). | yes | pass |
 | quarterly-release | `check` | cardiovascular | figure of another period | - Cardiovascular revenue in Q3 2025: $118.9M (S2). | yes | pass |
+| quarterly-release | `figures` | cardiovascular | wrong scale | - Cardiovascular revenue in Q3 2025: $131.6bn (S2). | yes | pass |
 | quarterly-release | `check` | neurovascular | figure of another period | - Neurovascular revenue in Q3 2025: $54.0M (S2). | yes | pass |
 | quarterly-release | `assay` | d-adjusted-eps | figure of another line item | Adjusted diluted earnings per share were $0.47. | yes | pass |
 | thousands-table | `check` | revenue-2025 | figure of another period | \| Net revenue \| 1,197.3 \| 1,197.3 \| | yes | pass |
-| thousands-table | `check` | revenue-2025 | wrong scale | \| Net revenue \| 1,284,617 \| 1,197.3 \| | yes | pass |
 | thousands-table | `figures` | revenue-2025 | wrong scale | \| Net revenue \| 1,284,617 \| 1,197.3 \| | yes | pass |
 | thousands-table | `check` | gross-profit-2025 | figure of another period | \| Gross profit \| 346.1 \| 346.1 \| | yes | pass |
 | thousands-table | `check` | operating-income-2025 | figure of another period | \| Operating income \| 144.2 \| 144.2 \| | yes | pass |
 | thousands-table | `check` | net-income-2025 | figure of another period | \| Net income \| 101.9 \| 101.9 \| | yes | pass |
 | thousands-table | `check` | net-income-2024 | figure of another period | \| Net income \| 119.4 \| 90.2 \| | yes | pass |
-| thousands-table | `check` | cash | figure of another period | - Cash and equivalents were $187.3M at the end of 2025 (S1). | yes | pass |
-| thousands-table | `check` | debt | wrong scale | - Long-term debt stood at $450.0bn (S1). | yes | pass |
 | thousands-table | `figures` | debt | wrong scale | - Long-term debt stood at $450.0bn (S1). | yes | pass |
 | thousands-table | `assay` | d-revenue | figure of another period | Net revenue reached $1,197.3M. | yes | pass |
 | thousands-table | `assay` | d-operating-income | figure of another period | Operating income rose to $144.2M. | yes | pass |
 | thousands-table | `assay` | d-net-income | figure of another period | Net income came to $101.9M. | yes | pass |
-| uk-comparatives | `check` | revenue | figure of another period | - Revenue: £618.3m in 2025 (S1). | yes | pass |
-| uk-comparatives | `figures` | revenue | figure of another period | - Revenue: £618.3m in 2025 (S1). | yes | pass |
-| uk-comparatives | `check` | adjusted-operating-profit | figure of another period | - Adjusted operating profit: £66.9m in 2025 (S1). | yes | pass |
+| uk-comparatives | `figures` | revenue | wrong scale | - Revenue: £642.8bn in 2025 (S1). | yes | pass |
 | uk-comparatives | `check` | adjusted-operating-profit | figure of another line item | - Adjusted operating profit: £58.2m in 2025 (S1). | yes | pass |
-| uk-comparatives | `figures` | adjusted-operating-profit | figure of another period | - Adjusted operating profit: £66.9m in 2025 (S1). | yes | pass |
-| uk-comparatives | `check` | statutory-operating-profit | figure of another period | - Statutory operating profit: £60.4m in 2025 (S1). | yes | pass |
 | uk-comparatives | `check` | statutory-operating-profit | figure of another line item | - Statutory operating profit: £71.5m in 2025 (S1). | yes | pass |
-| uk-comparatives | `check` | eps | figure of another period | - Adjusted basic EPS: 29.8p in 2025 (S1). | yes | pass |
 | uk-comparatives | `check` | total-dividend | figure of another period | - Total dividend for the year: 13.2p (S1). | yes | pass |
 | uk-comparatives | `check` | total-dividend | figure of another line item | - Total dividend for the year: 9.4p (S1). | yes | pass |
 | uk-comparatives | `figures` | total-dividend | figure of another period | - Total dividend for the year: 13.2p (S1). | yes | pass |
 | uk-comparatives | `figures` | total-dividend | figure of another line item | - Total dividend for the year: 9.4p (S1). | yes | pass |
 | uk-comparatives | `check` | net-debt | figure of another period | - Net debt at year end: £139.5m (S1). | yes | pass |
 | uk-comparatives | `figures` | net-debt | figure of another period | - Net debt at year end: £139.5m (S1). | yes | pass |
-| uk-comparatives | `check` | employees | figure of another period | - Average employees: 5,712 in 2025 (S1). | yes | pass |
 | uk-comparatives | `assay` | d-adjusted-operating-profit | figure of another line item | Adjusted operating profit rose to £58.2m, a margin of 11.1%. | yes | pass |
 
 ## Correct claims flagged or not judged
 
-15 of 166.
+18 of 170.
 
 | Case | Checker | Claim | Variant | Line | Outcome | Reported |
 |---|---|---|---|---|---|---|
@@ -220,6 +207,9 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | price-release | `figures` | core | the claim as written | - Core CPI: 2.9% y/y in October 2025 (S1). | warn | warn: figures: 2.9: beside full year in the source where the note says Oct 2025 (length) |
 | quarterly-release | `assay` | d-growth | rounded | Orrin Medical's third-quarter revenue rose about 9% to $214.3M. | warn | warn: numbers: 9%: percent 9: supported by a source, not by the notes (https://example.com/orrin/q3-2025-release.html) |
 | thousands-table | `check` | operating-income-sum | the claim as written | - Operating income FY2025: $168.7M (= 381.5 - 212.8). | warn | warn: numbers: 212.8: an input of $168.7M (= 381.5 - 212.8), but not in any row of the notes the number check judged, and the line cites no source with text to hold it |
+| uk-comparatives | `figures` | opening-net-debt | the claim as written | - Opening net debt for 2025: £139.5m (S1). | warn | warn: figures: 139.5: beside 2024 in the source where the note says 2025 (year) |
+| uk-comparatives | `check` | revenue-growth | the claim as written | - Revenue growth, reported: +4.0% (642.8 against 618.3). | warn | warn: numbers: 618.3: an input of +4.0% (642.8 against 618.3), but not in any row of the notes the number check judged, and the line cites no source with text to hold it |
+| uk-comparatives | `check` | statutory-change | the claim as written | - Statutory operating profit change: -3.6% (58.2 against 60.4). | warn | warn: numbers: 60.4: an input of -3.6% (58.2 against 60.4), but not in any row of the notes the number check judged, and the line cites no source with text to hold it |
 
 ## Findings on lines no claim is on
 

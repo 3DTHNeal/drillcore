@@ -53,7 +53,7 @@ PERIODS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("quarter", re.compile(rf"\b(?P<word>first|second|third|fourth)\s+(?:fiscal\s+)?quarter\b{YEAR_AFTER}", re.I)),
     ("half", re.compile(rf"\b(?:H(?P<n>[12])|(?P<m>[12])H)(?=[\s'’]|\d{{2}}|\b){YEAR_AFTER}", re.I)),
     ("half", re.compile(rf"\b(?P<word>first|second)\s+half\b{YEAR_AFTER}", re.I)),
-    ("months", re.compile(r"\b(?P<n>3|6|9|12|three|six|nine|twelve)(?:\s*M(?=\b|\d)|[\s-]+months?\b)"
+    ("months", re.compile(r"(?<![\d.,$£€¥])\b(?P<n>3|6|9|12|three|six|nine|twelve)(?:\s*M(?=\b|\d)|[\s-]+months?\b)"
                           r"(?:[^.;|\n]{0,30}?\b(?P<year>(?:19|20)\d{2})(?![\d,.]\d)|['’]?(?P<yy>\d{2})(?![\d.,%]))?", re.I)),
     ("year", re.compile(r"\b(?P<fy>fiscal|financial)?\s*years?\s+(?:ended|ending|to(?!\s+date))\b"
                         r"(?:[^.;|\n]{0,30}?\b(?P<year>(?:19|20)\d{2})(?![\d,.]\d))?", re.I)),
@@ -282,6 +282,34 @@ def unit_stated(text: str) -> str:
         return ""
     word = stated.group("word") or stated.group("plain")
     return word.lower() if word else UNIT_WORD[stated.group("letter").lower()]
+
+
+def source_unit(text: str, start: int) -> tuple[str, str]:
+    """The unit a source's table states for a bare figure in it at `start`, and the words that state it: read from the
+    table's heading row, its first cell or the figure's column, or from the line leading into the table, as "(in
+    thousands, except per share amounts)" leads into a filing's statement. ("", "") outside a table, or for a table that
+    states none."""
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", start)
+    line_end = len(text) if line_end < 0 else line_end
+    row = text[line_start:line_end]
+    if "|" not in row:
+        return "", ""
+    lines = text[max(0, line_start - 4000):line_end].split("\n")
+    at = len(lines) - 1
+    top = at
+    while top > 0 and "|" in lines[top - 1]:
+        top -= 1
+    head = lines[top].split("|")
+    cells = row.split("|")
+    column = row.count("|", 0, start - line_start)
+    stating = [head[0]] + ([head[column]] if len(head) == len(cells) and 0 < column < len(head) else [])
+    stating += [lines[top - 1]] if top > 0 else []
+    for words in stating:
+        unit = unit_stated(words)
+        if unit:
+            return unit, words.strip()
+    return "", ""
 
 
 # ---------------------------------------------------------------- a figure's surroundings
