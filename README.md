@@ -244,7 +244,7 @@ Then, after any change under `tools/`:
 .venv/Scripts/python.exe -m mypy
 ```
 
-The assay in `tools/assay` is kept here and nowhere else. [Pyrite](https://github.com/3DTHNeal/pyrite), a job-search tool, carries a copy: once an assay change merges, `python tools/mirror_assay.py <pyrite clone>` copies it into a Pyrite branch, and that branch goes in as its own pull request. A test in Pyrite fails on any edit made to its copy, and `--check` says whether the copy matches. Raise `__version__` in `tools/assay/__init__.py` when a verdict could change, since every seal records it.
+The assay in `tools/assay` and the rest of Drillcore in `tools/drillcore` are kept here and nowhere else. [Pyrite](https://github.com/3DTHNeal/pyrite), a job-search tool, carries a copy of each: once a change to either merges, `python tools/mirror_assay.py <pyrite clone>` copies both into a Pyrite branch, each with its own `mirror.txt` stamp of version and digest, and that branch goes in as its own pull request. A test in Pyrite fails on any edit made to either copy, and `--check` says whether the copies match. Raise `__version__` in `tools/assay/__init__.py` when a verdict could change, since every seal records it.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says what's welcome and what CI runs, and `CLAUDE.md` has the rules the code is held to.
 

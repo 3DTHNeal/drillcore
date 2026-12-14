@@ -35,7 +35,8 @@ Changelog = "https://github.com/3DTHNeal/drillcore/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 package-dir = { "" = "tools" }
-# assay is the general fact checker, kept here and mirrored into Pyrite by tools/mirror_assay.py. See tools/assay/__init__.py.
+# assay is the general fact checker. It and drillcore are kept here and mirrored into Pyrite by tools/mirror_assay.py.
+# See tools/assay/__init__.py.
 packages = ["drillcore", "assay"]
 
 [tool.setuptools.package-data]
