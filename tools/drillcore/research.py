@@ -66,7 +66,7 @@ VERDICT = {
     "lapsed_waiver": WARN, "unused_waiver": WARN,
     # citations: a key cited, then an entry in a Sources list and the fetching of its address
     "resolves": PASS, "unresolved": FAIL, "no_url": FAIL, "no_lender": FAIL, "unused": WARN,
-    # citations: a Sources entry whose title, authors or year its stored source doesn't bear out
+    # citations: a Sources entry whose title its stored source doesn't hold
     "entry_mismatch": WARN,
     "not_fetched": NOT_JUDGED, "fetch_failed": NOT_JUDGED, "no_text": NOT_JUDGED,
     # quotations

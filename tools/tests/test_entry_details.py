@@ -36,7 +36,7 @@ class Judging(unittest.TestCase):
         self.assertIn("may name another work, or one that doesn't exist", found[0].detail)
 
     def test_a_title_whose_words_are_there_but_not_as_written_warns(self):
-        found = entry_details.judge("", "", "Warehouse Arms That Grasp", ARTICLE)
+        found = entry_details.judge("", "", "Arms That Learn to Grasp in the Warehouse", ARTICLE)
         self.assertEqual([(f.verdict, f.part) for f in found], [("warn", "title")])
 
     def test_a_surname_or_year_the_source_lacks_warns_and_given_names_arent_judged(self):
@@ -59,6 +59,53 @@ class Judging(unittest.TestCase):
         self.assertEqual(entry_details.surnames("Roe, J., & Poe, A."), ["Roe", "Poe"])
         self.assertEqual(entry_details.surnames("Northbridge Robotics"), [])
         self.assertEqual(entry_details.surnames("Acme, Inc."), [])
+
+
+ABSTRACT = """Gratitude in adolescents: a cohort study
+Jane Roe and Al Poe
+Abstract. We followed 400 adolescents for two years and measured gratitude, well-being and social support in the
+classroom. Older adults were not studied. A randomized trial of interventions is left for later work. """ + "Filler text. " * 400 + """
+References
+Long, A., and B. White. 2020. Deep grasping for mobile manipulators. Robotics Letters 4: 1-9.
+"""
+
+
+class FoundInReview(unittest.TestCase):
+    """What adversarial review and QA found."""
+
+    def test_the_article_title_is_read_before_the_journal_in_italics(self):
+        self.assertEqual(entry_details.title_of("Kim, S. 2019. Gratitude at work. *Fictional Journal of Psychology* 4 (1): 1–9.", "2019"),
+                         "Gratitude at work")
+        self.assertEqual(entry_details.title_of("Northbridge Robotics. 2026. *Annual Report 2025.*", "2026"), "Annual Report 2025")
+        self.assertEqual(entry_details.title_of('Roe, Jane. 2024. "Arms That Learn." *Journal of Robots* 3 (1).', "2024"), "Arms That Learn")
+        self.assertEqual(entry_details.title_of("Data Office. n.d. Prices.", "n.d"), "")
+
+    def test_a_same_topic_title_whose_words_are_scattered_fails(self):
+        for title in ["Gratitude and well-being in older adults: a randomized trial",
+                      "A meta-analysis of gratitude interventions in older adults"]:
+            with self.subTest(title=title):
+                self.assertEqual([(f.verdict, f.part) for f in entry_details.judge("", "", title, ABSTRACT)], [("fail", "title")])
+
+    def test_a_title_found_only_far_from_the_start_warns(self):
+        found = entry_details.judge("", "", "Deep grasping for mobile manipulators", ABSTRACT)
+        self.assertEqual([(f.verdict, f.part) for f in found], [("warn", "title")])
+        self.assertIn("far from its start", found[0].detail)
+        self.assertEqual(entry_details.judge("", "", "Gratitude in adolescents", ABSTRACT), [])
+
+    def test_a_placeholder_page_isnt_judged_as_the_work(self):
+        found = entry_details.judge("Roe, J.", "2024", "Arms That Learn", "Just a moment... Enable JavaScript and cookies to continue")
+        self.assertEqual([(f.verdict, f.part) for f in found], [("warn", "source")])
+
+    def test_a_compound_broken_at_a_line_end_is_read_either_way(self):
+        text = "Self-\nreport measures of machine-\nlearning use, and the ware-\nhouse."
+        self.assertEqual(entry_details.judge("", "", "Self-report measures of machine-learning use", text), [])
+        self.assertEqual(entry_details.judge("", "", "The warehouse", text), [])
+
+    def test_et_al_and_full_given_names_after_an_ampersand(self):
+        self.assertEqual(entry_details.surnames("Lin, F., et al."), ["Lin"])
+        self.assertEqual(entry_details.surnames("Roe, Jane, et al."), ["Roe"])
+        self.assertEqual(entry_details.surnames("Roe, Jane, & Poe, Al"), ["Roe", "Poe"])
+        self.assertEqual(entry_details.surnames("King, Martin L., Jr."), ["King"])
 
 
 class InProof(Proofed):
@@ -88,6 +135,14 @@ class InProof(Proofed):
         found = [(r.verdict, r.item, r.detail) for r in self.results() if r.check == "entry details" and r.verdict != proof.PASS]
         self.assertEqual([(verdict, item) for verdict, item, _ in found], [("warn", "Northbridge Robotics 2025b")])
         self.assertIn("404", found[0][2])
+
+    def test_a_doi_is_matched_in_any_case(self):
+        self.keep("https://doi.org/10.5555/SAV.2020", "Unrelated page about ships, 2019.")
+        (self.ws.root / "report" / "references.md").write_text(
+            "# References\n\n- Sav, A. 2020. *Gratitude at Sea.* https://doi.org/10.5555/sav.2020.\n", encoding="utf-8")
+        self.draft("Sailors were grateful (Sav 2020).\n")
+        found = [(r.verdict, r.item) for r in self.results() if r.check == "entry details" and r.verdict != proof.PASS]
+        self.assertIn(("fail", "Sav, A 2020: Gratitude at Sea"), found)
 
     def test_an_entry_with_no_stored_source_isnt_judged(self):
         self.draft("Arms learn (Roe et al. 2024).\n")

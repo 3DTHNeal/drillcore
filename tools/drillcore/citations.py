@@ -116,21 +116,22 @@ def stored_text(con: sqlite3.Connection, url: str) -> str | None:
 
 
 def mismatch(con: sqlite3.Connection, note: str, line: int, key: str, written: str) -> Finding | None:
-    """A Sources entry whose title is nowhere in the stored text of its address (`entry_details`): the entry may
-    describe another page. A warning, since a note's entry is often the researcher's own description of a page, and
-    only the title is held here: its authors and year are the reference list's to give, which `proof` holds."""
+    """A Sources entry whose title is nowhere in the stored text of its address, by `entry_details.title_absent`'s
+    lenient test (fewer than half its describing words there): the entry may describe another page. A warning, since
+    a note's entry is often the researcher's own description of a page, and only the title is held here: authors and
+    years are the reference list's to give, which `proof` holds."""
     urls = [url for (url,) in con.execute("SELECT url FROM sources WHERE note_file=? AND line_no=? AND source_key=? AND origin='cited'"
                                           " ORDER BY id", (note, line, key))]
     texts = [(url, text) for url in urls if (text := stored_text(con, url)) is not None]
     if not texts:
         return None
-    title = references.read_entry(sourcedb.FILE_ADDRESS.sub(" ", sourcedb.URL.sub(" ", written)))[0]
+    words = sourcedb.FILE_ADDRESS.sub(" ", sourcedb.URL.sub(" ", written))
+    title = entry_details.title_of(words, references.read_entry(words)[2])
     where = ", ".join(url for url, _ in texts)
-    for finding in entry_details.judge("", "", title, "\n".join(text for _, text in texts)):
-        if finding.verdict == entry_details.FAIL:
-            return Finding(note, line, "warning", "entry_mismatch",
-                           f"The entry for {key} gives the title \"{title}\", which isn't in the stored text of {where}: "
-                           "the entry may describe another page.", key)
+    if entry_details.title_absent(title, "\n".join(text for _, text in texts)):
+        return Finding(note, line, "warning", "entry_mismatch",
+                       f"The entry for {key} gives the title \"{title}\", which isn't in the stored text of {where}: "
+                       "the entry may describe another page.", key)
     return None
 
 

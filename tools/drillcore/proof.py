@@ -116,7 +116,7 @@ from pathlib import Path
 from assay import numbers as assay_numbers
 from assay import text as assay_text
 
-from . import arithmetic, entry_details, framework, record, record_log, references, research, sessions
+from . import arithmetic, entry_details, framework, record, record_log, research, sessions
 from .drafts import HEADING, read_draft, set_aside
 from .judge import ADDRESS, BOUND_WORDS, NOTES_POLICY, Row, address, note_rows, rules, sec_companies, sec_data, sentence_at
 from .overlap import draft_files, drafts_folder, records
@@ -519,11 +519,15 @@ def check_entry_details(entries: list[Entry], con: sqlite3.Connection) -> Iterat
     """Each entry whose address has stored text, held to it: its title, its authors' surnames and its year (see
     `entry_details`). A title nowhere in the source fails; the rest are warnings. An entry whose address, with no text
     stored, answered 404 or 410 when fetched is a warning: the work may not be there, or anywhere."""
-    by_address = {address(url): url for (url,) in con.execute("SELECT url FROM documents WHERE text IS NOT NULL AND text != ''"
-                                                               " AND extractor IS NOT 'json'")}
-    gone = {address(url): status for url, status in con.execute("SELECT url, http_status FROM fetches") if status in GONE}
+    def key(url: str) -> str:
+        found = address(url)
+        return found.casefold() if found.startswith("doi.org/") else found   # A DOI is the same in any case.
+
+    by_address = {key(url): url for (url,) in con.execute("SELECT url FROM documents WHERE text IS NOT NULL AND text != ''"
+                                                           " AND extractor IS NOT 'json'")}
+    gone = {key(url): status for url, status in con.execute("SELECT url, http_status FROM fetches") if status in GONE}
     for entry in entries:
-        addresses = list(dict.fromkeys(address(match.group(0)) for match in ADDRESS.finditer(entry.text)))
+        addresses = list(dict.fromkeys(key(match.group(0)) for match in ADDRESS.finditer(entry.text)))
         stored = [by_address[found] for found in addresses if found in by_address]
         name = f"{entry.author} {entry.year}"
         if not stored:
@@ -533,7 +537,7 @@ def check_entry_details(entries: list[Entry], con: sqlite3.Connection) -> Iterat
                              f"its address answered HTTP {gone[dead]} when fetched, and no text is kept for it: the work "
                              "may not be at this address, or may not exist")
             continue
-        title = references.read_entry(ADDRESS.sub(" ", entry.text))[0]
+        title = entry_details.title_of(ADDRESS.sub(" ", entry.text), entry.year)
         text = "\n".join(con.execute("SELECT COALESCE(title, '') || char(10) || text FROM documents WHERE url=?", (url,)).fetchone()[0]
                          for url in stored)
         for finding in entry_details.judge(entry.author, entry.year, title, text):
