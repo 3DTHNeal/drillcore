@@ -19,7 +19,7 @@ ORDERS = "https://example.com/northbridge/orders.html"
 PRICES = "https://example.com/northbridge/prices.json"
 # One address of a made-up data service, given as the source of figures the service serves from many files.
 ASSETS = "https://data.example.com/api/concept/NBR/Assets.json"
-ANNUAL_PAGE = (b"<html><body><p>In thousands of dollars.</p><table><tr><th>Revenue</th><td>551,102</td></tr></table>"
+ANNUAL_PAGE = (b"<html><head><title>Annual Report 2025</title></head><body><p>In thousands of dollars.</p><table><tr><th>Revenue</th><td>551,102</td></tr></table>"
                b"</body></html>")
 PRICES_FILE = (b'{"meta": {"symbol": "NBR", "currency": "USD", "regularMarketPrice": 13.25},\n'
                b' "prices": [{"date": "2026-01-02", "close": 12.5}, {"date": "2026-01-05", "close": 12.300000190734863}],\n'
@@ -353,7 +353,8 @@ class Gathered(Kept):
         self.assertEqual(self.note_on(missing), ("the fetch failed (HTTP 404); text gathered in a browser at 2026-11-11T09:00:00Z",))
         self.assertEqual(self.note_on(silent), ("the fetch failed; text gathered in a browser at 2026-11-11T09:00:00Z",))
         self.assertEqual(references.accessed(self.con, refused), "2026-11-11")
-        self.assertEqual(citations.check(self.ws, self.con), [])
+        # The stand-in text gathered here gives no entry's title, which is a warning of its own and not this test's.
+        self.assertEqual([f for f in citations.check(self.ws, self.con) if f.kind != "entry_mismatch"], [])
 
     def test_an_address_never_fetched_gets_its_text_and_no_fetch_record(self):
         sourcedb.record_sources(self.ws, self.con)

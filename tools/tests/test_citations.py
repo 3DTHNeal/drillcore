@@ -15,7 +15,7 @@ from drillcore import citations, sourcedb, workspace
 
 ANNUAL = "https://example.com/northbridge/annual-2025.html"
 ORDERS = "https://example.com/northbridge/orders.html"
-PAGES = {ANNUAL: (200, "text/html", b"<p>Revenue 551,102</p>"), ORDERS: (200, "text/plain", b"Order book 95.4 million")}
+PAGES = {ANNUAL: (200, "text/html", b"<title>Annual Report 2025</title><p>Revenue 551,102</p>"), ORDERS: (200, "text/plain", b"Order book update. Order book 95.4 million")}
 
 
 class Citations(unittest.TestCase):
