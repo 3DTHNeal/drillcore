@@ -1,0 +1,141 @@
+# A statistics release: annual and monthly rates, core and headline, two months side by side.
+title = "Price statistics release"
+
+[sources]
+S1 = { url = "https://example.com/valmora/cpi-2025-10.html", file = "cpi-2025-10.html" }
+
+[[claims]]
+id = "headline-october"
+file = "note"
+line = "3.4% y/y in October"
+target = "3.4%"
+kind = "figure"
+errors.period = "3.1%"
+legit.per_cent = "3.4 per cent"
+
+[[claims]]
+id = "headline-september"
+file = "note"
+line = "3.1% y/y in September"
+target = "3.1%"
+kind = "figure"
+errors.period = "3.4%"
+
+[[claims]]
+id = "monthly"
+file = "note"
+line = "CPI m/m"
+target = "0.3%"
+kind = "figure"
+errors.line = "3.4%"
+
+[[claims]]
+id = "core"
+file = "note"
+line = "Core CPI"
+target = "2.9%"
+kind = "figure"
+errors.line = "3.4%"
+
+[[claims]]
+id = "food"
+file = "note"
+line = "Food prices"
+target = "4.7%"
+kind = "figure"
+errors.period = "4.2%"
+
+[[claims]]
+id = "energy"
+file = "note"
+line = "Energy prices"
+target = "6.1%"
+kind = "figure"
+errors.period = "3.8%"
+
+[[claims]]
+id = "housing"
+file = "note"
+line = "Housing costs"
+target = "3.6%"
+kind = "figure"
+errors.period = "3.5%"
+
+[[claims]]
+id = "index"
+file = "note"
+line = "Index level"
+target = "128.6"
+kind = "figure"
+
+[[claims]]
+id = "economist-quote"
+file = "note"
+line = "The chief economist said"
+target = "Energy was the largest upward contribution to the change in the annual rate"
+kind = "quote"
+errors.substitute = { find = "largest", replace = "biggest" }
+legit.curly_quotes = { find = "\"Energy was the largest upward contribution to the change in the annual rate\"", replace = "“Energy was the largest upward contribution to the change in the annual rate”" }
+
+[[claims]]
+id = "headline-change"
+file = "note"
+line = "Change in the headline rate"
+target = "+0.3pp"
+kind = "working"
+formula = "3.4 - 3.1"
+
+[[claims]]
+id = "energy-change"
+file = "note"
+line = "Change in the energy rate"
+target = "+2.3pp"
+kind = "working"
+formula = "6.1 - 3.8"
+
+[[claims]]
+id = "d-headline"
+file = "draft"
+line = "Consumer prices in Valmora"
+target = "3.4%"
+kind = "figure"
+errors.period = "3.1%"
+
+[[claims]]
+id = "d-september"
+file = "draft"
+line = "up from"
+target = "3.1%"
+kind = "figure"
+
+[[claims]]
+id = "d-core"
+file = "draft"
+line = "Core inflation"
+target = "2.9%"
+kind = "figure"
+errors.line = "3.4%"
+
+[[claims]]
+id = "d-energy"
+file = "draft"
+line = "Energy prices climbed"
+target = "6.1%"
+kind = "figure"
+errors.period = "3.8%"
+
+[[claims]]
+id = "d-food"
+file = "draft"
+line = "Food prices rose"
+target = "4.7%"
+kind = "figure"
+errors.period = "4.2%"
+
+[[claims]]
+id = "d-rate-change"
+file = "draft"
+line = "percentage points"
+target = "0.3 percentage points"
+kind = "figure"
+errors.unit = "0.3%"

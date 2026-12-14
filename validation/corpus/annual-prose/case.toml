@@ -1,0 +1,164 @@
+# Annual report prose and a selected-data table in millions; one source.
+title = "Annual report, prose and a table in millions"
+
+[sources]
+S1 = { url = "https://example.com/halvard/annual-2025.html", file = "annual-2025.html" }
+
+# Note claims, held to the source by `check`.
+
+[[claims]]
+id = "revenue-2025"
+file = "note"
+line = "| Revenue, $M |"
+target = "812.4"
+kind = "figure"
+errors.period = "760.9"
+
+[[claims]]
+id = "revenue-2024"
+file = "note"
+line = "| Revenue, $M |"
+target = "760.9"
+kind = "figure"
+
+[[claims]]
+id = "operating-income-2025"
+file = "note"
+line = "| Operating income, $M |"
+target = "96.3"
+kind = "figure"
+errors.period = "88.1"
+
+[[claims]]
+id = "net-income-2025"
+file = "note"
+line = "| Net income, $M |"
+target = "61.7"
+kind = "figure"
+errors.period = "57.2"
+
+[[claims]]
+id = "eps-2025"
+file = "note"
+line = "| Diluted EPS, $ |"
+target = "2.14"
+kind = "figure"
+errors.period = "1.98"
+
+[[claims]]
+id = "staff"
+file = "note"
+line = "Staff at year end"
+target = "4,215"
+kind = "figure"
+errors.period = "3,980"
+legit.no_separator = "4215"
+
+[[claims]]
+id = "capex"
+file = "note"
+line = "Capital expenditure"
+target = "$43.8M"
+kind = "figure"
+errors.scale = "$43.8bn"
+legit.spelled_unit = "$43.8 million"
+
+[[claims]]
+id = "dividend"
+file = "note"
+line = "proposed dividend"
+target = "$0.62"
+kind = "figure"
+legit.in_cents = "62 cents"
+
+[[claims]]
+id = "ceo-quote"
+file = "note"
+line = "The chief executive said"
+target = "We chose to invest through the downturn rather than cut our way out of it"
+kind = "quote"
+errors.substitute = { find = "invest", replace = "spend" }
+legit.curly_quotes = { find = "\"We chose to invest through the downturn rather than cut our way out of it\"", replace = "“We chose to invest through the downturn rather than cut our way out of it”" }
+
+[[claims]]
+id = "revenue-change"
+file = "note"
+line = "Revenue change"
+target = "+6.8%"
+kind = "working"
+formula = "812.4 / 760.9 - 1"
+
+[[claims]]
+id = "operating-margin"
+file = "note"
+line = "Operating margin"
+target = "11.9%"
+kind = "working"
+formula = "96.3 / 812.4"
+
+# Draft claims, held to the note by `assay`.
+
+[[claims]]
+id = "d-revenue"
+file = "draft"
+line = "grew revenue"
+target = "$812.4M"
+kind = "figure"
+errors.period = "$760.9M"
+errors.scale = "$812.4bn"
+
+[[claims]]
+id = "d-growth"
+file = "draft"
+line = "grew revenue"
+target = "6.8%"
+kind = "figure"
+legit.rounded = "7%"
+
+[[claims]]
+id = "d-operating-income"
+file = "draft"
+line = "Operating income reached"
+target = "$96.3M"
+kind = "figure"
+errors.period = "$88.1M"
+
+[[claims]]
+id = "d-margin"
+file = "draft"
+line = "Operating income reached"
+target = "11.9%"
+kind = "figure"
+legit.rounded = "12%"
+
+[[claims]]
+id = "d-net-income"
+file = "draft"
+line = "Net income was"
+target = "$61.7M"
+kind = "figure"
+errors.period = "$57.2M"
+
+[[claims]]
+id = "d-eps"
+file = "draft"
+line = "Net income was"
+target = "$2.14"
+kind = "figure"
+errors.period = "$1.98"
+
+[[claims]]
+id = "d-staff"
+file = "draft"
+line = "employees"
+target = "4,215"
+kind = "figure"
+legit.rounded = "some 4,200"
+
+[[claims]]
+id = "d-capex"
+file = "draft"
+line = "capital projects"
+target = "$43.8M"
+kind = "figure"
+legit.rounded = "$44M"

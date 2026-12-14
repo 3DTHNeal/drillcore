@@ -1,0 +1,152 @@
+# A 10-K statement of operations in thousands, three years; the note restates it in millions.
+title = "Filing table in thousands, restated in millions"
+
+[sources]
+S1 = { url = "https://example.com/corvane/10k-2025.html", file = "10k-2025.html" }
+
+[[claims]]
+id = "revenue-2025"
+file = "note"
+line = "| Net revenue |"
+target = "1,284.6"
+kind = "figure"
+support = "1,284,617"
+errors.period = "1,197.3"
+errors.scale = "1,284,617"
+legit.more_places = "1,284.62"
+
+[[claims]]
+id = "gross-profit-2025"
+file = "note"
+line = "| Gross profit |"
+target = "381.5"
+kind = "figure"
+support = "381,499"
+errors.period = "346.1"
+
+[[claims]]
+id = "operating-income-2025"
+file = "note"
+line = "| Operating income |"
+target = "168.7"
+kind = "figure"
+support = "168,739"
+errors.period = "144.2"
+
+[[claims]]
+id = "net-income-2025"
+file = "note"
+line = "| Net income |"
+target = "119.4"
+kind = "figure"
+support = "119,402"
+errors.period = "101.9"
+
+[[claims]]
+id = "net-income-2024"
+file = "note"
+line = "| Net income |"
+target = "101.9"
+kind = "figure"
+support = "101,876"
+errors.period = "90.2"
+
+[[claims]]
+id = "cash"
+file = "note"
+line = "Cash and equivalents"
+target = "$214.6M"
+kind = "figure"
+errors.period = "$187.3M"
+legit.spelled_unit = "$214.6 million"
+
+[[claims]]
+id = "debt"
+file = "note"
+line = "Long-term debt"
+target = "$450.0M"
+kind = "figure"
+errors.scale = "$450.0bn"
+legit.fewer_places = "$450M"
+
+[[claims]]
+id = "gross-margin"
+file = "note"
+line = "Gross margin FY2025"
+target = "29.7%"
+kind = "working"
+formula = "381.5 / 1284.6"
+
+[[claims]]
+id = "revenue-growth"
+file = "note"
+line = "Net revenue growth"
+target = "+7.3%"
+kind = "working"
+formula = "1284.6 / 1197.3 - 1"
+
+[[claims]]
+id = "operating-income-sum"
+file = "note"
+line = "Operating income FY2025"
+target = "$168.7M"
+kind = "working"
+formula = "381.5 - 212.8"
+errors.input = { find = "212.8", replace = "221.8" }
+
+[[claims]]
+id = "d-growth"
+file = "draft"
+line = "lifted net revenue"
+target = "7.3%"
+kind = "figure"
+
+[[claims]]
+id = "d-revenue"
+file = "draft"
+line = "Net revenue reached"
+target = "$1,284.6M"
+kind = "figure"
+errors.period = "$1,197.3M"
+errors.scale = "$1,284.6bn"
+legit.rounded_scale = "$1.28bn"
+
+[[claims]]
+id = "d-margin"
+file = "draft"
+line = "Gross margin was"
+target = "29.7%"
+kind = "figure"
+legit.rounded = "nearly 30%"
+
+[[claims]]
+id = "d-operating-income"
+file = "draft"
+line = "Operating income rose"
+target = "$168.7M"
+kind = "figure"
+errors.period = "$144.2M"
+
+[[claims]]
+id = "d-net-income"
+file = "draft"
+line = "Net income came"
+target = "$119.4M"
+kind = "figure"
+errors.period = "$101.9M"
+
+[[claims]]
+id = "d-cash"
+file = "draft"
+line = "in cash"
+target = "$214.6M"
+kind = "figure"
+errors.period = "$187.3M"
+
+[[claims]]
+id = "d-debt"
+file = "draft"
+line = "long-term debt"
+target = "$450.0M"
+kind = "figure"
+legit.fewer_places = "$450M"
