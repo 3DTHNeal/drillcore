@@ -29,7 +29,8 @@ skip = []
 #   min_sourced = 2
 
 # Notes sometimes quote a document that isn't one of their sources, such as a brief they answer. Naming it here
-# makes `drillcore check` and `drillcore quotes` leave a quotation alone when its sentence, or its table column's heading, names the document:
+# makes `drillcore check`, `drillcore quotes` and `drillcore assay` leave a quotation alone when its sentence, or its table
+# column's heading, names the document:
 #   [check.quotations]
 #   not_sources = ["brief"]
 

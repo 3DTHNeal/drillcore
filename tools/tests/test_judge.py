@@ -624,7 +624,7 @@ class Run(Judged):
         out, _, code = self.run_judge()
         self.assertEqual(code, 1)
         self.assertIn("FAIL numbers 03_bad.md:1 '$560M'", out)
-        self.assertRegex(out, r"03_bad\.md: FAIL \(1 failed, 0 warned, on numbers, titles, links\), seal [0-9a-f]{12}\n")
+        self.assertRegex(out, r"03_bad\.md: FAIL \(1 failed, 0 warned, on numbers, quotations, titles, links\), seal [0-9a-f]{12}\n")
         with (self.ws.data / judge.REPORT).open(encoding="utf-8") as report:
             rows = list(csv.DictReader(report))
         self.assertEqual({row["draft"] for row in rows}, {"01_good.md", "02_warned.md", "03_bad.md"})
@@ -647,3 +647,143 @@ class Run(Judged):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+QUOTED = """# Quoted notes
+
+Fictional, for the tests.
+
+## 1. What was said (S1)
+
+- The chief executive said "We chose to protect the margin rather than chase volume" (S1).
+
+## Gaps and cautions
+
+- A blog says the chair called it "a reckoning". Nothing confirms it.
+
+## Sources
+
+- **S1.** Northbridge Robotics. Annual report. https://example.com/northbridge/annual-2025.html
+"""
+
+
+class Quotations(Judged):
+    """Each quotation in a draft is held to the notes, read as `check` reads one in a note: word for word, with only
+    what doesn't change its meaning evened out (#30)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.ws.root / "research" / "03_quoted.md").write_text(QUOTED, encoding="utf-8")
+        sourcedb.record_sources(self.ws, self.con)
+
+    def found(self):
+        return [(r.line, r.verdict, r.item) for r in self.results("quotations") if r.line]
+
+    def test_a_quotation_the_notes_give_word_for_word_passes(self):
+        self.draft('# Draft\n\nIts chief executive said they "chose to protect the margin rather than chase volume".\n')
+        self.assertEqual(self.found(), [])
+        [summary] = self.results("quotations")
+        self.assertEqual(summary.detail, "every quotation is in the notes")
+
+    def test_quoting_may_change_the_first_letters_case_cut_words_and_use_curly_marks(self):
+        self.draft("# Draft\n\nThe chief executive said “we chose to protect the margin … volume”.\n")
+        self.assertEqual(self.found(), [])
+
+    def test_a_quotation_in_neither_the_notes_nor_a_source_fails(self):
+        self.draft('# Draft\n\nThe chief executive called it "a year of bold reinvention" (Northbridge Robotics 2026).\n')
+        [result] = [r for r in self.results("quotations") if r.line]
+        self.assertEqual((result.line, result.verdict, result.item), (3, judge.FAIL, "a year of bold reinvention"))
+        self.assertIn("not in the notes, and no source they cite has been fetched", result.detail)
+        self.assertEqual(self.results(judge.VERDICT)[0].verdict, judge.FAIL)
+        self.source(ANNUAL, "Annual report. A year of discipline.")
+        [result] = [r for r in self.results("quotations") if r.line]
+        self.assertEqual(result.verdict, judge.FAIL)
+        self.assertIn("not in the notes, nor in the text of a source they cite", result.detail)
+
+    def test_a_word_changed_fails_and_says_where_it_parts(self):
+        self.draft('# Draft\n\nThe chief executive said "We chose to protect the margin rather than chase growth".\n')
+        [result] = [r for r in self.results("quotations") if r.line]
+        self.assertEqual(result.verdict, judge.FAIL)
+        self.assertIn('it parts at "growth"', result.detail)
+
+    def test_capitals_alone_are_named(self):
+        self.draft('# Draft\n\nThe chief executive said "We chose to Protect the Margin rather than chase volume".\n')
+        [result] = [r for r in self.results("quotations") if r.line]
+        self.assertEqual(result.verdict, judge.FAIL)
+        self.assertIn("capital letters are ignored", result.detail)
+
+    def test_a_quotation_only_a_cited_source_holds_is_a_warning(self):
+        self.source(ANNUAL, "Annual report. The chief executive wrote that the year called for discipline before growth.")
+        self.draft('# Draft\n\nThe year called for "discipline before growth".\n')
+        [result] = [r for r in self.results("quotations") if r.line]
+        self.assertEqual((result.verdict, result.item), (judge.WARN, "discipline before growth"))
+        self.assertIn(f"supported by a source, not by the notes ({ANNUAL})", result.detail)
+        self.assertEqual(self.results(judge.VERDICT)[0].verdict, judge.WARN)
+
+    def test_the_gaps_approve_no_quotation(self):
+        self.draft('# Draft\n\nThe chair called it "a reckoning".\n')
+        self.assertEqual(self.found(), [(3, "fail", "a reckoning")])
+
+    def test_a_blockquote_is_a_quotation_too(self):
+        self.draft("# Draft\n\nThe chief executive wrote:\n\n> We chose to protect the margin rather than chase sales.\n")
+        self.assertEqual(self.found(), [(5, "fail", "We chose to protect the margin rather than chase sales.")])
+
+    def test_code_and_addresses_arent_quotations(self):
+        self.draft('# Draft\n\nRun `grep "bold reinvention"` to find it.\n')
+        self.assertEqual(self.found(), [])
+
+    def test_a_document_that_isnt_a_source_and_a_record_are_left_alone(self):
+        self.settings('[check.quotations]\nnot_sources = ["brief"]\n\n[drafts]\nrecords = ["Prompt log"]')
+        self.draft('# Draft\n\nThe brief asks for "a bold reinvention plan".\n\n## Prompt log\n\nI asked for "something punchy".\n')
+        self.assertEqual(self.found(), [])
+        self.assertIn("brief", judge.rules(self.ws).digestible()["not sources"])
+
+    def test_a_draft_with_no_quotation_passes_the_check(self):
+        self.draft("# Draft\n\nRevenue was $551.1M.\n")
+        [result] = self.results("quotations")
+        self.assertEqual((result.verdict, result.detail), (judge.PASS, "every quotation is in the notes"))
+
+
+class RoundingBound(Judged):
+    """A rounding passes only against a line of the notes about what the sentence says, for its period: the opposite of
+    a figure the notes give for something else, or for another year (#61). The example notes give the gross margin as
+    41.2% for 2025 and 44.9% for 2024."""
+
+    def numbers(self):
+        return [(r.verdict, r.item) for r in self.results("numbers") if r.line]
+
+    def test_a_rounding_inside_an_invented_quotation_doesnt_pass(self):
+        self.draft('# Draft\n\nThe chief executive said "we expect margins to recover to 45% next year."\n')
+        self.assertEqual(self.numbers(), [("fail", "45%")])
+        self.assertEqual([r.verdict for r in self.results("quotations") if r.line], ["fail"])
+
+    def test_a_rounding_of_a_dated_figure_isnt_one_for_the_year_ahead(self):
+        self.draft("# Draft\n\nManagement expects the gross margin to recover to 45% next year.\n")
+        self.assertEqual(self.numbers(), [("fail", "45%")])
+
+    def test_a_rounding_of_another_years_figure_doesnt_pass(self):
+        self.draft("# Draft\n\nThe gross margin was 45% in 2025.\n")
+        self.assertEqual(self.numbers(), [("fail", "45%")])
+        self.draft("# Draft\n\nThe gross margin was 45% in 2024.\n")
+        self.assertEqual(self.numbers(), [("pass", "45%")])
+        self.draft("# Draft\n\nThe gross margin was 41% in 2025, down from 45% in 2024.\n")
+        self.assertEqual(self.numbers(), [("pass", "41%"), ("pass", "45%")])
+
+    def test_a_rounding_of_a_figure_for_something_else_doesnt_pass(self):
+        self.draft("# Draft\n\nStaff turnover was 45% in 2024.\n")
+        self.assertEqual(self.numbers(), [("fail", "45%")])
+
+    def test_a_draft_tables_year_is_its_period(self):
+        self.draft("# Draft\n\n| Year | Gross margin |\n|---|---|\n| 2024 | 45% |\n| 2025 | 45% |\n")
+        self.assertEqual(self.numbers(), [("pass", "45%"), ("fail", "45%")])
+
+    def test_a_rounding_with_nothing_to_tell_it_apart_still_passes(self):
+        # No year and nothing ahead: the sentence can't be told from one about 2024, so the rounding stands.
+        self.draft("# Draft\n\nThe gross margin was about 45%.\n")
+        self.assertEqual(self.numbers(), [("pass", "45%")])
+        self.draft("# Draft\n\nIt came to 45%.\n")
+        self.assertEqual(self.numbers(), [("pass", "45%")])
+
+    def test_a_citations_year_isnt_the_sentences_period(self):
+        self.draft("# Draft\n\nThe gross margin was 45% in 2024 (Northbridge Robotics 2026).\n")
+        self.assertEqual(self.numbers(), [("pass", "45%")])

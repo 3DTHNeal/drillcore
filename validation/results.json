@@ -6,7 +6,7 @@
  "corpus": {
   "cases": 5,
   "claims": 94,
-  "variants": 371
+  "variants": 374
  },
  "tally": {
   "check": {
@@ -331,6 +331,13 @@
      "not judged": 0,
      "pass": 0
     },
+    "rounded_period": {
+     "n": 1,
+     "fail": 0,
+     "warn": 1,
+     "not judged": 0,
+     "pass": 0
+    },
     "last_digit": {
      "n": 34,
      "fail": 33,
@@ -348,6 +355,13 @@
     "transpose": {
      "n": 33,
      "fail": 33,
+     "warn": 0,
+     "not judged": 0,
+     "pass": 0
+    },
+    "rounded_line": {
+     "n": 1,
+     "fail": 1,
      "warn": 0,
      "not judged": 0,
      "pass": 0
@@ -405,24 +419,31 @@
     },
     "substitute": {
      "n": 2,
-     "fail": 0,
+     "fail": 2,
      "warn": 0,
      "not judged": 0,
-     "pass": 2
+     "pass": 0
     },
     "drop_word": {
      "n": 2,
-     "fail": 0,
+     "fail": 2,
      "warn": 0,
      "not judged": 0,
-     "pass": 2
+     "pass": 0
     },
     "swap_words": {
      "n": 2,
-     "fail": 0,
+     "fail": 2,
      "warn": 0,
      "not judged": 0,
-     "pass": 2
+     "pass": 0
+    },
+    "invented": {
+     "n": 1,
+     "fail": 1,
+     "warn": 0,
+     "not judged": 0,
+     "pass": 0
     }
    }
   }
@@ -1773,6 +1794,21 @@
    "checker": "assay",
    "claim": "d-revenue",
    "kind": "figure",
+   "variant": "rounded_period",
+   "expect": "error",
+   "line": "Halvard Pumps grew revenue to $761M in 2025, up 6.8% on the year before.",
+   "outcome": "warn",
+   "reported": [
+    "warn: numbers: $761M: number 761000000: supported by a source, not by the notes (https://example.com/halvard/annual-2025.html)"
+   ],
+   "told_apart": true,
+   "value_in_sources": true
+  },
+  {
+   "case": "annual-prose",
+   "checker": "assay",
+   "claim": "d-revenue",
+   "kind": "figure",
    "variant": "last_digit",
    "expect": "error",
    "line": "Halvard Pumps grew revenue to $812.5M in 2025, up 6.8% on the year before.",
@@ -1823,6 +1859,21 @@
    "line": "Halvard Pumps grew revenue to $812.4M in 2025, up 6.8% on the year before.",
    "outcome": "pass",
    "reported": []
+  },
+  {
+   "case": "annual-prose",
+   "checker": "assay",
+   "claim": "d-growth",
+   "kind": "figure",
+   "variant": "rounded_line",
+   "expect": "error",
+   "line": "Halvard Pumps grew revenue to $812.4M in 2025, up 12% on the year before.",
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: 12%: percent 12: not in the notes, nor in the text of a source they cite"
+   ],
+   "told_apart": true,
+   "value_in_sources": true
   },
   {
    "case": "annual-prose",
@@ -2313,9 +2364,11 @@
    "variant": "substitute",
    "expect": "error",
    "line": "Its chief executive said the company chose \"to spend through the downturn rather than cut our way out of it\".",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false
+   "outcome": "fail",
+   "reported": [
+    "fail: quotations: to spend through the downturn rather than cut our way out of it: not in the notes, nor in the text of a source they cite: the first 1 of 13 words are in the notes; it parts at \"spend\""
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -2325,9 +2378,11 @@
    "variant": "drop_word",
    "expect": "error",
    "line": "Its chief executive said the company chose \"to invest through the downturn rather cut our way out of it\".",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false
+   "outcome": "fail",
+   "reported": [
+    "fail: quotations: to invest through the downturn rather cut our way out of it: not in the notes, nor in the text of a source they cite: the first 6 of 12 words are in the notes; it parts at \"cut\""
+   ],
+   "told_apart": true
   },
   {
    "case": "annual-prose",
@@ -2337,9 +2392,11 @@
    "variant": "swap_words",
    "expect": "error",
    "line": "Its chief executive said the company chose \"to invest through the downturn rather cut than our way out of it\".",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false
+   "outcome": "fail",
+   "reported": [
+    "fail: quotations: to invest through the downturn rather cut than our way out of it: not in the notes, nor in the text of a source they cite: the first 6 of 13 words are in the notes; it parts at \"cut\""
+   ],
+   "told_apart": true
   },
   {
    "case": "price-release",
@@ -9734,9 +9791,26 @@
    "variant": "substitute",
    "expect": "error",
    "line": "The finance chief said \"Our margins recovered as input costs fell through the second half\".",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false
+   "outcome": "fail",
+   "reported": [
+    "fail: quotations: Our margins recovered as input costs fell through the second half: not in the notes, nor in the text of a source they cite: the first 6 of 11 words are in the notes; it parts at \"fell\""
+   ],
+   "told_apart": true
+  },
+  {
+   "case": "uk-comparatives",
+   "checker": "assay",
+   "claim": "d-cfo-quote",
+   "kind": "quote",
+   "variant": "invented",
+   "expect": "error",
+   "line": "The finance chief said \"We expect margins to recover to 11% next year\".",
+   "outcome": "fail",
+   "reported": [
+    "fail: numbers: 11%: percent 11: not in the notes, nor in the text of a source they cite",
+    "fail: quotations: We expect margins to recover to 11% next year: not in the notes, nor in the text of a source they cite: no run of its opening words is in the notes or a source they cite"
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -9746,9 +9820,11 @@
    "variant": "drop_word",
    "expect": "error",
    "line": "The finance chief said \"Our margins recovered as input eased through the second half\".",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false
+   "outcome": "fail",
+   "reported": [
+    "fail: quotations: Our margins recovered as input eased through the second half: not in the notes, nor in the text of a source they cite: the first 5 of 10 words are in the notes; it parts at \"eased\""
+   ],
+   "told_apart": true
   },
   {
    "case": "uk-comparatives",
@@ -9758,9 +9834,11 @@
    "variant": "swap_words",
    "expect": "error",
    "line": "The finance chief said \"Our margins recovered as input eased costs through the second half\".",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false
+   "outcome": "fail",
+   "reported": [
+    "fail: quotations: Our margins recovered as input eased costs through the second half: not in the notes, nor in the text of a source they cite: the first 5 of 11 words are in the notes; it parts at \"eased\""
+   ],
+   "told_apart": true
   }
  ]
 }
