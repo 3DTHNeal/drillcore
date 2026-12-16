@@ -195,7 +195,10 @@ class Store:
         return method + (f" at {when}" if when else "")
 
     def failed(self, url: str) -> bool:
-        """Whether an address's last fetch failed: anything but a 200 with something in it."""
+        """Whether an address's last fetch failed: anything but a 200 with something in it. A local file is imported,
+        never fetched, so it never failed so."""
+        if url.startswith(sourcedb.LOCAL):
+            return False
         row = self.con.execute("SELECT http_status, bytes FROM fetches WHERE url=?", (url,)).fetchone()
         return bool(row) and not (row[0] == 200 and row[1])
 

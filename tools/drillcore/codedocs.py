@@ -724,10 +724,10 @@ def check(text: str, code: Code) -> Report:
 # The command -------------------------------------------------------------------------------------------------------
 
 
-
 def _counted(count: int, word: str) -> str:
     """A count and what it counts, one or several: "1 claim", "2 claims"."""
     return f"{count} {word}{'' if count == 1 else 's'}"
+
 
 def run(args: argparse.Namespace) -> int:
     """Check each doc against the code. Exits 1 on a failure, or with --strict a warning, or when nothing was judged."""
