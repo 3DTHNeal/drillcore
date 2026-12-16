@@ -98,7 +98,7 @@ def parts(results: Iterable[research.Result]) -> dict[str, int]:
     lines: dict[str, set[tuple[str, int]]] = {}
     for r in results:
         verdict = r.verdict
-        if r.check in research.AGAINST_SOURCES and r.status not in research.DECLARED and verdict != research.NOT_JUDGED:
+        if research.against_sources(r) and verdict != research.NOT_JUDGED:
             found[f"{MADE_OF}judged: {r.kind}"] += 1
         if verdict in (research.WARN, research.NOT_JUDGED):
             status = f"{verdict}: {r.status}"

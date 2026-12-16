@@ -38,6 +38,18 @@ class Compare(unittest.TestCase):
         changes = history.compare(self.con, "check", found("a", "a"))
         self.assertEqual((changes.new, changes.unchanged), ([1], [0]))
 
+    def test_fixed_findings_sharing_an_identity_are_each_named(self):
+        # #75: two figures of one note, the same number and status on two lines, are one identity twice. Fixed, each
+        # is named as the last run listed it, not the first of them twice.
+        two = [history.Finding("a", "  note:4 a"), history.Finding("a", "  note:9 a")]
+        history.compare(self.con, "figures", two)
+        self.assertEqual(history.compare(self.con, "figures", []).fixed, ["  note:4 a", "  note:9 a"])
+
+    def test_the_fixed_one_of_two_is_the_one_this_run_doesnt_list(self):
+        two = [history.Finding("a", "  note:4 a"), history.Finding("a", "  note:9 a")]
+        history.compare(self.con, "figures", two)
+        self.assertEqual(history.compare(self.con, "figures", two[1:]).fixed, ["  note:4 a"])
+
     def test_each_command_is_compared_with_its_own_last_run(self):
         history.compare(self.con, "check", found("a"))
         self.assertTrue(history.compare(self.con, "figures", found("a")).first)
@@ -91,7 +103,7 @@ class Commands(Example):
         self.assertIn("first run recorded", out)
         out, _, _ = self.cli("figures")
         self.assertNotIn("not found [S1] 999.9", out)
-        self.assertRegex(out, r"unchanged since the last run, (isn't|aren't) listed")
+        self.assertRegex(out, r"unchanged since the last run (isn't|aren't) listed")
         out, _, _ = self.cli("figures", "--all")
         self.assertIn("not found [S1] 999.9", out)
 

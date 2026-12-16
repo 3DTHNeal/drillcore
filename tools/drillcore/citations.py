@@ -101,7 +101,14 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
     if status == 200 and not error:
         if is_json:
             return "warning", "no_text", f"{url} was fetched, and is JSON. {json_advice(ws, url)}"
-        return "warning", "no_text", f"{url} was fetched, but no text was read from it, so nothing can be checked against it."
+        if not fetched[2]:
+            # `fetch` kept no copy, since the page came back empty, and counts it failed: trying again may bring it.
+            return ("warning", "no_text", f"{url} answered with an empty page when fetched at {at}, so nothing can be "
+                    f"checked against it. Run `{identity.SLUG} fetch --retry-failed` to try again, or gather its text by hand "
+                    f"and run `{identity.SLUG} import-text`.")
+        return ("warning", "no_text", f"{url} was fetched, but no text was read from it, so nothing can be checked against "
+                "it. A page a script lays out shows its words only in a browser: gather its text by hand and run "
+                f"`{identity.SLUG} import-text`.")
     said = error or f"HTTP {status}"
     if status in sourcedb.REFUSED:
         return ("error", "fetch_refused", f"{url} refused the automated fetch ({said}). The refusal is recorded and nothing "
