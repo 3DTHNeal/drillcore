@@ -35,5 +35,6 @@ A tool builds its own gate from these, adding the rules particular to what it wr
 # facts a passage cites, and reads a fact's id, {#id} at the end of its line, as naming it and stating nothing. 1.8 sets
 # aside a hash, such as a commit's 314e623, as no figure, and reads a dotted name in a code span, `Flask.run`, as code
 # unless it ends as the commonest sites do. 1.9 reads "half of" as a claim, as "half the" was, and the two as one: "half
-# the URLs" is supported by evidence giving half of them.
-__version__ = "1.9.0"
+# the URLs" is supported by evidence giving half of them. 1.10 lets a policy read a figure in cents as that amount in
+# whole units too, and the measured policy does: 62 cents is $0.62, and evidence giving 30 cents supports $0.30.
+__version__ = "1.10.0"

@@ -111,8 +111,9 @@ class Fetch(Shed):
         self.assertEqual(len(self.said), 2)
 
     def test_what_was_fetched_is_skipped_and_a_failure_is_retried_only_on_request(self):
-        self.fetch_example(orders=(403, "text/html", b""))
-        self.assertEqual(self.con.execute("SELECT http_status, error FROM fetches WHERE url=?", (ORDERS,)).fetchone(), (403, "HTTP 403"))
+        # A server error, not a refusal: a site that refused this client isn't asked again even on request.
+        self.fetch_example(orders=(503, "text/html", b""))
+        self.assertEqual(self.con.execute("SELECT http_status, error FROM fetches WHERE url=?", (ORDERS,)).fetchone(), (503, "HTTP 503"))
         again = self.web({ORDERS: (200, "text/plain", b"95.4 and 67.5")})
         # The failure isn't had: it's told apart from the page kept, and tried again only when asked.
         self.assertEqual(sourcedb.fetch(self.ws, self.con, get=again, say=self.said.append),

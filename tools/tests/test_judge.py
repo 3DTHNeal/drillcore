@@ -303,9 +303,11 @@ class HowAFigureIsWritten(Judged):
     def test_a_rounding_of_the_notes_figure_passes_and_says_so(self):
         self.draft("# Draft\n\nThe arm business returned 7.4%, or about 7%.\n")
         found = [(r.verdict, r.item, r.detail) for r in self.results("numbers") if r.line]
-        self.assertEqual(found, [("pass", "7.4%", "percent 7.4: rounds 7.36%, which the notes give"), ("fail", "7%", found[1][2])])
+        # About 7% is the same figure to a whole percent, on a line about the arm business's return (#55).
+        self.assertEqual(found, [("pass", "7.4%", "percent 7.4: rounds 7.36%, which the notes give"),
+                                 ("pass", "7%", "percent 7: rounds 7.36%, which the notes give")])
         out, _, _ = self.run_judge()
-        self.assertIn("1 passed with a reason given", out)
+        self.assertIn("2 passed with a reason given", out)
 
     def test_a_rounding_on_a_line_about_this_beats_the_same_figure_on_a_line_about_something_else(self):
         # The notes give 7.4% only for staff turnover, and 7.36% for the arm business's return.
@@ -868,6 +870,77 @@ class RoundingPeriodRead(Judged):
         sourcedb.record_sources(self.ws, self.con)
         self.assertEqual(self.verdicts("Larkspur Printing's revenue grew 12%."), [("fail", "12%")])
         self.assertEqual(self.verdicts("Larkspur Printing's operating margin was 12%."), [("pass", "12%")])
+
+
+ROUNDED = """# Rounded
+
+Fictional, for the tests.
+
+## 1. Results (S1)
+
+- Revenue change: +6.8% (812.4 against 760.9).
+- Licence fee change: +6.4% (S1).
+- Order intake grew 9.2% on the year (S1).
+- Staff at year end: 4,215 (S1).
+- The proposed dividend is $0.62 per share, after an interim dividend of 30 cents (S1).
+"""
+
+
+class RoundedAsWritten(Judged):
+    """A correct rounding of a figure the notes give passes with its reason: one digit of a percentage, "7%" for 6.8%,
+    on a line about what the sentence says, and a whole number's trailing zeros after "some" or "about", "some 4,200"
+    for 4,215 (#55). Neither is taken for a figure it doesn't round, or for a line about something else."""
+
+    def setUp(self):
+        super().setUp()
+        (self.ws.root / "research" / "03_rounded.md").write_text(ROUNDED, encoding="utf-8")
+        sourcedb.record_sources(self.ws, self.con)
+
+    def verdicts(self, text):
+        self.draft("# Draft\n\n" + text + "\n")
+        return [(r.verdict, r.item) for r in self.results("numbers") if r.line]
+
+    def detail(self, text):
+        self.draft("# Draft\n\n" + text + "\n")
+        [found] = [r for r in self.results("numbers") if r.line]
+        return found.detail
+
+    def test_a_percentage_to_one_digit_rounds_the_notes_figure(self):
+        self.assertEqual(self.verdicts("Revenue grew in 2025, up 7% on the year before."), [("pass", "7%")])
+        self.assertIn("rounds 6.8%, which the notes give", self.detail("Revenue rose 7% on the year before."))
+        self.assertEqual(self.verdicts("Order intake rose about 9%."), [("pass", "9%")])
+
+    def test_a_percentage_to_one_digit_rounds_nothing_it_doesnt_round(self):
+        # 6.4% is 6% to a whole percent, not 7%.
+        self.assertEqual(self.verdicts("Licence fees rose 7%."), [("fail", "7%")])
+        self.assertEqual(self.verdicts("Revenue rose 8% on the year before."), [("fail", "8%")])
+
+    def test_a_percentage_to_one_digit_needs_a_line_about_what_its_sentence_says(self):
+        # 6.8% is the revenue change: a sentence about turnover, or about nothing it names, isn't held to it.
+        self.assertEqual(self.verdicts("Staff turnover rose 7%."), [("fail", "7%")])
+        self.assertEqual(self.verdicts("It rose 7%."), [("fail", "7%")])
+        self.assertIn("shares no describing word", self.detail("Staff turnover rose 7%."))
+
+    def test_trailing_zeros_after_a_word_of_approximation_round(self):
+        for text in ("The company ended the year with some 4,200 employees.", "Staff numbered about 4,200 at year end.",
+                     "Staff numbered roughly 4,000 at year end."):
+            with self.subTest(text):
+                self.assertEqual([verdict for verdict, _ in self.verdicts(text)], ["pass"])
+        self.assertIn("rounds 4215, which the notes give", self.detail("The company had some 4,200 employees."))
+
+    def test_trailing_zeros_round_only_what_they_round_and_only_when_approximate(self):
+        self.assertEqual(self.verdicts("The company ended the year with some 4,300 employees."), [("fail", "4,300")])
+        # Written without a word of approximation, 4,200 is read as written, to the unit.
+        self.assertEqual(self.verdicts("The company ended the year with 4,200 employees."), [("fail", "4,200")])
+        # A word that gives a direction says more than a rounding: 4,215 isn't nearly 4,200.
+        self.assertEqual(self.verdicts("The company ended the year with nearly 4,200 employees."), [("fail", "4,200")])
+        self.assertEqual(self.verdicts("Licence fees came to some 4,200."), [("fail", "4,200")])
+
+    def test_a_figure_in_cents_is_the_notes_figure_in_whole_units(self):
+        # A figure the notes hold passes with nothing to say.
+        self.assertEqual(self.verdicts("The proposed dividend is 62 cents per share."), [])
+        self.assertEqual(self.verdicts("The interim dividend was $0.30."), [])
+        self.assertEqual(self.verdicts("The proposed dividend is 63 cents per share."), [("fail", "63 cents")])
 
 
 class QuotationsRead(Judged):

@@ -88,6 +88,13 @@ class InAPeriod(unittest.TestCase):
         with self.assertRaises(formula.Undefined):
             find("Revenue, prior")
 
+    def test_prior_counts_a_split_year_back(self):
+        # A UK March year-end's "2025/26" is a year of its own, and the one before it is "2024/25".
+        notes = (("a.md", "| Item | 2025/26 | 2024/25 |\n|---|---|---|\n| Revenue, \u00a3m | 700.0 | 642.8 |\n"),)
+        period = stated.reference("Revenue 2025/26").period
+        self.assertEqual(find("Revenue", notes=notes, period=period, in_period=True), "700.0")
+        self.assertEqual(find("Revenue, prior", notes=notes, period=period, in_period=True), "642.8")
+
 
 if __name__ == "__main__":
     unittest.main()

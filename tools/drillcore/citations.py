@@ -21,6 +21,11 @@ One thing about the address is the citation's own business: whether anything is 
 dead, and `check` fails its citation (`source_gone`). One failure alone could be a site's passing fault, a timeout or a
 server error says nothing about the page, and a refusal says only that the site won't serve this client: those stay
 not judged. A page whose text was gathered by hand is no failure at all.
+
+Only an address read exactly as the note writes it is held to being there (`as_written`): not one this read out of a
+note's words, as a filing's note page from "R18", nor one changed on the way, as a viewer's address read as the file's,
+or cut where a parenthesis it opens can't be closed. And a key is dead only when every address its entry gives is: one
+whose original is gone but whose archived copy, written beside it, has text, or may yet, still stands (`examine`).
 """
 import argparse
 import re
@@ -86,8 +91,7 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
     whether fetched or gathered by hand."""
     if con.execute("SELECT 1 FROM documents WHERE url=? AND text_chars > 0", (url,)).fetchone():
         return None
-    fetched = con.execute("SELECT http_status, error, raw_path, error_kind, failed_since, fetched_at FROM fetches WHERE url=?",
-                          (url,)).fetchone()
+    fetched = con.execute("SELECT http_status, error, raw_path FROM fetches WHERE url=?", (url,)).fetchone()
     is_json = bool(fetched and fetched[2] and fetched[2].endswith(".json"))
     if url.startswith(sourcedb.LOCAL):
         if fetched is None:
@@ -97,30 +101,65 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
         return "warning", "no_text", f"{url} was imported, but no text was read from it, so nothing can be checked against it."
     if fetched is None:
         return "error", "not_fetched", f"{url} hasn't been fetched. Run `{identity.SLUG} fetch`."
-    status, error, _, kind, since, at = fetched
+    status, error, _ = fetched
     if status == 200 and not error:
         if is_json:
             return "warning", "no_text", f"{url} was fetched, and is JSON. {json_advice(ws, url)}"
-        return "warning", "no_text", f"{url} was fetched, but no text was read from it, so nothing can be checked against it."
+        if not fetched[2]:
+            # `fetch` kept no copy, since the page came back empty, and counts it failed: trying again may bring it.
+            return ("warning", "no_text", f"{url} answered with an empty page, so nothing can be "
+                    f"checked against it. Run `{identity.SLUG} fetch --retry-failed` to try again, or gather its text by hand "
+                    f"and run `{identity.SLUG} import-text`.")
+        return ("warning", "no_text", f"{url} was fetched, but no text was read from it, so nothing can be checked against "
+                "it. A page a script lays out shows its words only in a browser: gather its text by hand and run "
+                f"`{identity.SLUG} import-text`.")
     said = error or f"HTTP {status}"
     if status in sourcedb.REFUSED:
         return ("error", "fetch_refused", f"{url} refused the automated fetch ({said}). The refusal is recorded and nothing "
                 f"is tried in its place: open it yourself, or gather its text by hand and run `{identity.SLUG} import-text`.")
-    if kind in sourcedb.DEAD:
-        gave = "no such host" if kind == "no_such_host" else f"HTTP {status}"
-        # Only an address a note writes is held to being there. One read from a note, as a filing's note page from
-        # "R18", may be the reading's mistake.
-        written = con.execute("SELECT 1 FROM sources WHERE url=? AND origin='cited'", (url,)).fetchone()
-        if written and sourcedb.confirmed_dead(kind, since, at):
-            return ("error", "source_gone", f"{url} gave {gave} when fetched at {since}, and again at {at}: nothing is at "
-                    "this address. Correct the address or cite another source. If the page opens in a browser, the site "
-                    f"answers this client so: gather its text by hand and run `{identity.SLUG} import-text`.")
-        if written:
-            return ("error", "fetch_failed", f"{url} gave {gave} when fetched at {at}. If a fetch at or after "
-                    f"{sourcedb.confirm_by(since, at)} gives the same, nothing is at this address and its citation fails: "
-                    f"run `{identity.SLUG} fetch --retry-failed` then.")
+    kind, since, at = sourcedb.failure(con, url)
+    if kind in sourcedb.DEAD and as_written(con, url):
+        if sourcedb.confirmed_dead(kind, since, at):
+            return ("error", "source_gone", f"{gone_said(url, kind, status, since, at)}: nothing is at this address. Correct "
+                    "the address or cite another source. If the page opens in a browser, the site is turning this tool "
+                    f"away: gather its text by hand and run `{identity.SLUG} import-text`.")
+        return ("error", "fetch_failed", f"{gone_said(url, kind, status, None, at)}. If a fetch at or after "
+                f"{sourcedb.confirm_by(since, at)} finds the same, nothing is at this address and its citation fails: "
+                f"run `{identity.SLUG} fetch --retry-failed` then.")
     return ("error", "fetch_failed", f"{url} failed when last fetched ({said}). Run `{identity.SLUG} fetch --retry-failed` to "
             f"try again, or gather its text by hand and run `{identity.SLUG} import-text`.")
+
+
+def gone_said(url: str, kind: str | None, status: int | None, since: str | None, at: str | None) -> str:
+    """How an address was found missing, as "... answered HTTP 404 when fetched at A, and again at B", or without the
+    second time when `since` is None."""
+    answered = "named a host that didn't exist" if kind == "no_such_host" else f"answered HTTP {status}"
+    return f"{url} {answered} when fetched at {since or at}" + (f", and again at {at}" if since else "")
+
+
+def as_written(con: sqlite3.Connection, url: str) -> bool:
+    """Whether a note writes this very address, as it was fetched: in a Sources entry or line of a note, whole, with no
+    more of an address after it, and with every parenthesis it opens closed. One this read out of a note's words, as a
+    filing's note page from "R18", or changed on the way, as the SEC's viewer address read as the file's, isn't: a page
+    missing there may be the reading's mistake, not the note's."""
+    depth = 0
+    for character in url:
+        depth += {"(": 1, ")": -1}.get(character, 0)
+        if depth < 0:
+            return False
+    if depth:
+        return False
+    # The address ends there: at the line's end, a space or a closing mark, after any punctuation `clean_url` drops.
+    whole = re.compile(re.escape(url) + r"[.,;:*]*(?=$|[\s)>\"`\]#])")
+    return any(whole.search(citation or "") for (citation,) in con.execute(
+        "SELECT citation FROM sources WHERE url=? AND origin='cited'", (url,)))
+
+
+def standing(problems: dict[str, tuple[Severity, str, str] | None], origins: dict[str, str], url: str) -> bool:
+    """Whether a key could still be read at an address its entry gives: its text is held, or it's written in the note
+    and not found dead. A note page read out of the entry counts only once it has text."""
+    problem = problems.get(url)
+    return problem is None or (origins.get(url) == "cited" and problem[1] != "source_gone")
 
 
 def stored_text(con: sqlite3.Connection, url: str) -> str | None:
@@ -231,10 +270,22 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                     key in cited[other] and key not in defined[other] for other in borrowers):
                 add(name, line, "warning", "unused", f"Nothing cites {key}.", key)
 
-        for url, line, key in con.execute(
-                "SELECT url, line_no, source_key FROM sources WHERE note_file=? AND origin IN ('cited', 'r_page')"
-                " AND source_key IS NOT NULL ORDER BY id", (name,)).fetchall():
-            problem = url_problem(ws, con, url)
+        given = con.execute("SELECT url, line_no, source_key, origin FROM sources WHERE note_file=? AND origin IN ('cited', 'r_page')"
+                            " AND source_key IS NOT NULL ORDER BY id", (name,)).fetchall()
+        problems = {url: url_problem(ws, con, url) for url, *_ in given}
+        for url, line, key, _ in given:
+            problem = problems[url]
+            # A key is dead only when every address its entry gives is: an archived copy beside a gone original, with
+            # text or not yet found gone itself, keeps it standing.
+            entry = {other: origin for other, at, also, origin in given if (at, also) == (line, key) and other != url}
+            instead = [other for other in entry if standing(problems, entry, other)]
+            if problem and problem[1] == "source_gone" and instead:
+                held = [other for other in instead if problems[other] is None]
+                kind, since, at = sourcedb.failure(con, url)
+                status = con.execute("SELECT http_status FROM fetches WHERE url=?", (url,)).fetchone()[0]
+                problem = ("warning", "fetch_failed", f"{gone_said(url, kind, status, since, at)}: nothing is at this "
+                           f"address, but the entry gives {key} another, {(held or instead)[0]}, "
+                           + ("which is read instead." if held else "which is read once it has text."))
             if problem:
                 add(name, line, *problem, key=key)
     return found, sorted(findings, key=lambda finding: (finding.note, finding.line, finding.severity))

@@ -553,6 +553,48 @@ class SpacedThousands(unittest.TestCase):
                          errors_as_they_were("Draft", "Orders of 58,000.", "orders of 58 000", "there"))
 
 
+class Cents(unittest.TestCase):
+    """A figure in cents is the same amount in whole units: 62 cents is $0.62, under a policy that reads cents (#74)."""
+
+    def flagged(self, body: str, known: str, policy: Policy = MEASURED) -> list[str]:
+        return [found.text for found in numbers.number_findings(body, known, policy)]
+
+    def test_a_figure_in_cents_is_found_in_whole_units(self):
+        for body, known in (("The dividend is 62 cents per share.", "a final dividend of $0.62 per share"),
+                            ("A dividend of 125 cents.", "a dividend of $1.25"), ("A 62¢ dividend.", "a dividend of $0.62"),
+                            ("A 62-cent dividend.", "a dividend of $0.62"), ("One cent: 1 cent.", "a fee of $0.01"),
+                            # As written, too, as a bare 62 always supported it.
+                            ("The dividend is 62 cents.", "a dividend of 62 cents"), ("The dividend is 62 cents.", "62")):
+            with self.subTest(body):
+                self.assertEqual(self.flagged(body, known), [])
+
+    def test_whole_units_are_found_in_cents(self):
+        for body, known in (("The dividend is $0.30 a share.", "a dividend of 30 cents a share"),
+                            ("The dividend is $0.3 a share.", "30¢ a share"), ("A dividend of $1.25.", "125 cents")):
+            with self.subTest(body):
+                self.assertEqual(self.flagged(body, known), [])
+
+    def test_another_amount_is_still_flagged(self):
+        self.assertEqual(self.flagged("The dividend is 63 cents.", "a dividend of $0.62"), ["63 cents"])
+        self.assertEqual(self.flagged("The dividend is $0.31.", "a dividend of 30 cents"), ["$0.31"])
+        self.assertEqual(self.flagged("The dividend is $0.062.", "a dividend of 62 cents"), ["$0.062"])
+        [found] = numbers.number_findings("The dividend is 63 cents.", "a dividend of $0.62", MEASURED)
+        self.assertEqual((found.kind, found.value, found.text), ("number", "63 cents", "63 cents"))
+        # A cents figure isn't shifted in scale: 62 cents isn't $620 in a table in thousands.
+        self.assertEqual(self.flagged("A fee of 62 cents.", "In thousands. Fees 0.00062"), ["62 cents"])
+
+    def test_a_percentage_is_no_cents(self):
+        self.assertEqual([q.kind for q in numbers.quantities("12 per cent and 5 percent", MEASURED)], ["percent", "percent"])
+        self.assertEqual(self.flagged("Up 62 per cent.", "a dividend of $0.62"), ["62 per cent"])
+
+    def test_the_exact_policy_reads_as_before(self):
+        self.assertFalse(EXACT.cents)
+        self.assertTrue(MEASURED.cents)
+        self.assertEqual(numbers.number_errors("Draft", "A dividend of 62 cents.", "a dividend of $0.62", "there", EXACT),
+                         errors_as_they_were("Draft", "A dividend of 62 cents.", "a dividend of $0.62", "there"))
+        self.assertEqual([(q.value, q.text) for q in numbers.quantities("62 cents", EXACT)], [("62", "62")])
+
+
 if __name__ == "__main__":
     unittest.main()
 

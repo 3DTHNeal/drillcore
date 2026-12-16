@@ -646,7 +646,7 @@
 
   function sourceMeta(source) {
     const good = ["fetched", "gathered by hand", "imported file"].includes(source.status);
-    const bad = ["refused", "failed"].includes(source.status);
+    const bad = ["refused", "gone", "failed"].includes(source.status);
     return el("div", { class: "src-meta" },
       el("span", { class: `status${good ? " ok" : bad ? " bad" : ""}`, text: source.status }),
       webAddress(source.url)
