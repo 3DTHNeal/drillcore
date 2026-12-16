@@ -120,6 +120,24 @@ class Claims(Reviewed):
         self.assertEqual(missing.views[0].hits, ())
         self.assertIn("doesn't hold", missing.views[0].said)
 
+    def test_a_rows_own_key_with_no_address_isnt_set_beside_its_headings_source(self):
+        (self.note.parent / "02_peers.md").write_text(
+            "# Peers\n\n## Rivals (S1)\n\n- Rival revenue was $812.4M in 2025 (S2).\n\n"
+            f"## Sources\n\n- **S1.** Annual report. {ANNUAL}\n- **S2.** See the annual report.\n", encoding="utf-8")
+        found = self.gathered()
+        claims = [c for c in found.claims if c.note == "02_peers.md" and c.check == "numbers"]
+        self.assertEqual([(c.line_no, c.keys, c.verdict) for c in claims], [(5, ("S2",), research.NOT_JUDGED)])
+        self.assertEqual(claims[0].views, [])  # Not the annual report, which the row doesn't cite.
+        self.assertIn("no address", claims[0].detail)
+
+    def test_a_working_on_a_row_not_marked_as_worked_out_is_a_notice_without_a_working(self):
+        (self.note.parent / "02_worked.md").write_text("# Worked\n\n## Worked out\n\n- Growth: +6.9% (812.4 against 760.9).\n",
+                                                       encoding="utf-8")
+        found = self.gathered()
+        notice = self.claim(found, "arithmetic", "+6.9% (812.4 against 760.9)")
+        self.assertEqual((notice.status, notice.verdict, notice.working), ("not_recomputed", research.NOT_JUDGED, None))
+        self.assertIn("not recomputed", notice.detail)
+
     def test_a_passing_citation_is_a_link_not_a_claim(self):
         found = self.gathered()
         self.assertFalse([c for c in found.claims if c.check == "citations"])

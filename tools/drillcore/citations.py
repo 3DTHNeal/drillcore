@@ -10,7 +10,8 @@ from the note whose file name starts with 04.
 Not every capital letter and number is a key: "Q3" is a quarter, "R18" a filing's note page and "F370" a printer. A
 word counts as a key only when its letters are those of a key the note can use, from its own Sources list or the one it
 borrows from, or are "S", the letter the usual `- **S1.**` uses. A note with no Sources list to use can only be citing
-another note's keys, so for it the letters of every key the workspace's notes define count.
+another note's keys, so for it the letters of every key the workspace's notes define count. `sourcedb.key_families`
+gives these, and every other check reads a line's keys the same way (`sourcedb.cited_keys`).
 
 `drillcore citations` reports every problem here. `drillcore check` reports the same, but holds a source that hasn't
 been fetched, or whose fetch failed, was refused or gave no text, as not judged rather than failed: there, a citation
@@ -32,8 +33,6 @@ from . import entry_details, identity, references, sourcedb, waivers
 from .workspace import Workspace
 
 Severity = Literal["error", "warning"]
-LETTERS = re.compile(r"[A-Z]+")
-USUAL_LETTERS = "S"
 # Another note's list, named outright: "file 04 sources S41, S44" or "file 04 source S41".
 ELSEWHERE = re.compile(r"\bfile (\d{2}) sources? ((?:[A-Z]{1,2}\d{1,3}[a-z]?(?:,\s*|\s+and\s+)?)+)")
 
@@ -70,11 +69,6 @@ def entries(path: Path) -> list[tuple[int, str]]:
         if listed:
             found.append((line_no, listed.group(1)))
     return found
-
-
-def letters(key: str) -> str:
-    match = LETTERS.match(key)
-    return match.group(0) if match else ""
 
 
 def json_advice(ws: Workspace, url: str) -> str:
@@ -172,7 +166,7 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
     defined = {name: {key for _, key in found} for name, found in listed.items()}
     addresses = sourcedb.keys_by_note(con, names, borrows)
     by_number = {name.split("_", 1)[0]: name for name in names}
-    every_letter = {letters(key) for keys in defined.values() for key in keys}
+    families = sourcedb.key_families(paths, borrows)
     cited: dict[str, set[str]] = {name: set() for name in names}
     # Keys another note cites from this one by naming it: "file 01 sources S2".
     named_from: dict[str, set[str]] = {name: set() for name in names}
@@ -188,7 +182,6 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
         if lender and lender not in defined:
             add(name, 0, "error", "no_lender", f"The workspace says this note borrows source keys from {lender}, which isn't a note here.")
         usable = defined[name] | defined.get(lender, set())
-        families = {USUAL_LETTERS} | ({letters(key) for key in usable} if usable else every_letter)
         for line_no, row in sourcedb.note_body(path):
             text = sourcedb.URL.sub(" ", row)
             for elsewhere in ELSEWHERE.finditer(text):
@@ -209,7 +202,7 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                     found.append(Citation(name, line_no, key, "resolves", f"{len(addresses[name][key])} address(es)", row))
                 elif key in usable:
                     found.append(Citation(name, line_no, key, "no_url", "the Sources list names it without an address", row))
-                elif letters(key) in families:
+                elif sourcedb.key_letters(key) in families[name]:
                     found.append(Citation(name, line_no, key, "no_entry", "no Sources list this note can use names it", row))
                     elsewhere_too = sorted(other for other in defined if other != name and key in defined[other])
                     hint = (f" {', '.join(elsewhere_too)} defines it; if this note means that one, say so under [notes.borrows]."

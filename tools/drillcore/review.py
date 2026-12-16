@@ -980,7 +980,8 @@ class Builder:
         raw = self.raw(r.note, r.line_no)
         worked = self.workings.get((r.note, r.line_no, squeeze(r.item)))
         claim = self.claim(r, working_place(raw, r.item, worked.stated if worked else ""))
-        if worked:
+        # A working on a row the notes don't say was worked out wasn't worked: its detail says so, and nothing more.
+        if worked and worked.status != "unmarked":
             claim.working = {"gives": worked.shown(), "stated": worked.stated, "working": worked.detail,
                              "inputs": [{"text": text, "claims": []} for text in worked.inputs], "traced": False}
             claim.suggestion = working_suggestion(raw, r.line_no, worked)

@@ -111,7 +111,7 @@ class Rows(unittest.TestCase):
     def test_which_rows_are_worked_out(self):
         text = "\n".join([
             "# Notes",                                              # 1
-            "- Unmarked: -3.9% (551.1 against 572.5).",             # 2  not worked out: skipped
+            "- Unmarked: -3.9% (551.1 against 572.5).",             # 2  not worked out: not recomputed, and said so
             "- Derived: -3.9% (551.1 against 572.5).",              # 3  marked on the row
             "",                                                     # 4
             "COMPUTED from the table above:",                       # 5
@@ -129,11 +129,40 @@ class Rows(unittest.TestCase):
             "## Sources",                                           # 17
             "- **S1.** Derived: 5.0 (= 1 + 1). https://example.com/a(1).html",  # 18 skipped
         ])
-        self.assertEqual(verdicts(text), [(3, "wrong", "-3.9%"), (7, "ok", "-3.7%"), (8, "unparsed", ""),
+        self.assertEqual(verdicts(text), [(2, "unmarked", "-3.9%"), (3, "wrong", "-3.9%"), (7, "ok", "-3.7%"), (8, "unparsed", ""),
                                           (16, "ok", "-3.7%"), (16, "ok", "71%")])
 
     def test_a_url_in_a_row_is_not_read_as_a_working(self):
         self.assertEqual(one("- Implied: 4.0% (= 2% * 2) https://example.com/x/12.5(3).html").status, "ok")
+
+    def test_a_row_shaped_like_a_working_but_not_marked_is_said_to_be_not_recomputed(self):
+        text = "\n".join([
+            "# Notes",                                                    # 1
+            "## 2. Worked out",                                           # 2  no marker in the heading
+            "- Growth: +6.9% (812.4 against 760.9).",                     # 3  wrong, but not recomputed
+            "- Share: 70.8% (67.5 of 95.4).",                             # 4
+            "- Gap: $27.0M (= 95.4 - 67.5).",                             # 5
+            "- CAGR: 4.1% (from 450.0 to 551.1 over 5 years).",           # 6
+            "| Revenue | $551.1M (551.1 against 572.5) |",                # 7  a table row, a working it can't read
+            "- Revenue was $551.1M (S1).",                                # 8  brackets, but no working
+            "- Revenue was $551.1M (2025), up from 2024 (restated).",     # 9
+            "Prose: growth was +6.9% (812.4 against 760.9).",             # 10 prose isn't a row
+            "- Revenue rose 4.0% (from 2024 to 2025) (S1).",              # 11 years a change is over
+            "- Staff 1,757 (2025 against 2024).",                         # 12
+        ])
+        found = arithmetic.check_text("n.md", text)
+        self.assertEqual([(r.line, r.status, r.item) for r in found], [
+            (3, "unmarked", "+6.9% (812.4 against 760.9)"), (4, "unmarked", "70.8% (67.5 of 95.4)"),
+            (5, "unmarked", "$27.0M (= 95.4 - 67.5)"), (6, "unmarked", "4.1% (from 450.0 to 551.1 over 5 years)"),
+            (7, "unmarked", "$551.1M (551.1 against 572.5)")])
+        # Nothing was worked out, so nothing is said of whether it holds: it's a notice, never a verdict.
+        self.assertEqual({(r.computed, r.why) for r in found}, {(None, "")})
+        self.assertIn("COMPUTED", found[0].detail)
+        self.assertIn("not recomputed", found[0].detail)
+        # Marked, the same rows are recomputed, and the wrong one is wrong.
+        marked = arithmetic.check_text("n.md", text.replace("## 2. Worked out", "## 2. Worked out (COMPUTED)"))
+        self.assertEqual([(r.line, r.status) for r in marked if r.line < 8],
+                         [(3, "wrong"), (4, "ok"), (5, "wrong"), (6, "ok"), (7, "unparsed")])
 
 
 class Equations(unittest.TestCase):
@@ -351,6 +380,20 @@ class Workspaces(unittest.TestCase):
             (notes / "a.md").write_text(note.replace("28.4", "27.9"), encoding="utf-8")
             with contextlib.closing(sqlite3.connect(":memory:")) as con, contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(arithmetic.run(workspace.Workspace(Path(folder)), con, argparse.Namespace()), 0)
+
+    def test_the_command_says_which_rows_it_didnt_recompute_and_doesnt_fail_on_them(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            notes = Path(folder) / "research"
+            notes.mkdir()
+            (notes / "a.md").write_text("# Fictional\n\n## Worked out\n\n- Off: +6.9% (812.4 against 760.9).\n", encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.closing(sqlite3.connect(":memory:")) as con, contextlib.redirect_stdout(out):
+                code = arithmetic.run(workspace.Workspace(Path(folder)), con, argparse.Namespace())
+            printed = out.getvalue()
+            self.assertEqual(code, 0)
+            self.assertIn("a.md:5  unmarked  +6.9% (812.4 against 760.9)", printed)
+            self.assertIn("not recomputed", printed)
+            self.assertIn("0 ok, 0 wrong, 0 unparsed, 1 unmarked", printed)
 
 
 RESULTS = """# Fictional
