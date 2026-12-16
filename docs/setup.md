@@ -260,8 +260,9 @@ A PDF fetched by an earlier version was read without its pages, so a page pinpoi
 |---|---|
 | `This is the example that ships with Drillcore` | Nothing names your workspace. Run `drillcore init <folder> --use`, or set `DRILLCORE_HOME`. |
 | `Python found a different package named assay` | An earlier setup installed the assay from Pyrite. `python -m pip uninstall pyrite-jobs`, then `python -m pip install -e .` |
-| `fetched 0, failed N` | The reason is printed for each. A refusal stays recorded; gather that page by hand and run `import-text`. `fetch --retry-failed` tries the rest again; a 404, 410 or missing host it meets again an hour or more after the first fails the citation in `check`. |
-| `N failed earlier` | Those addresses failed on an earlier run, and `fetch` doesn't try them again by itself. `fetch --retry-failed` does; for a site that refuses, gather the page by hand and run `import-text`. |
+| `fetched 0, failed N` | The reason is printed for each. `fetch --retry-failed` tries them again; a 404, 410 or missing host it meets again an hour or more after the first fails the citation in `check`. |
+| `N failed earlier` | Those addresses failed on an earlier run, and `fetch` doesn't try them again by itself. `fetch --retry-failed` does. |
+| `refused N`, `N refused earlier` | Those sites refused this client (401, 403, 429 or 451). The refusal is recorded and they aren't asked again, `--retry-failed` or not: open each page yourself, save its text, and run `import-text`. |
 | `Some figures cite a source with no text yet` | Run `fetch`, or `import-text` for pages gathered by hand. |
 | `Nothing in the notes was judged against a source` | No row cites a source whose text was fetched. Cite a key on each row with a figure, then run `sources` and `fetch`. |
 | `... was fetched, and is JSON` | If the notes take figures from that file itself, list its address under `[sources] read_json` in `workspace.toml` and run `fetch`. Otherwise leave it: `claims` checks figures a data service tags. |

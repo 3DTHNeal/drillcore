@@ -4,7 +4,7 @@ compare the notes with them.
 - `record_sources` reads the notes and records every URL they cite, with the source key that cites it.
 - `fetch` downloads each cited URL once, keeps the raw bytes, and extracts the text. A JSON body is kept, and read as
   text only when the workspace lists its address under `[sources] read_json` (see `json_text`). A failure is kept with
-  its kind and since when the address has failed so (`failure_kind`, `confirmed_dead`).
+  its kind and since when the address has failed so (`failure_kind`, `confirmed_dead`, `failure`).
 - `import_file` keeps a local file with no public address, named in a Sources entry as `file:deck.pdf`, the same way.
 - `load_sec` loads the SEC's structured facts and filing lists for the companies the workspace names.
 - `check_figures` looks for each number in the notes in the text of the source its row cites.
@@ -30,6 +30,7 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -64,9 +65,16 @@ CREATE TABLE IF NOT EXISTS sources (
 );
 CREATE TABLE IF NOT EXISTS fetches (
     url TEXT PRIMARY KEY, final_url TEXT, http_status INTEGER, content_type TEXT, bytes INTEGER,
-    sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT,
-    error_kind TEXT,               -- a failure's kind (`failure_kind`): gone | no_such_host | refused | failed
-    failed_since TEXT              -- when the address first failed so, unbroken by any other answer
+    sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT
+);
+-- What an address's last fetch came to when it failed. A table of its own, so `fetches` keeps the nine columns an older
+-- version, or Pyrite's mirror of this one, writes a fetch as. A row stands only for the fetch made at its fetched_at:
+-- once a fetch it didn't see replaces that one, the row says nothing (`failure`).
+CREATE TABLE IF NOT EXISTS fetch_failures (
+    url TEXT PRIMARY KEY,
+    kind TEXT,                     -- `failure_kind`: gone | no_such_host | refused | failed
+    since TEXT,                    -- when the address first failed so, unbroken by any other answer
+    fetched_at TEXT                -- the fetch this is about, as `fetches` records it
 );
 CREATE TABLE IF NOT EXISTS local_files (
     address TEXT PRIMARY KEY,      -- file:deck.pdf, as a Sources entry names it
@@ -117,8 +125,11 @@ CREATE TABLE IF NOT EXISTS xbrl_claims (
 """
 
 # Columns added to a table after a workspace may have made it, as (table, column). `connect` adds any that's missing.
-ADDED_COLUMNS = (("note_figures", "detail"), ("fetches", "error_kind"), ("fetches", "failed_since"))
-URL = re.compile(r"https?://[^\s)>\"`\]]+")
+ADDED_COLUMNS = (("note_figures", "detail"),)
+# A web address as a note writes it. It ends at a space or a closing mark, but keeps parentheses it opens and closes, as
+# in https://en.wikipedia.org/wiki/Northbridge_(company), so one written inside parentheses or a Markdown link still ends
+# before the parenthesis that closes them.
+URL = re.compile(r"https?://(?:[^\s()>\"`\]]|\([^\s()>\"`\]]*\)|\()+")
 # A file with no public address, such as a PDF from a data room or an email, named in a Sources entry as `file:deck.pdf`.
 # Its bytes come from `drillcore import-file`, never from a fetch.
 LOCAL = "file:"
@@ -328,7 +339,7 @@ def http_get(url: str) -> Response:
     except urllib.error.HTTPError as refused:
         return refused.code, refused.headers.get("Content-Type", "") if refused.headers else "", url, b"", f"HTTP {refused.code}"
     except (OSError, ValueError) as failed:  # timeouts, DNS, TLS, resets, a malformed address
-        missing = NO_SUCH_HOST if no_such_host(failed) else ""
+        missing = NO_SUCH_HOST if no_such_host(failed) and host_missing(url) else ""
         return None, "", url, b"", f"{missing}{type(failed).__name__}: {failed}"
 
 
@@ -347,11 +358,67 @@ CONFIRM_AFTER = timedelta(hours=1)
 
 
 def no_such_host(failed: BaseException) -> bool:
-    """Whether a fetch failed because the name server said its host doesn't exist. A lookup that failed for now, or any
-    other failure, isn't that."""
+    """Whether a fetch failed because a name server said a host doesn't exist. A lookup that failed for now, or any
+    other failure, isn't that. Which host it was, the address's own, a redirect's or a proxy's, is `host_missing`'s
+    question."""
     reason = getattr(failed, "reason", failed)
     nonexistent = getattr(socket, "EAI_NONAME", None)
     return isinstance(reason, socket.gaierror) and nonexistent is not None and reason.errno == nonexistent
+
+
+# How long a lookup of a host name may take, in seconds, before it's taken to have told nothing.
+LOOKUP_TIMEOUT = 5.0
+
+
+def lookup(host: str, timeout: float | None = None) -> bool | None:
+    """Whether a host name resolves: True when it does, False when the name server says it doesn't exist, and None when
+    the lookup failed some other way or took longer than `timeout` seconds (`LOOKUP_TIMEOUT`). The system's resolver
+    takes no timeout, so the lookup runs on a thread of its own, and one that hangs is left to end by itself. Only the
+    name is looked up; nothing is fetched."""
+    answer: list[bool | None] = []
+    nonexistent = getattr(socket, "EAI_NONAME", None)
+
+    def ask() -> None:
+        try:
+            socket.getaddrinfo(host, None)
+            answer.append(True)
+        except socket.gaierror as failed:
+            answer.append(False if nonexistent is not None and failed.errno == nonexistent else None)
+        except (OSError, UnicodeError, ValueError):
+            answer.append(None)
+
+    asking = threading.Thread(target=ask, name=f"lookup {host}", daemon=True)
+    asking.start()
+    asking.join(LOOKUP_TIMEOUT if timeout is None else timeout)
+    return answer[0] if answer else None
+
+
+def opener_proxies() -> dict[str, str]:
+    """The proxies `OPENER` was made with, by scheme, as the system named them then."""
+    found: dict[str, str] = {}
+    for handler in getattr(OPENER, "handlers", []):
+        if isinstance(handler, urllib.request.ProxyHandler):
+            found.update(getattr(handler, "proxies", {}))
+    return found
+
+
+def proxied(url: str) -> bool:
+    """Whether a fetch of a web address goes through a proxy, as the system names one for its scheme, now or when this
+    started. Through a proxy, a name that doesn't resolve may be the proxy's own, as off the network it serves."""
+    parts = urllib.parse.urlparse(url)
+    proxies = {**opener_proxies(), **urllib.request.getproxies()}
+    if not any(proxies.get(scheme) for scheme in (parts.scheme, "all")):
+        return False
+    return not urllib.request.proxy_bypass(parts.hostname or "")
+
+
+def host_missing(url: str) -> bool:
+    """Whether an address's own host doesn't exist, now that a fetch of it failed for a name that didn't resolve. That
+    name may be a redirect's or a proxy's, or the name server may have failed for a moment, so only a lookup of the
+    address's host by itself saying it doesn't exist will do. Never through a proxy, whose name may be the one missing,
+    and where a lookup of the host from here says nothing of what the proxy would find."""
+    host = urllib.parse.urlparse(url).hostname
+    return bool(host) and not proxied(url) and lookup(host or "") is False
 
 
 def failure_kind(status: int | None, error: str | None) -> str:
@@ -367,36 +434,48 @@ def failure_kind(status: int | None, error: str | None) -> str:
     return "failed"
 
 
-def dns_works(con: sqlite3.Connection, host: str) -> bool:
-    """Whether host names resolve at all just now: whether the host of another address fetched before still does.
-    Offline, some systems answer every lookup as though the name didn't exist, so a host is taken to be missing only
-    while this holds. Only names are looked up; nothing is fetched."""
-    tried: set[str] = set()
-    for (url,) in con.execute("SELECT url FROM fetches WHERE http_status = 200 AND url LIKE 'http%' ORDER BY fetched_at DESC"):
-        other = urllib.parse.urlparse(url).hostname
-        if not other or other == host or other in tried:
-            continue
-        tried.add(other)
-        try:
-            socket.getaddrinfo(other, None)
-            return True
-        except (OSError, UnicodeError):
-            if len(tried) >= 3:
-                break
-    return False
+# How many hosts `dns_works` looks up before it takes names not to resolve.
+HOSTS_ASKED = 3
+
+
+def dns_works(con: sqlite3.Connection, host: str, answered: frozenset[str] | set[str] = frozenset(),
+              look: bool = True) -> bool:
+    """Whether host names resolve at all just now, for a fetch that found `host` missing. Offline, some systems answer
+    every lookup as though the name didn't exist, so a host is taken to be missing only while this holds. It holds when
+    another host has answered a fetch this run (`answered`), or, with `look`, when another host the notes cite resolves:
+    first those fetched before, then the rest in the order the notes cite them, up to `HOSTS_ASKED`, each lookup given
+    `LOOKUP_TIMEOUT`. Only names are looked up; nothing is fetched."""
+    if any(other != host for other in answered):
+        return True
+    if not look:
+        return False
+    hosts = [urllib.parse.urlparse(url).hostname for (url,) in con.execute(
+        "SELECT url FROM fetches WHERE http_status = 200 AND url LIKE 'http%' ORDER BY fetched_at DESC")]
+    hosts += [urllib.parse.urlparse(url).hostname for (url,) in con.execute(
+        "SELECT url FROM sources WHERE url LIKE 'http%' ORDER BY id")]
+    others = [other for other in dict.fromkeys(hosts) if other and other != host]
+    return any(lookup(other) for other in others[:HOSTS_ASKED])
+
+
+def failure(con: sqlite3.Connection, url: str) -> tuple[str | None, str | None, str | None]:
+    """What an address's last fetch came to, as (its kind, since when the address has failed so, when it was made). The
+    kind is None for a fetch that worked, or failed in a way this version didn't record: one an older version recorded,
+    which says only its status, gives a 404 or 410 as "gone" and a refusal as "refused", seen first when it was made."""
+    row = con.execute("SELECT f.http_status, f.error, f.fetched_at, x.kind, x.since FROM fetches f LEFT JOIN fetch_failures x"
+                      " ON x.url = f.url AND x.fetched_at = f.fetched_at WHERE f.url=?", (url,)).fetchone()
+    if row is None:
+        return None, None, None
+    status, error, at, kind, since = row
+    if kind is None and (status in GONE or status in REFUSED):
+        kind, since = failure_kind(status, error), at
+    return kind, since, at
 
 
 def failing_since(con: sqlite3.Connection, url: str, kind: str, at: str) -> str:
     """Since when an address has failed as `kind`, now that a fetch at `at` failed so: since the first of an unbroken
-    run of failures of that kind, or `at`. A failure recorded before kinds were, a 404 or a refusal, has its kind read
-    from its status."""
-    row = con.execute("SELECT http_status, error, error_kind, failed_since, fetched_at FROM fetches WHERE url=?", (url,)).fetchone()
-    if row is None:
-        return at
-    status, error, before, since, fetched_at = row
-    if before is None and (status in GONE or status in REFUSED):
-        before = failure_kind(status, error)
-    return str(since or fetched_at or at) if before == kind else at
+    run of failures of that kind, or `at` (`failure`)."""
+    before, since, _ = failure(con, url)
+    return since or at if before == kind else at
 
 
 def moment(at: str | None) -> datetime | None:
@@ -777,19 +856,24 @@ def filing_documents(index_html: str, index_url: str) -> list[str]:
 def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
           get: Callable[[str], Response] | None = None, say: Callable[[str], None] = print) -> dict[str, int]:
     """Download every recorded URL that hasn't been fetched, once each. A cited filing index also brings in the
-    documents inside the filing. Returns how many were fetched, failed and skipped because they're had, and when any
-    were, how many were left because they failed before (`retry_failed` tries those again) and how many JSON sources
-    were read from a copy already kept or had their text dropped (see `sync_json`). An address whose fetch failed but
-    whose text was gathered by hand is had."""
+    documents inside the filing. Returns how many were fetched, failed, refused and skipped because they're had, and
+    when any were, how many were left because they failed before (`retry_failed` tries those again) or were refused
+    before, and how many JSON sources were read from a copy already kept or had their text dropped (see `sync_json`).
+
+    An address whose text is held, whether fetched or gathered by hand, is had, and isn't asked for again. Nor is one
+    that refused this client: the refusal stands, and its text is for gathering by hand (`import_text`)."""
     get = get or http_get
     # Whether each address tried before was fetched: answered 200 with something to keep, as the count says below.
     done = {url: bool(kept) for url, kept in con.execute("SELECT url, http_status = 200 AND bytes > 0 FROM fetches")}
     texts = {url for (url,) in con.execute("SELECT url FROM documents")}
+    refused = {url for url, status in con.execute("SELECT url, http_status FROM fetches") if status in REFUSED}
     queue = [row[0] for row in con.execute("SELECT DISTINCT url FROM sources ORDER BY id")]
     seen: set[str] = set()
     counts = {"ok": 0, "failed": 0, "skipped": 0}
-    # Whether host names resolve at all, asked once a run and only when a host is said not to exist.
+    # Whether host names resolve at all: true once any host has answered, and looked up once a run, the first time a
+    # host is said not to exist (`dns_works`).
     resolving: bool | None = None
+    answered: set[str] = set()
     position = 0
     while position < len(queue):
         url = queue[position]
@@ -805,11 +889,15 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                     "SELECT source_key FROM sources WHERE url=? AND source_key IS NOT NULL", (url,))})) or "KEY"
                 say(f"local   {url[:110]} (a file, not a web address: run `{identity.SLUG} import-file PATH --key {keys}`)")
             continue
-        if url in done and (done[url] or not retry_failed):
-            left = "skipped" if done[url] or url in texts else "failed_earlier"
+        had = done.get(url, False) or url in texts
+        if had or (url in done and (url in refused or not retry_failed)):
+            left = "skipped" if had else "refused_earlier" if url in refused else "failed_earlier"
             counts[left] = counts.get(left, 0) + 1
             continue
         status, content_type, final, body, error = get(url)
+        host = urllib.parse.urlparse(url).hostname or ""
+        if status is not None:
+            answered.add(host)
         digest = raw_path = None
         if status == 200 and body:
             ext = guess_ext(content_type, body)
@@ -826,20 +914,27 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                                     " VALUES (?,?,?,?,?,?)", (note_file, key, document, "filing_document", line_no, citation))
                     queue.append(document)
         else:
-            counts["failed"] += 1
-        at, kind, since = now(), None, None
+            left = "refused" if status in REFUSED else "failed"
+            counts[left] = counts.get(left, 0) + 1
+        at, kind = now(), None
         if not (status == 200 and body):
             kind = failure_kind(status, error)
             if kind == "no_such_host":
-                resolving = dns_works(con, urllib.parse.urlparse(url).hostname or "") if resolving is None else resolving
+                if not resolving:
+                    resolving = dns_works(con, host, answered, look=resolving is None)
                 kind = kind if resolving else "failed"
-            since = failing_since(con, url, kind, at)
-        con.execute("INSERT OR REPLACE INTO fetches(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error, error_kind,"
-                    " failed_since) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (url, final, status, content_type, len(body), digest, raw_path, at, error, kind, since))
+            con.execute("INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) VALUES (?,?,?,?)",
+                        (url, kind, failing_since(con, url, kind, at), at))
+        else:
+            con.execute("DELETE FROM fetch_failures WHERE url=?", (url,))
+        con.execute("INSERT OR REPLACE INTO fetches(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error)"
+                    " VALUES (?,?,?,?,?,?,?,?,?)", (url, final, status, content_type, len(body), digest, raw_path, at, error))
         con.commit()
         if status == 200 and body:
             say(f"fetched {shown(url[:110])} ({len(body):,} bytes)")
+        elif status in REFUSED:
+            say(f"refused {shown(url[:110])} ({shown(error or f'HTTP {status}')}: recorded, and not asked again; gather its "
+                f"text by hand and run `{identity.SLUG} import-text`)")
         else:
             say(f"failed  {shown(url[:110])} ({shown(error or f'HTTP {status} with an empty body')})")
     # A JSON source listed to be read after it was fetched is read from the copy kept, and one taken off the list
