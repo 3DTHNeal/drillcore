@@ -204,16 +204,16 @@
     "clean": {
      "n": 42,
      "fail": 0,
-     "warn": 4,
+     "warn": 0,
      "not judged": 0,
-     "pass": 38
+     "pass": 42
     },
     "period": {
      "n": 27,
      "fail": 0,
-     "warn": 19,
+     "warn": 21,
      "not judged": 0,
-     "pass": 8
+     "pass": 6
     },
     "scale": {
      "n": 7,
@@ -261,22 +261,22 @@
      "n": 1,
      "fail": 0,
      "warn": 0,
-     "not judged": 1,
-     "pass": 0
+     "not judged": 0,
+     "pass": 1
     },
     "per_cent": {
      "n": 1,
      "fail": 0,
-     "warn": 1,
+     "warn": 0,
      "not judged": 0,
-     "pass": 0
+     "pass": 1
     },
     "line": {
      "n": 8,
      "fail": 0,
-     "warn": 7,
+     "warn": 5,
      "not judged": 0,
-     "pass": 1
+     "pass": 3
     },
     "superseded": {
      "n": 1,
@@ -1613,7 +1613,7 @@
    "variant": "in_cents",
    "expect": "correct",
    "line": "- The proposed dividend is 62 cents per share (S1).",
-   "outcome": "not judged",
+   "outcome": "pass",
    "reported": []
   },
   {
@@ -2528,10 +2528,8 @@
    "variant": "clean",
    "expect": "correct",
    "line": "- Headline CPI: 3.4% y/y in October 2025 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: figures: 3.4: beside full year 2025 in the source where the note says Oct 2025 (length)"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "price-release",
@@ -2543,9 +2541,9 @@
    "line": "- Headline CPI: 3.1% y/y in October 2025 (S1).",
    "outcome": "warn",
    "reported": [
-    "warn: figures: 3.1: beside full year 2025 in the source where the note says Oct 2025 (length)"
+    "warn: figures: 3.1: beside year to Sep 2025 in the source where the note says Oct 2025 (length)"
    ],
-   "told_apart": false,
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -2560,7 +2558,7 @@
    "reported": [
     "warn: figures: 3.5: in the row 'Housing', where the note's line reads 'Headline CPI: 3.5% y/y in October 2025 ( ).'"
    ],
-   "told_apart": false,
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -2601,10 +2599,8 @@
    "variant": "per_cent",
    "expect": "correct",
    "line": "- Headline CPI: 3.4 per cent y/y in October 2025 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: figures: 3.4: beside full year 2025 in the source where the note says Oct 2025 (length)"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "price-release",
@@ -2687,10 +2683,8 @@
    "variant": "clean",
    "expect": "correct",
    "line": "- Headline CPI: 3.1% y/y in September 2025 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: figures: 3.1: beside full year 2025 in the source where the note says Sep 2025 (length)"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "price-release",
@@ -2702,9 +2696,9 @@
    "line": "- Headline CPI: 3.4% y/y in September 2025 (S1).",
    "outcome": "warn",
    "reported": [
-    "warn: figures: 3.4: beside full year 2025 in the source where the note says Sep 2025 (length)"
+    "warn: figures: 3.4: beside year to Oct 2025 in the source where the note says Sep 2025 (length)"
    ],
-   "told_apart": false,
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -2734,7 +2728,7 @@
    "reported": [
     "warn: figures: 3.6: in the row 'Housing', where the note's line reads 'Headline CPI: 3.6% y/y in September 2025 ( ).'"
    ],
-   "told_apart": false,
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -2840,11 +2834,9 @@
    "variant": "line",
    "expect": "error",
    "line": "- CPI m/m, seasonally adjusted: 3.4% in October 2025 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: figures: 3.4: beside full year 2025 in the source where the note says Oct 2025 (length)"
-   ],
-   "told_apart": true,
+   "outcome": "pass",
+   "reported": [],
+   "told_apart": false,
    "value_in_sources": true
   },
   {
@@ -2969,10 +2961,8 @@
    "variant": "clean",
    "expect": "correct",
    "line": "- Core CPI: 2.9% y/y in October 2025 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: figures: 2.9: beside full year in the source where the note says Oct 2025 (length)"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "price-release",
@@ -2982,10 +2972,8 @@
    "variant": "line",
    "expect": "error",
    "line": "- Core CPI: 3.4% y/y in October 2025 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: figures: 3.4: beside full year 2025 in the source where the note says Oct 2025 (length)"
-   ],
+   "outcome": "pass",
+   "reported": [],
    "told_apart": false,
    "value_in_sources": true
   },
@@ -3398,7 +3386,7 @@
    "line": "- Housing costs: 3.1% y/y in October 2025 (S1).",
    "outcome": "warn",
    "reported": [
-    "warn: figures: 3.1: beside full year 2025 in the source where the note says Oct 2025 (length)"
+    "warn: figures: 3.1: beside year to Sep 2025 in the source where the note says Oct 2025 (length)"
    ],
    "told_apart": true,
    "value_in_sources": true
@@ -8816,9 +8804,11 @@
    "variant": "period",
    "expect": "error",
    "line": "- Total dividend for the year: 13.2p (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "warn",
+   "reported": [
+    "warn: figures: 13.2: beside 2024 in the source where the note says 2025 (year)"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -8967,9 +8957,11 @@
    "variant": "period",
    "expect": "error",
    "line": "- Net debt at year end: £139.5m (S1).",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "warn",
+   "reported": [
+    "warn: figures: 139.5: beside 2024 in the source where the note says 2025 (year)"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -9081,10 +9073,8 @@
    "variant": "clean",
    "expect": "correct",
    "line": "- Opening net debt for 2025: £139.5m (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: figures: 139.5: beside 2024 in the source where the note says 2025 (year)"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "uk-comparatives",

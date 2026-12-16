@@ -14,8 +14,8 @@ The interval in brackets is a 95% Wilson interval. In the summary and by class, 
 |---|---|---|---|---|---|---|
 | `check` | planted errors | 223 | 87% (76–93) | 89% (79–95) | 87% (76–93) | 0% (0–6) |
 | `check` | correct claims | 72 | 0% (0–6) | 11% (5–22) |  | 0% (0–6) |
-| `figures` | planted errors | 170 | 72% (57–84) | 89% (77–96) | 86% (73–94) | 0% (0–8) |
-| `figures` | correct claims | 51 | 0% (0–8) | 10% (4–22) |  | 2% (0–12) |
+| `figures` | planted errors | 170 | 72% (57–84) | 89% (77–96) | 89% (77–96) | 0% (0–8) |
+| `figures` | correct claims | 51 | 0% (0–8) | 0% (0–8) |  | 0% (0–8) |
 | `assay` | planted errors | 134 | 79% (63–89) | 91% (77–97) | 91% (77–97) | 0% (0–10) |
 | `assay` | correct claims | 47 | 4% (1–16) | 9% (3–22) |  | 0% (0–10) |
 
@@ -26,14 +26,14 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | Class | Checker | Variants | Claims | Caught | Flagged | Told apart |
 |---|---|---|---|---|---|---|
 | a digit wrong (figures and workings) | `check` | 162 | 54 | 98% (90–100) | 100% (93–100) | 99% (91–100) |
-| a digit wrong (figures and workings) | `figures` | 125 | 42 | 97% (86–99) | 99% (90–100) | 98% (88–100) |
+| a digit wrong (figures and workings) | `figures` | 125 | 42 | 97% (86–99) | 99% (90–100) | 99% (90–100) |
 | a digit wrong (figures and workings) | `assay` | 100 | 34 | 98% (87–100) | 99% (88–100) | 99% (88–100) |
 | a quotation's words changed | `check` | 15 | 5 | 100% (57–100) | 100% (57–100) | 100% (57–100) |
 | a quotation's words changed | `assay` | 7 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 | cites a source that doesn't hold it | `check` | 3 | 3 | 100% (44–100) | 100% (44–100) | 100% (44–100) |
 | cites a source that doesn't hold it | `figures` | 2 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 | a true figure of another period, line or date | `check` | 36 | 33 | 25% (13–42) | 33% (20–50) | 25% (13–42) |
-| a true figure of another period, line or date | `figures` | 36 | 33 | 0% (0–10) | 72% (55–85) | 64% (47–78) |
+| a true figure of another period, line or date | `figures` | 36 | 33 | 0% (0–10) | 72% (55–85) | 72% (55–85) |
 | a true figure of another period, line or date | `assay` | 20 | 20 | 0% (0–16) | 50% (30–70) | 50% (30–70) |
 | a rounding of a figure for another line or period | `assay` | 2 | 2 | 50% (9–91) | 100% (34–100) | 100% (34–100) |
 | the right digits at the wrong scale or unit | `check` | 7 | 7 | 100% (65–100) | 100% (65–100) | 100% (65–100) |
@@ -75,16 +75,16 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 
 | Claim | Variant | Expected | n | Fail | Warn | Not judged | Pass | Caught | Flagged | Told apart |
 |---|---|---|---|---|---|---|---|---|---|---|
-| figure | the claim as written | correct | 42 | 0 | 4 | 0 | 38 | 0% (0–8) | 10% (4–22) |  |
+| figure | the claim as written | correct | 42 | 0 | 0 | 0 | 42 | 0% (0–8) | 0% (0–8) |  |
 | figure | fewer places | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
-| figure | in cents | correct | 1 | 0 | 0 | 1 | 0 | 0% (0–79) | 0% (0–79) |  |
-| figure | second digit off by five | error | 41 | 38 | 2 | 0 | 1 | 93% (81–97) | 98% (87–100) | 95% (84–99) |
-| figure | last digit off by one | error | 42 | 41 | 1 | 0 | 0 | 98% (88–100) | 100% (92–100) | 98% (88–100) |
-| figure | figure of another line item | error | 8 | 0 | 7 | 0 | 1 | 0% (0–32) | 88% (53–98) | 75% (41–93) |
+| figure | in cents | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
+| figure | second digit off by five | error | 41 | 38 | 2 | 0 | 1 | 93% (81–97) | 98% (87–100) | 98% (87–100) |
+| figure | last digit off by one | error | 42 | 41 | 1 | 0 | 0 | 98% (88–100) | 100% (92–100) | 100% (92–100) |
+| figure | figure of another line item | error | 8 | 0 | 5 | 0 | 3 | 0% (0–32) | 62% (31–86) | 62% (31–86) |
 | figure | more places | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | no separator | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
-| figure | per cent | correct | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) |  |
-| figure | figure of another period | error | 27 | 0 | 19 | 0 | 8 | 0% (0–12) | 70% (52–84) | 63% (44–78) |
+| figure | per cent | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
+| figure | figure of another period | error | 27 | 0 | 21 | 0 | 6 | 0% (0–12) | 78% (59–89) | 78% (59–89) |
 | figure | wrong scale | error | 7 | 0 | 0 | 0 | 7 | 0% (0–35) | 0% (0–35) | 0% (0–35) |
 | figure | spelled unit | correct | 4 | 0 | 0 | 0 | 4 | 0% (0–49) | 0% (0–49) |  |
 | figure | superseded figure | error | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) | 0% (0–79) |
@@ -117,7 +117,7 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 
 ## Planted errors not told apart
 
-64 of 527: passed, not judged, or flagged no more strongly than the claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold scale. A check that looks only for the figure can't tell such a figure from a right one.
+59 of 527: passed, not judged, or flagged no more strongly than the claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold scale. A check that looks only for the figure can't tell such a figure from a right one.
 
 | Case | Checker | Claim | Variant | Line as changed | In sources | Outcome |
 |---|---|---|---|---|---|---|
@@ -133,15 +133,12 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | annual-prose | `assay` | d-eps | figure of another period | Net income was $61.7M, or $1.98 a diluted share. | yes | pass |
 | price-release | `check` | headline-october | figure of another period | - Headline CPI: 3.1% y/y in October 2025 (S1). | yes | warn |
 | price-release | `check` | headline-october | last digit off by one | - Headline CPI: 3.5% y/y in October 2025 (S1). | yes | warn |
-| price-release | `figures` | headline-october | figure of another period | - Headline CPI: 3.1% y/y in October 2025 (S1). | yes | warn |
-| price-release | `figures` | headline-october | last digit off by one | - Headline CPI: 3.5% y/y in October 2025 (S1). | yes | warn |
 | price-release | `check` | headline-september | figure of another period | - Headline CPI: 3.4% y/y in September 2025 (S1). | yes | warn |
 | price-release | `check` | headline-september | second digit off by five | - Headline CPI: 3.6% y/y in September 2025 (S1). | yes | warn |
-| price-release | `figures` | headline-september | figure of another period | - Headline CPI: 3.4% y/y in September 2025 (S1). | yes | warn |
-| price-release | `figures` | headline-september | second digit off by five | - Headline CPI: 3.6% y/y in September 2025 (S1). | yes | warn |
 | price-release | `check` | monthly | figure of another line item | - CPI m/m, seasonally adjusted: 3.4% in October 2025 (S1). | yes | pass |
+| price-release | `figures` | monthly | figure of another line item | - CPI m/m, seasonally adjusted: 3.4% in October 2025 (S1). | yes | pass |
 | price-release | `check` | core | figure of another line item | - Core CPI: 3.4% y/y in October 2025 (S1). | yes | pass |
-| price-release | `figures` | core | figure of another line item | - Core CPI: 3.4% y/y in October 2025 (S1). | yes | warn |
+| price-release | `figures` | core | figure of another line item | - Core CPI: 3.4% y/y in October 2025 (S1). | yes | pass |
 | price-release | `check` | food | figure of another period | - Food prices: 4.2% y/y in October 2025 (S1). | yes | pass |
 | price-release | `figures` | food | figure of another period | - Food prices: 4.2% y/y in October 2025 (S1). | yes | pass |
 | price-release | `check` | energy | figure of another period | - Energy prices: 3.8% y/y in October 2025 (S1). | yes | pass |
@@ -180,34 +177,26 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | uk-comparatives | `check` | statutory-operating-profit | figure of another line item | - Statutory operating profit: £71.5m in 2025 (S1). | yes | pass |
 | uk-comparatives | `check` | total-dividend | figure of another period | - Total dividend for the year: 13.2p (S1). | yes | pass |
 | uk-comparatives | `check` | total-dividend | figure of another line item | - Total dividend for the year: 9.4p (S1). | yes | pass |
-| uk-comparatives | `figures` | total-dividend | figure of another period | - Total dividend for the year: 13.2p (S1). | yes | pass |
 | uk-comparatives | `figures` | total-dividend | figure of another line item | - Total dividend for the year: 9.4p (S1). | yes | pass |
 | uk-comparatives | `check` | net-debt | figure of another period | - Net debt at year end: £139.5m (S1). | yes | pass |
-| uk-comparatives | `figures` | net-debt | figure of another period | - Net debt at year end: £139.5m (S1). | yes | pass |
 | uk-comparatives | `assay` | d-adjusted-operating-profit | figure of another line item | Adjusted operating profit rose to £58.2m, a margin of 11.1%. | yes | pass |
 
 ## Correct claims flagged or not judged
 
-18 of 170.
+12 of 170.
 
 | Case | Checker | Claim | Variant | Line | Outcome | Reported |
 |---|---|---|---|---|---|---|
 | annual-prose | `check` | staff | the claim as written | - Staff at year end: 4,215 (S1). | warn | warn: numbers: 4,215: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else |
 | annual-prose | `check` | staff | no separator | - Staff at year end: 4215 (S1). | warn | warn: numbers: 4215: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else |
-| annual-prose | `figures` | dividend | in cents | - The proposed dividend is 62 cents per share (S1). | not judged |  |
 | annual-prose | `assay` | d-growth | rounded | Halvard Pumps grew revenue to $812.4M in 2025, up 7% on the year before. | fail | fail: numbers: 7%: percent 7: not in the notes, nor in the text of a source they cite |
 | annual-prose | `assay` | d-staff | the claim as written | The company ended the year with 4,215 employees. | warn | warn: numbers: 4,215: number 4215: in the notes, but only on lines about other things, none of whose words this sentence uses, so it may be a figure for something else. Nearest: annual-prose.md:14 '- Staff at year end: 4,215 (S1).' |
 | annual-prose | `assay` | d-staff | rounded | The company ended the year with some 4,200 employees. | fail | fail: numbers: 4,200: number 4200: not in the notes, nor in the text of a source they cite |
 | price-release | `check` | headline-october | the claim as written | - Headline CPI: 3.4% y/y in October 2025 (S1). | warn | warn: numbers: 3.4%: the source holds it, but none of the row's words (Headline) is within 250 characters of it there, so it may be a figure for something else |
 | price-release | `check` | headline-october | per cent | - Headline CPI: 3.4 per cent y/y in October 2025 (S1). | warn | warn: numbers: 3.4 per cent: the source holds it, but none of the row's words (cent, Headline) is within 250 characters of it there, so it may be a figure for something else |
-| price-release | `figures` | headline-october | the claim as written | - Headline CPI: 3.4% y/y in October 2025 (S1). | warn | warn: figures: 3.4: beside full year 2025 in the source where the note says Oct 2025 (length) |
-| price-release | `figures` | headline-october | per cent | - Headline CPI: 3.4 per cent y/y in October 2025 (S1). | warn | warn: figures: 3.4: beside full year 2025 in the source where the note says Oct 2025 (length) |
 | price-release | `check` | headline-september | the claim as written | - Headline CPI: 3.1% y/y in September 2025 (S1). | warn | warn: numbers: 3.1%: the source holds it, but none of the row's words (Headline) is within 250 characters of it there, so it may be a figure for something else |
-| price-release | `figures` | headline-september | the claim as written | - Headline CPI: 3.1% y/y in September 2025 (S1). | warn | warn: figures: 3.1: beside full year 2025 in the source where the note says Sep 2025 (length) |
-| price-release | `figures` | core | the claim as written | - Core CPI: 2.9% y/y in October 2025 (S1). | warn | warn: figures: 2.9: beside full year in the source where the note says Oct 2025 (length) |
 | quarterly-release | `assay` | d-growth | rounded | Orrin Medical's third-quarter revenue rose about 9% to $214.3M. | warn | warn: numbers: 9%: percent 9: supported by a source, not by the notes (https://example.com/orrin/q3-2025-release.html) |
 | thousands-table | `check` | operating-income-sum | the claim as written | - Operating income FY2025: $168.7M (= 381.5 - 212.8). | warn | warn: numbers: 212.8: an input of $168.7M (= 381.5 - 212.8), but not in any row of the notes the number check judged, and the line cites no source with text to hold it |
-| uk-comparatives | `figures` | opening-net-debt | the claim as written | - Opening net debt for 2025: £139.5m (S1). | warn | warn: figures: 139.5: beside 2024 in the source where the note says 2025 (year) |
 | uk-comparatives | `check` | revenue-growth | the claim as written | - Revenue growth, reported: +4.0% (642.8 against 618.3). | warn | warn: numbers: 618.3: an input of +4.0% (642.8 against 618.3), but not in any row of the notes the number check judged, and the line cites no source with text to hold it |
 | uk-comparatives | `check` | statutory-change | the claim as written | - Statutory operating profit change: -3.6% (58.2 against 60.4). | warn | warn: numbers: 60.4: an input of -3.6% (58.2 against 60.4), but not in any row of the notes the number check judged, and the line cites no source with text to hold it |
 

@@ -311,6 +311,11 @@ class Numbers(unittest.TestCase):
         found = [(raw, unit) for raw, _, _, unit in sourcedb.numbers_in(
             "S11 | Q3 2026 revenue $137.6M, up 3.7% on 1,757 staff; F3300 shipped 12 units, see https://example.com/2025/551.1 | 16.0B")]
         self.assertEqual(found, [("137.6", "M"), ("3.7", "%"), ("1,757", ""), ("16.0", "B")])
+        # A whole number under 100 in cents is a figure, not a count; one per cent is still left out, and so is one
+        # under ten, which a source may spell out ("three cents").
+        found = [(raw, unit) for raw, _, _, unit in sourcedb.numbers_in(
+            "A dividend of 62 cents, 15\u00a2 more, 62 per cent paid out, up 3 cents")]
+        self.assertEqual(found, [("62", "cents"), ("15", "\u00a2")])
 
     def test_a_source_holds_a_figure_as_written_at_another_scale_or_with_more_places(self):
         held = sourcedb.doc_numbers("Revenue 551,102 and RMB107.49 million; margin 41.23; headcount 1,757")

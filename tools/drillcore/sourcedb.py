@@ -133,7 +133,9 @@ NUMBER = re.compile(r"(?<![A-Za-z0-9_.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\
 # In a source a currency code can touch the number, as in "RMB107.49", so only a digit or separator before it rules a
 # match out there.
 DOC_NUMBER = re.compile(r"(?<![0-9.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![0-9]|[.,][0-9])")
-UNIT = re.compile(r"^\s?(%|bn\b|billion\b|million\b|thousand\b|M\b|B\b|k\b)")
+UNIT = re.compile(r"^\s?(%|bn\b|billion\b|million\b|thousand\b|M\b|B\b|k\b|cents?\b|¢)")
+# A figure in cents, "62 cents" or "62¢": a source may write it so, or in whole units, as "$0.62".
+CENTS = ("cent", "cents", "¢")
 CJK = re.compile(r"[一-鿿]")
 # The columns checks/xbrl_claims.csv must have.
 CLAIM_COLUMNS = ("claim_id", "note_file", "description", "cik", "concepts", "period_start", "period_end", "expected", "scale",
@@ -1141,7 +1143,8 @@ def load_sec(ws: Workspace, con: sqlite3.Connection, get: Callable[[str], Respon
 def figures_at(text: str) -> Iterator[tuple[int, int, str, float, int, str]]:
     """The figures in a row worth looking for, as (start, end, as written, value, decimal places, unit). Years, and
     whole numbers under 100 written without a comma, are left out: they're dates, counts and section numbers far more
-    often than measurements. Web addresses are blanked first, so the places are the row's own."""
+    often than measurements, but not one of 10 or more in cents (`CENTS`), which a source writes in figures, where it
+    may spell out "three cents". Web addresses are blanked first, so the places are the row's own."""
     text = measures.blank(text, URL)
     for match in NUMBER.finditer(text):
         raw = match.group(1)
@@ -1149,7 +1152,8 @@ def figures_at(text: str) -> Iterator[tuple[int, int, str, float, int, str]]:
         plain = raw.replace(",", "")
         value = float(plain)
         decimals = len(plain.split(".")[1]) if "." in plain else 0
-        if decimals == 0 and "," not in raw and (value < 100 or 1900 <= value <= 2100):
+        cents = bool(unit and unit.group(1) in CENTS) and value >= 10
+        if decimals == 0 and "," not in raw and ((value < 100 and not cents) or 1900 <= value <= 2100):
             continue
         yield match.start(1), match.end(1), raw, value, decimals, unit.group(1) if unit else ""
 
@@ -1422,7 +1426,9 @@ def check_figures(ws: Workspace, con: sqlite3.Connection) -> dict[tuple[str, str
     held = Held(con)
     paths = note_files(ws)
     usable = keys_by_note(con, [path.name for path in paths], ws.config().get("notes", {}).get("borrows", {}))
-    headers = {path.name: table_headers(path.read_text(encoding="utf-8")) for path in paths}
+    texts = {path.name: path.read_text(encoding="utf-8") for path in paths}
+    headers = {name: table_headers(text) for name, text in texts.items()}
+    titles = {name: measures.title_period(text) for name, text in texts.items()}
     for line in note_lines(ws, con):
         if line.kind != "row" or line.section != "notes":
             continue
@@ -1443,8 +1449,13 @@ def check_figures(ws: Workspace, con: sqlite3.Connection) -> dict[tuple[str, str
             elif not have:
                 found = Located("source_text_unavailable")
             else:
-                note = measures.note_context(body, start, end, headers[line.note].get(line.line_no, []), line.heading)
-                found = locate(held, con, have, value, decimals, pins, note)
+                note = measures.note_context(body, start, end, headers[line.note].get(line.line_no, []), line.heading,
+                                             titles[line.note])
+                # A figure in cents is looked for in whole units first, "$0.62", then as written, "62 cents".
+                readings = [(value / 100, decimals + 2), (value, decimals)] if unit in CENTS else [(value, decimals)]
+                located = [locate(held, con, have, amount, places, pins, note) for amount, places in readings]
+                found = next((one for one in located if one.status == "found"),
+                             next((one for one in located if one.status != "not_found"), located[0]))
             con.execute(
                 "INSERT INTO note_figures(note_file, line_no, source_keys, key_basis, number_text, value, decimals,"
                 " unit, row_kind, row_text, status, match_kind, matched_url, matched_number, detail)"
