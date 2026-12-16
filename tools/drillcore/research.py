@@ -803,7 +803,8 @@ def wrong_scale(claim: assay_numbers.Quantity, body: str, header: list[str], url
 # than December in it. On the source's side, every place the figure stands must be a table cell whose column's
 # heading names one year and nothing else, as `measures.table_year` reads it, of the same basis (fiscal or neither),
 # and not the note's; or a sentence whose clause names one year that is the figure's own, not a base or a bound ("7%
-# above 2024", "in 2024 and 2025, respectively", "since 2021"), as `prose_year` reads it.
+# above 2024", "in 2024 and 2025, respectively", "since 2021"), as `prose_year` reads it; or a figure directly before a
+# comparative in brackets for the note's year, "£58.4m (2024: £51.7m)", as `measures.before_comparative` reads it.
 BOUNDARY = re.compile(r"\b(?:beginning|start|opening|brought forward|brought fwd|b/f|bfwd|commencement|going into)\b"
                       r"|\bJan(?:uary)?\.?\s+1\b|\b1(?:st)?\s+Jan(?:uary)?\b|\b0?1[/.]0?1[/.]|prior[\s-]year\s+clos", re.I)
 # What makes a note's clause about more than one period, or less than one year, so the year it names may not be the
@@ -888,16 +889,24 @@ def other_period(claim: assay_numbers.Quantity, body: str, header: list[str], he
     found = places_of(claim, urls, sources)
     if not found or len(found) > MOST_PLACES:
         return ""
-    given: list[measures.Period] = []
+    given: list[str] = []
     for url, there in found:
         text = sources.matchable(url)
-        period = measures.table_year(text, there.start) or prose_year(text, there.start, there.end)
-        if (period is None or BOUNDARY.search(measures.source_context(text, there.start, there.end).label)
-                or period.basis != said.basis or measures.differ(said, period) != "year"):
+        if BOUNDARY.search(measures.source_context(text, there.start, there.end).label):
             return ""
-        given.append(period)
-    shown = ", ".join(dict.fromkeys(period.shown() for period in given))
-    return f"the source gives it for {shown}, where the note says {said.shown()}"
+        period = measures.table_year(text, there.start) or prose_year(text, there.start, there.end)
+        if period is None:
+            # "£58.4m (2024: £51.7m)": whatever 58.4 is, the source gives 2024 another figure (#79).
+            before = measures.before_comparative(text, there.start, there.end)
+            if before is None or said.basis or before.year != said.year:
+                return ""
+            given.append(f"before a comparative for {before.shown()}, so for another year")
+        elif period.basis != said.basis or measures.differ(said, period) != "year":
+            return ""
+        else:
+            given.append(f"for {period.shown()}")
+    shown = ", ".join(dict.fromkeys(given))
+    return f"the source gives it {shown}, where the note says {said.shown()}"
 
 
 # ---------------------------------------------------------------- the inputs of a worked-out figure
