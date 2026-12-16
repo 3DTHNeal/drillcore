@@ -842,7 +842,7 @@ def note_period(claim: assay_numbers.Quantity, body: str, header: list[str], hea
     table column headed by a year and nothing else (`measures.year_cell`), or a clause naming one year and nothing of
     comparison or of a part of a year (`NOT_ONE_YEAR`). None otherwise, or when its section's heading names a part of a
     year."""
-    if any(not full_year(period) for period in measures.periods(heading) if period.year or period.months):
+    if any(not full_year(period) for period in measures.periods(heading) if period.year or period.months or period.split):
         return None
     if body.startswith("|"):
         column = body.count("|", 0, claim.start) - 1

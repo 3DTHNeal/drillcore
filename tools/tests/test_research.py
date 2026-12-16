@@ -575,6 +575,9 @@ ABSTAINS = {
     "split year": ("| Item, £m | 2024/25 |\n|---|---|\n| Revenue | 812.4 |",
                    "<p>Year ended 31 March</p><table><tr><th>£m</th><th>2025</th><th>2024</th></tr>"
                    "<tr><td>Revenue</td><td>812.4</td><td>760.9</td></tr></table>"),
+    # Under a split year, "2024/25", a year in the line may be the year it starts or the year it ends (#73).
+    "split-year heading": ("### Revenue 2024/25\n\n- Revenue in 2025 was \u00a3812.4m (S1).",
+                           "<p>Revenue was \u00a3812.4m in 2024.</p>"),
     "52 weeks": ("| Item, $M | 2025 |\n|---|---|\n| Cash | 214.6 |",
                  "<table><tr><th></th><th>January 3, 2026</th><th>December 28, 2024</th></tr>"
                  "<tr><td>Cash</td><td>214.6</td><td>187.3</td></tr></table>"),
