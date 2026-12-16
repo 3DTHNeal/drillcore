@@ -191,6 +191,13 @@ class Inventory(Kept):
         statuses = {entry.key: entry.status for entry in inventory.inventory(self.ws, self.con)}
         self.assertEqual(statuses, {"S1": "fetched", "S2": "gathered by hand", "S3": "not fetched"})
 
+    def test_a_refusal_is_one_wherever_its_told(self):
+        # 451, unavailable for legal reasons, is a site refusing the client, as the fetch's own record calls it.
+        for status in sourcedb.REFUSED:
+            self.assertEqual(inventory.status_of((status, f"HTTP {status}"), None, None, False), "refused")
+        self.assertIn(451, sourcedb.REFUSED)
+        self.assertEqual(inventory.status_of((404, "HTTP 404"), None, None, False), "failed")
+
     def test_primary_comes_from_a_tag_a_registry_or_a_domain_the_workspace_lists(self):
         self.assertEqual(inventory.kind_of("https://www.sec.gov/Archives/x.htm", "", ()), "primary")
         self.assertEqual(inventory.kind_of("https://news.example/story", "- **S4.** A story. [secondary]", ()), "secondary")

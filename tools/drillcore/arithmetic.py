@@ -77,7 +77,10 @@ A rule that can't be read stops the run, saying why.
 
 Each working gives a result: "ok", or "wrong" with what the working gives. A worked-out row that has a figure but no
 working this reads is "unparsed", a warning that the working could be written in. A working that can't be read, such
-as one that divides by zero, is "unparsed" too. The notes are never changed.
+as one that divides by zero, is "unparsed" too. A row that isn't marked as worked out, but writes a figure with a
+working in brackets after it, as `+6.9% (812.4 against 760.9)` under a heading that names no marker, is "unmarked": it
+isn't recomputed, and says so, since the marker may have been left out. That's a notice, never a verdict on the
+working. The notes are never changed.
 
 Workings are read and worked out by the math engine in `formula`, which knows numbers, operators, brackets, the
 functions it lists and nothing else. Text from the notes is never run.
@@ -123,6 +126,11 @@ COMPOUND = re.compile(rf"(?:CAGR\s*,?\s+(?:of\s+)?)?(?:from\s+)?{_amount('old')}
 POINTS = {"pp": 100, "bp": 10000, "bps": 10000}
 # The kinds of `Result.kind`.
 WORKING, TOTAL = "working", "total"
+# A year, which a row's brackets often give as a span, "(from 2024 to 2025)", rather than as a working.
+YEAR = re.compile(r"(?:19|20)\d\d")
+# Why a row shaped like a working isn't recomputed.
+UNMARKED = ("not recomputed: the row is shaped like a working, but neither it, its heading nor the prose leading into it "
+            "says it was worked out (COMPUTED, derived, implied); mark it so if it was")
 
 
 @dataclass(frozen=True)
@@ -135,7 +143,7 @@ class Result:
     traces each one to the notes or a source."""
     note: str
     line: int
-    status: str  # ok | wrong | unparsed
+    status: str  # ok | wrong | unparsed | unmarked
     stated: str
     computed: float | None
     text: str
@@ -621,12 +629,20 @@ def check_row(note: str, line: int, row: str, header: list[str] | None = None, w
         results.append(replace(converted, text=row))
         body = body[:start] + " " * (end - start) + body[end:]
     position = 0
-    while worked_out and (found := FIGURE.search(body, position)):
+    # On a row not marked as worked out, a working in brackets is only noticed, so the person knows it wasn't recomputed.
+    noticed = not worked_out and row.startswith(("|", "- "))
+    while (worked_out or noticed) and (found := FIGURE.search(body, position)):
         close = _closing(body, found.end() - 1)
         if close is None:
             break
         verdict = _judge(note, line, row, found, body[found.end():close], resolve)
-        if verdict:
+        if verdict and noticed:
+            # "4.0% (from 2024 to 2025)" names the years a change is over, not a working.
+            if all(YEAR.fullmatch(number) for number in re.findall(_NUM, body[found.end():close])[:2]):
+                position = close + 1
+                continue
+            results.append(replace(verdict, status="unmarked", computed=None, detail=UNMARKED, why="", inputs=()))
+        elif verdict:
             results.append(verdict)
             # A working is read once: the equation reader doesn't see it again.
             body = body[:found.start()] + " " * (close + 1 - found.start()) + body[close + 1:]
@@ -761,8 +777,9 @@ def check(ws: Workspace) -> list[Result]:
 
 
 def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
-    """Print each wrong or unparsed working and a count of each. Exits 1 when a working is wrong; unparsed rows are
-    warnings only. A wrong working a row of checks/waivers.csv accepts is listed as waived and doesn't count as wrong."""
+    """Print each wrong, unparsed or unmarked working and a count of each. Exits 1 when a working is wrong; unparsed rows
+    are warnings only, and an unmarked row, which isn't recomputed, a notice. A wrong working a row of
+    checks/waivers.csv accepts is listed as waived and doesn't count as wrong."""
     results = check(ws)
     ledger = waivers.Ledger(ws, con)
     counts = Counter(result.status for result in results)
@@ -779,6 +796,8 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
                 print(f"  {waivers.lapsed_message(decision)}")
         elif result.status == "unparsed":
             print(f"{result.note}:{result.line}  unparsed  {result.detail}: {result.text}")
+        elif result.status == "unmarked":
+            print(f"{result.note}:{result.line}  unmarked  {result.item}: {result.detail}")
     for waiver in ledger.unused(("arithmetic",)):
         print(f"warning: {waivers.unused_message(waiver)}")
     applied = {result.rule for result in results}
@@ -786,5 +805,6 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
         if rule.name not in applied:
             print(f"warning: the rule {rule.formula!r} judged nothing: no table in the notes states every figure it names "
                   "for one period")
-    print(f"{counts['ok']} ok, {counts['wrong']} wrong, {counts['unparsed']} unparsed" + (f", {counts['waived']} waived" if counts["waived"] else ""))
+    print(f"{counts['ok']} ok, {counts['wrong']} wrong, {counts['unparsed']} unparsed" + (f", {counts['waived']} waived" if counts["waived"] else "")
+          + (f", {counts['unmarked']} unmarked" if counts["unmarked"] else ""))
     return 1 if counts["wrong"] else 0

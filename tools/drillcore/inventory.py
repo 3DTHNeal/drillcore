@@ -8,7 +8,7 @@ of the notes that cite it. The status is one of:
 - `gathered by hand`: its text was loaded with `import-text`, because the site refused or the fetch gave nothing this
   reads.
 - `imported file`: a local file, loaded with `import-file`.
-- `refused`: the site answered 401, 403 or 429, and no text was gathered by hand.
+- `refused`: the site answered 401, 403, 429 or 451, and no text was gathered by hand.
 - `failed`: any other failure.
 - `not fetched`: nothing has been tried yet.
 
@@ -37,7 +37,6 @@ TAG = re.compile(r"\[(primary|secondary)\]", re.I)
 # Registries where companies file. An address on one of these is the company's own filing.
 REGISTRIES = ("sec.gov", "companieshouse.gov.uk", "company-information.service.gov.uk", "hkexnews.hk", "cninfo.com.cn",
               "sedarplus.ca", "edinet-fsa.go.jp", "dart.fss.or.kr", "filings.xbrl.org", "asx.com.au")
-REFUSED = (401, 403, 429)
 EXTRACTORS = sourcedb.EXTRACTORS
 
 
@@ -87,7 +86,7 @@ def status_of(fetched: tuple[int | None, str | None] | None, extractor: str | No
     status, error = fetched
     if status == 200 and not error:
         return "fetched" if chars else "fetched, no text"
-    return "refused" if status in REFUSED else "failed"
+    return "refused" if status in sourcedb.REFUSED else "failed"
 
 
 def inventory(ws: Workspace, con: sqlite3.Connection) -> list[Entry]:

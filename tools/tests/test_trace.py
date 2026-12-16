@@ -91,6 +91,14 @@ class Trace(Traced):
         chains = trace.Tracer(self.ws, self.con).trace(trace.asked_figure("1,757")).chains
         self.assertEqual(chains[0].missing, "the row cites no source")
 
+    def test_a_row_whose_own_key_has_no_address_isnt_followed_to_its_headings_source(self):
+        note = self.ws.root / "research" / "01_northbridge.md"
+        note.write_text(note.read_text(encoding="utf-8").replace(" https://example.com/northbridge/orders.html", ""), encoding="utf-8")
+        self.fetch()
+        chains = trace.Tracer(self.ws, self.con).trace(trace.asked_figure("95.4")).chains
+        self.assertEqual([(chain.keys, chain.addresses) for chain in chains], [(("S2",), ())])
+        self.assertIn("no address", chains[0].missing)
+
     def test_the_command_traces_a_figure_and_exits_by_whether_a_chain_is_complete(self):
         self.fetch()
         out, _, code = self.run_here("trace", "$77.3M")

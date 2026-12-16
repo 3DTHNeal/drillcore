@@ -1,4 +1,5 @@
 """Entry point for `python -m drillcore` (run from tools/) and the `drillcore` command that `pip install -e .` adds."""
+import errno
 import importlib.util
 import io
 import os
@@ -51,7 +52,34 @@ def run() -> None:
                 stream.reconfigure(encoding="utf-8", errors="backslashreplace")
             else:
                 stream.reconfigure(errors="backslashreplace")
-    sys.exit(main())
+    # A reader can stop before the output ends, as `check --strict | head` does once it has its lines. What's left goes
+    # nowhere, and the run ends with status 1, since not all it said was read, and with no traceback. Output held back
+    # is written here, so a reader that went early is met here too, not as Python exits.
+    try:
+        try:
+            code = main()
+        finally:
+            sys.stdout.flush()
+    except OSError as failed:
+        if not reader_gone(failed):
+            raise
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
+    sys.exit(code)
+
+
+def reader_gone(problem: OSError) -> bool:
+    """Whether an error is stdout's reader having closed the pipe. Windows says so with EINVAL, which other mistakes say
+    too, so there it's taken for the reader only when stdout still can't be written."""
+    if isinstance(problem, BrokenPipeError):
+        return True
+    if sys.platform != "win32" or problem.errno != errno.EINVAL:
+        return False
+    try:
+        sys.stdout.flush()
+    except OSError:
+        return True
+    return False
 
 
 if __name__ == "__main__":

@@ -48,7 +48,7 @@ from assay.findings import Finding
 
 from . import arithmetic as arithmetic_check
 from . import citations as citation_check
-from . import cjk, formula, measures, pages, sections, waivers
+from . import cjk, formula, measures, pages, sections, sourcedb, waivers
 from . import quotes as quote_check
 from .measures import MONEY, unit_stated
 from .sourcedb import CJK, URL, NoteLine, doc_numbers, find_number, keys_by_note, note_files, note_lines, record_sources, table_headers, without_keys
@@ -68,13 +68,15 @@ VERDICT = {
     "resolves": PASS, "unresolved": FAIL, "no_url": FAIL, "no_lender": FAIL, "unused": WARN,
     # citations: a Sources entry whose title its stored source doesn't hold
     "entry_mismatch": WARN,
-    "not_fetched": NOT_JUDGED, "fetch_failed": NOT_JUDGED, "no_text": NOT_JUDGED,
+    "not_fetched": NOT_JUDGED, "fetch_failed": NOT_JUDGED, "fetch_refused": NOT_JUDGED, "no_text": NOT_JUDGED,
+    # citations: a cited address with nothing at it, on two fetches an hour or more apart
+    "source_gone": FAIL,
     # quotations
     "exact": PASS, "not_in_source": FAIL, "quotes_a_non_source": NOT_JUDGED, "not_near_speaker": WARN,
     # quotations and numbers cited at a page or section
     "not_on_cited_page": FAIL, "not_in_cited_section": FAIL,
-    # arithmetic
-    "recomputes": PASS, "does_not_recompute": FAIL, "not_parsed": NOT_JUDGED,
+    # arithmetic, and a working on a row the notes don't mark as worked out, which isn't recomputed
+    "recomputes": PASS, "does_not_recompute": FAIL, "not_parsed": NOT_JUDGED, "not_recomputed": NOT_JUDGED,
     # numbers: a figure the source holds, and one it holds only away from every word the row describes it by
     "supported": PASS, "not_near_label": WARN,
     # numbers: a figure the source holds, but at a scale it contradicts, or only for another full year
@@ -91,8 +93,9 @@ REPORT = "research_checks.csv"
 # The checks that judge a line against the text of a source. When none of their results was judged, a run has shown
 # nothing about the notes, however few failures it counts.
 AGAINST_SOURCES = ("quotations", "numbers")
-# Statuses that aren't judged by the workspace's own say-so, so even a strict run leaves them be.
-DECLARED = frozenset({"quotes_a_non_source"})
+# Statuses that aren't judged by the workspace's own say-so, so even a strict run leaves them be: a quotation of what
+# it says isn't a source, and a working on a row the notes don't say was worked out, which is a notice only.
+DECLARED = frozenset({"quotes_a_non_source", "not_recomputed"})
 # Where a line ends in a source, with the blanks around it. A PDF's text wraps a sentence wherever its page did, and on
 # Windows ends each line with two characters, so "$31" at the end of one line and "million" at the start of the next
 # were read as 31 and a stray word. Read as one line end, they're the one figure the sentence wrote.
@@ -323,7 +326,7 @@ def quotations(ws: Workspace, lines: list[NoteLine], sources: Sources) -> Iterat
                      texts.get((quote.note_file, quote.line_no), ""))
 
 
-ARITHMETIC_STATUS = {"ok": "recomputes", "wrong": "does_not_recompute", "unparsed": "not_parsed"}
+ARITHMETIC_STATUS = {"ok": "recomputes", "wrong": "does_not_recompute", "unparsed": "not_parsed", "unmarked": "not_recomputed"}
 
 
 def arithmetic(workings: list[arithmetic_check.Result], lines: list[NoteLine]) -> Iterator[Result]:
@@ -601,6 +604,9 @@ def numbers(lines: list[NoteLine], sources: Sources, units: dict[tuple[str, int]
             continue
         if not line.keys:
             yield Result("numbers", line.note, line.line_no, "no_source_key", line.keys, "", "the row cites no source", line.text)
+            continue
+        if not any(sources.urls[line.note].get(key) for key in line.keys):
+            yield Result("numbers", line.note, line.line_no, "no_source_key", line.keys, "", sourcedb.no_address(line.keys), line.text)
             continue
         urls = sources.readable(line.note, line.keys)
         if not urls:
@@ -998,6 +1004,32 @@ def line_states(results: list[Result]) -> dict[tuple[str, int], str]:
         if here not in states or rank[state] < rank[states[here]]:
             states[here] = state
     return states
+
+
+def judgeable(line: NoteLine) -> bool:
+    """Whether a line is one a check could judge: a row or prose, not a heading, in the notes rather than a Sources list."""
+    return line.kind in ("row", "prose") and line.section == "notes"
+
+
+def nothing_judged(lines: list[NoteLine], results: list[Result]) -> int:
+    """How many lines of the notes hold nothing the checks judge against a source: no quotation, and no figure in a row,
+    or one only of a kind they don't hold to a source. Prose that paraphrases a source, or claims more than it says, is
+    among them, and only a reader can hold it to its source."""
+    states = line_states(results)
+    return sum(judgeable(line) and (line.note, line.line_no) not in states for line in lines)
+
+
+def unread_sources(ws: Workspace, con: sqlite3.Connection) -> list[tuple[str, str, str]]:
+    """Each address the notes cite whose text isn't held, with what stands between it and its text, as (address, kind,
+    what to do) in the order the notes cite them (`citations.url_problem`). An address whose citation fails, as one
+    with nothing at it, is left to its failure, which says as much."""
+    found: list[tuple[str, str, str]] = []
+    for url in dict.fromkeys(url for (url,) in con.execute(
+            "SELECT url FROM sources WHERE origin IN ('cited', 'r_page') AND source_key IS NOT NULL ORDER BY id")):
+        problem = citation_check.url_problem(ws, con, url)
+        if problem is not None and VERDICT[problem[1]] == NOT_JUDGED:
+            found.append((url, problem[1], problem[2]))
+    return found
 
 
 def under(section: sections.Section, states: dict[tuple[str, int], str]) -> Counter[str]:

@@ -3,7 +3,8 @@ compare the notes with them.
 
 - `record_sources` reads the notes and records every URL they cite, with the source key that cites it.
 - `fetch` downloads each cited URL once, keeps the raw bytes, and extracts the text. A JSON body is kept, and read as
-  text only when the workspace lists its address under `[sources] read_json` (see `json_text`).
+  text only when the workspace lists its address under `[sources] read_json` (see `json_text`). A failure is kept with
+  its kind and since when the address has failed so (`failure_kind`, `confirmed_dead`).
 - `import_file` keeps a local file with no public address, named in a Sources entry as `file:deck.pdf`, the same way.
 - `load_sec` loads the SEC's structured facts and filing lists for the companies the workspace names.
 - `check_figures` looks for each number in the notes in the text of the source its row cites.
@@ -35,7 +36,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -63,7 +64,9 @@ CREATE TABLE IF NOT EXISTS sources (
 );
 CREATE TABLE IF NOT EXISTS fetches (
     url TEXT PRIMARY KEY, final_url TEXT, http_status INTEGER, content_type TEXT, bytes INTEGER,
-    sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT
+    sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT,
+    error_kind TEXT,               -- a failure's kind (`failure_kind`): gone | no_such_host | refused | failed
+    failed_since TEXT              -- when the address first failed so, unbroken by any other answer
 );
 CREATE TABLE IF NOT EXISTS local_files (
     address TEXT PRIMARY KEY,      -- file:deck.pdf, as a Sources entry names it
@@ -114,7 +117,7 @@ CREATE TABLE IF NOT EXISTS xbrl_claims (
 """
 
 # Columns added to a table after a workspace may have made it, as (table, column). `connect` adds any that's missing.
-ADDED_COLUMNS = (("note_figures", "detail"),)
+ADDED_COLUMNS = (("note_figures", "detail"), ("fetches", "error_kind"), ("fetches", "failed_since"))
 URL = re.compile(r"https?://[^\s)>\"`\]]+")
 # A file with no public address, such as a PDF from a data room or an email, named in a Sources entry as `file:deck.pdf`.
 # Its bytes come from `drillcore import-file`, never from a fetch.
@@ -130,7 +133,9 @@ NUMBER = re.compile(r"(?<![A-Za-z0-9_.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\
 # In a source a currency code can touch the number, as in "RMB107.49", so only a digit or separator before it rules a
 # match out there.
 DOC_NUMBER = re.compile(r"(?<![0-9.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![0-9]|[.,][0-9])")
-UNIT = re.compile(r"^\s?(%|bn\b|billion\b|million\b|thousand\b|M\b|B\b|k\b)")
+UNIT = re.compile(r"^\s?(%|bn\b|billion\b|million\b|thousand\b|M\b|B\b|k\b|cents?\b|¢)")
+# A figure in cents, "62 cents" or "62¢": a source may write it so, or in whole units, as "$0.62".
+CENTS = ("cent", "cents", "¢")
 CJK = re.compile(r"[一-鿿]")
 # The columns checks/xbrl_claims.csv must have.
 CLAIM_COLUMNS = ("claim_id", "note_file", "description", "cik", "concepts", "period_start", "period_end", "expected", "scale",
@@ -323,7 +328,96 @@ def http_get(url: str) -> Response:
     except urllib.error.HTTPError as refused:
         return refused.code, refused.headers.get("Content-Type", "") if refused.headers else "", url, b"", f"HTTP {refused.code}"
     except (OSError, ValueError) as failed:  # timeouts, DNS, TLS, resets, a malformed address
-        return None, "", url, b"", f"{type(failed).__name__}: {failed}"
+        missing = NO_SUCH_HOST if no_such_host(failed) else ""
+        return None, "", url, b"", f"{missing}{type(failed).__name__}: {failed}"
+
+
+# ---------------------------------------------------------------- what a failed fetch came to
+
+# Answers that say nothing is at an address.
+GONE = (404, 410)
+# How a failed fetch's error starts when the name server said the host doesn't exist, as against a lookup that failed
+# for now, which says nothing about the host.
+NO_SUCH_HOST = "no such host: "
+# The kinds of failure that say an address is dead, once a later fetch confirms it (`confirmed_dead`).
+DEAD = ("gone", "no_such_host")
+# How long after an address first failed so a fetch must fail the same way to confirm it. A page can be missing for a
+# moment while a site is rebuilt, and a name server can be wrong for one.
+CONFIRM_AFTER = timedelta(hours=1)
+
+
+def no_such_host(failed: BaseException) -> bool:
+    """Whether a fetch failed because the name server said its host doesn't exist. A lookup that failed for now, or any
+    other failure, isn't that."""
+    reason = getattr(failed, "reason", failed)
+    nonexistent = getattr(socket, "EAI_NONAME", None)
+    return isinstance(reason, socket.gaierror) and nonexistent is not None and reason.errno == nonexistent
+
+
+def failure_kind(status: int | None, error: str | None) -> str:
+    """What a failed fetch came to: "gone" for a 404 or 410, "refused" when the site refused the client (`REFUSED`),
+    "no_such_host" when `http_get` was told the host doesn't exist, and "failed" for anything else, such as a timeout,
+    a server error, a lookup that failed for now or an empty body."""
+    if status in GONE:
+        return "gone"
+    if status in REFUSED:
+        return "refused"
+    if status is None and (error or "").startswith(NO_SUCH_HOST):
+        return "no_such_host"
+    return "failed"
+
+
+def dns_works(con: sqlite3.Connection, host: str) -> bool:
+    """Whether host names resolve at all just now: whether the host of another address fetched before still does.
+    Offline, some systems answer every lookup as though the name didn't exist, so a host is taken to be missing only
+    while this holds. Only names are looked up; nothing is fetched."""
+    tried: set[str] = set()
+    for (url,) in con.execute("SELECT url FROM fetches WHERE http_status = 200 AND url LIKE 'http%' ORDER BY fetched_at DESC"):
+        other = urllib.parse.urlparse(url).hostname
+        if not other or other == host or other in tried:
+            continue
+        tried.add(other)
+        try:
+            socket.getaddrinfo(other, None)
+            return True
+        except (OSError, UnicodeError):
+            if len(tried) >= 3:
+                break
+    return False
+
+
+def failing_since(con: sqlite3.Connection, url: str, kind: str, at: str) -> str:
+    """Since when an address has failed as `kind`, now that a fetch at `at` failed so: since the first of an unbroken
+    run of failures of that kind, or `at`. A failure recorded before kinds were, a 404 or a refusal, has its kind read
+    from its status."""
+    row = con.execute("SELECT http_status, error, error_kind, failed_since, fetched_at FROM fetches WHERE url=?", (url,)).fetchone()
+    if row is None:
+        return at
+    status, error, before, since, fetched_at = row
+    if before is None and (status in GONE or status in REFUSED):
+        before = failure_kind(status, error)
+    return str(since or fetched_at or at) if before == kind else at
+
+
+def moment(at: str | None) -> datetime | None:
+    """A time as the database writes it, or None when it can't be read."""
+    try:
+        return datetime.strptime(at or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def confirmed_dead(kind: str | None, since: str | None, at: str | None) -> bool:
+    """Whether a failure says its address is dead: a 404 or 410, or no such host, answered again by a fetch at least
+    `CONFIRM_AFTER` after the first. Anything less, a failure of unknown kind included, says nothing."""
+    first, last = moment(since), moment(at)
+    return kind in DEAD and first is not None and last is not None and last - first >= CONFIRM_AFTER
+
+
+def confirm_by(since: str | None, at: str | None) -> str:
+    """When a fetch that fails the same way would confirm a failure first seen at `since` (or `at`)."""
+    first = moment(since) or moment(at)
+    return (first + CONFIRM_AFTER).strftime("%Y-%m-%dT%H:%M:%SZ") if first else "an hour from now"
 
 
 def guess_ext(content_type: str, body: bytes) -> str:
@@ -683,13 +777,19 @@ def filing_documents(index_html: str, index_url: str) -> list[str]:
 def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
           get: Callable[[str], Response] | None = None, say: Callable[[str], None] = print) -> dict[str, int]:
     """Download every recorded URL that hasn't been fetched, once each. A cited filing index also brings in the
-    documents inside the filing. Returns how many were fetched, failed and skipped, and how many JSON sources were
-    read from a copy already kept, or had their text dropped, when any were (see `sync_json`)."""
+    documents inside the filing. Returns how many were fetched, failed and skipped because they're had, and when any
+    were, how many were left because they failed before (`retry_failed` tries those again) and how many JSON sources
+    were read from a copy already kept or had their text dropped (see `sync_json`). An address whose fetch failed but
+    whose text was gathered by hand is had."""
     get = get or http_get
-    done = dict(con.execute("SELECT url, http_status FROM fetches").fetchall())
+    # Whether each address tried before was fetched: answered 200 with something to keep, as the count says below.
+    done = {url: bool(kept) for url, kept in con.execute("SELECT url, http_status = 200 AND bytes > 0 FROM fetches")}
+    texts = {url for (url,) in con.execute("SELECT url FROM documents")}
     queue = [row[0] for row in con.execute("SELECT DISTINCT url FROM sources ORDER BY id")]
     seen: set[str] = set()
     counts = {"ok": 0, "failed": 0, "skipped": 0}
+    # Whether host names resolve at all, asked once a run and only when a host is said not to exist.
+    resolving: bool | None = None
     position = 0
     while position < len(queue):
         url = queue[position]
@@ -705,8 +805,9 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                     "SELECT source_key FROM sources WHERE url=? AND source_key IS NOT NULL", (url,))})) or "KEY"
                 say(f"local   {url[:110]} (a file, not a web address: run `{identity.SLUG} import-file PATH --key {keys}`)")
             continue
-        if url in done and (done[url] == 200 or not retry_failed):
-            counts["skipped"] += 1
+        if url in done and (done[url] or not retry_failed):
+            left = "skipped" if done[url] or url in texts else "failed_earlier"
+            counts[left] = counts.get(left, 0) + 1
             continue
         status, content_type, final, body, error = get(url)
         digest = raw_path = None
@@ -726,8 +827,16 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                     queue.append(document)
         else:
             counts["failed"] += 1
-        con.execute("INSERT OR REPLACE INTO fetches VALUES (?,?,?,?,?,?,?,?,?)",
-                    (url, final, status, content_type, len(body), digest, raw_path, now(), error))
+        at, kind, since = now(), None, None
+        if not (status == 200 and body):
+            kind = failure_kind(status, error)
+            if kind == "no_such_host":
+                resolving = dns_works(con, urllib.parse.urlparse(url).hostname or "") if resolving is None else resolving
+                kind = kind if resolving else "failed"
+            since = failing_since(con, url, kind, at)
+        con.execute("INSERT OR REPLACE INTO fetches(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error, error_kind,"
+                    " failed_since) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (url, final, status, content_type, len(body), digest, raw_path, at, error, kind, since))
         con.commit()
         if status == 200 and body:
             say(f"fetched {shown(url[:110])} ({len(body):,} bytes)")
@@ -950,7 +1059,8 @@ def import_file(ws: Workspace, con: sqlite3.Connection, path: Path, key: str, no
                         (name, key, address, "imported", None, f"imported from {path.name}"))
     con.execute("INSERT OR REPLACE INTO local_files VALUES (?,?,?,?,?,?,?)",
                 (address, path.name, str(path.resolve()), digest, raw_path, len(body), now()))
-    con.execute("INSERT OR REPLACE INTO fetches VALUES (?,?,?,?,?,?,?,?,?)",
+    con.execute("INSERT OR REPLACE INTO fetches(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
                 (address, address, None, f"local file ({ext.lstrip('.')})", len(body), digest, raw_path, now(), None))
     con.execute("DELETE FROM documents WHERE url=?", (address,))
     pages.record(con, address, None)
@@ -1033,7 +1143,8 @@ def load_sec(ws: Workspace, con: sqlite3.Connection, get: Callable[[str], Respon
 def figures_at(text: str) -> Iterator[tuple[int, int, str, float, int, str]]:
     """The figures in a row worth looking for, as (start, end, as written, value, decimal places, unit). Years, and
     whole numbers under 100 written without a comma, are left out: they're dates, counts and section numbers far more
-    often than measurements. Web addresses are blanked first, so the places are the row's own."""
+    often than measurements, but not one of 10 or more in cents (`CENTS`), which a source writes in figures, where it
+    may spell out "three cents". Web addresses are blanked first, so the places are the row's own."""
     text = measures.blank(text, URL)
     for match in NUMBER.finditer(text):
         raw = match.group(1)
@@ -1041,7 +1152,8 @@ def figures_at(text: str) -> Iterator[tuple[int, int, str, float, int, str]]:
         plain = raw.replace(",", "")
         value = float(plain)
         decimals = len(plain.split(".")[1]) if "." in plain else 0
-        if decimals == 0 and "," not in raw and (value < 100 or 1900 <= value <= 2100):
+        cents = bool(unit and unit.group(1) in CENTS) and value >= 10
+        if decimals == 0 and "," not in raw and ((value < 100 and not cents) or 1900 <= value <= 2100):
             continue
         yield match.start(1), match.end(1), raw, value, decimals, unit.group(1) if unit else ""
 
@@ -1086,6 +1198,55 @@ def keys_by_note(con: sqlite3.Connection, names: list[str], borrows: dict[str, s
     return {name: {**own.get(borrows.get(name, ""), {}), **own[name]} for name in names}
 
 
+# The letters of the key the usual `- **S1.**` gives. A word shaped like a key with these letters is read as one.
+USUAL_LETTERS = "S"
+KEY_LETTERS = re.compile(r"[A-Z]+")
+
+
+def key_letters(key: str) -> str:
+    """A key's letters: "S" of S12, "AR" of AR3."""
+    match = KEY_LETTERS.match(key)
+    return match.group(0) if match else ""
+
+
+def key_families(paths: list[Path], borrows: dict[str, str]) -> dict[str, frozenset[str]]:
+    """For each note, the letters a word shaped like a key must have to be read as a key it cites: "S", the usual
+    letter, and those of each key a Sources list it can use names, its own or the one note it borrows from. A note with
+    no list to use can only be citing another note's keys, so for it the letters of every key the notes define count.
+    So "Q3" is a quarter and "F370" a printer, unless a list the note can use has keys in Q or F."""
+    defined = {path.name: {match.group(1) for line in path.read_text(encoding="utf-8").splitlines()
+                           if (match := KEY_LINE.match(line))} for path in paths}
+    every = frozenset(key_letters(key) for keys in defined.values() for key in keys)
+    families: dict[str, frozenset[str]] = {}
+    for name, own in defined.items():
+        usable = own | defined.get(borrows.get(name, ""), set())
+        families[name] = frozenset({USUAL_LETTERS}) | (frozenset(key_letters(key) for key in usable) if usable else every)
+    return families
+
+
+def cited_keys(ws: Workspace, con: sqlite3.Connection) -> dict[str, dict[str, list[str]]]:
+    """For each note, every key it cites, with the URLs behind it: those `keys_by_note` gives, and each other word the
+    note writes that reads as a key (`key_families`), behind which there's no URL. A key with no address is still the
+    key a line cites, so the line's figures and quotations are judged by it, which is to say not at all, rather than by
+    a source its heading names: the citation is what fails. Web addresses aren't read for keys."""
+    paths = note_files(ws)
+    borrows = ws.config().get("notes", {}).get("borrows", {})
+    addressed = keys_by_note(con, [path.name for path in paths], borrows)
+    families = key_families(paths, borrows)
+    found: dict[str, dict[str, list[str]]] = {}
+    for path in paths:
+        written = KEY_TOKEN.findall(URL.sub(" ", path.read_text(encoding="utf-8")))
+        found[path.name] = {**{key: [] for key in written if key_letters(key) in families[path.name]}, **addressed[path.name]}
+    return found
+
+
+def no_address(keys: tuple[str, ...]) -> str:
+    """Why a line that cites only keys with no address isn't judged against a source."""
+    one = len(keys) == 1
+    return (f"{' and '.join(keys)}, the key{'' if one else 's'} it cites, {'has' if one else 'have'} no address, so "
+            "there's no source to judge it against; the citation is what fails")
+
+
 def without_keys(row: str, known: dict[str, list[str]]) -> str:
     """A row with its source keys and their pinpoints blanked out, so the digits in "S11" or "S1 p.147" aren't read as
     a figure."""
@@ -1106,7 +1267,8 @@ class NoteLine:
     kind: str
     # "notes", or "sources" and "gaps" under a Sources or a Gaps and cautions heading.
     section: str
-    # The keys the line cites: its own, or when it names none, those its heading or the prose above it named.
+    # The keys the line cites: its own, with an address or without, or when it names none, those its heading or the
+    # prose above it named.
     keys: tuple[str, ...]
     # "row" when the keys are the line's own, "section" when they're inherited.
     basis: str
@@ -1119,10 +1281,10 @@ class NoteLine:
 
 
 def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
-    """Every line of every note that holds anything, with the keys it cites. A key counts only when the note, or the
-    one note it borrows from, defines it."""
+    """Every line of every note that holds anything, with the keys it cites, as `cited_keys` reads them: a key the
+    line writes is its own, with or without an address, and replaces those of its heading."""
     paths = note_files(ws)
-    usable = keys_by_note(con, [path.name for path in paths], ws.config().get("notes", {}).get("borrows", {}))
+    usable = cited_keys(ws, con)
     for path in paths:
         urls_by_key = usable[path.name]
         section_keys: list[str] = []
@@ -1264,7 +1426,9 @@ def check_figures(ws: Workspace, con: sqlite3.Connection) -> dict[tuple[str, str
     held = Held(con)
     paths = note_files(ws)
     usable = keys_by_note(con, [path.name for path in paths], ws.config().get("notes", {}).get("borrows", {}))
-    headers = {path.name: table_headers(path.read_text(encoding="utf-8")) for path in paths}
+    texts = {path.name: path.read_text(encoding="utf-8") for path in paths}
+    headers = {name: table_headers(text) for name, text in texts.items()}
+    titles = {name: measures.title_period(text) for name, text in texts.items()}
     for line in note_lines(ws, con):
         if line.kind != "row" or line.section != "notes":
             continue
@@ -1280,11 +1444,18 @@ def check_figures(ws: Workspace, con: sqlite3.Connection) -> dict[tuple[str, str
                 found = Located("computed_not_checked")
             elif not line.keys:
                 found = Located("no_source_key")
+            elif not any(urls_by_key.get(key) for key in line.keys):
+                found = Located("no_source_key", detail=no_address(line.keys))
             elif not have:
                 found = Located("source_text_unavailable")
             else:
-                note = measures.note_context(body, start, end, headers[line.note].get(line.line_no, []), line.heading)
-                found = locate(held, con, have, value, decimals, pins, note)
+                note = measures.note_context(body, start, end, headers[line.note].get(line.line_no, []), line.heading,
+                                             titles[line.note])
+                # A figure in cents is looked for in whole units first, "$0.62", then as written, "62 cents".
+                readings = [(value / 100, decimals + 2), (value, decimals)] if unit in CENTS else [(value, decimals)]
+                located = [locate(held, con, have, amount, places, pins, note) for amount, places in readings]
+                found = next((one for one in located if one.status == "found"),
+                             next((one for one in located if one.status != "not_found"), located[0]))
             con.execute(
                 "INSERT INTO note_figures(note_file, line_no, source_keys, key_basis, number_text, value, decimals,"
                 " unit, row_kind, row_text, status, match_kind, matched_url, matched_number, detail)"

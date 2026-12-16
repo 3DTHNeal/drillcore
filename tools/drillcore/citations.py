@@ -10,11 +10,17 @@ from the note whose file name starts with 04.
 Not every capital letter and number is a key: "Q3" is a quarter, "R18" a filing's note page and "F370" a printer. A
 word counts as a key only when its letters are those of a key the note can use, from its own Sources list or the one it
 borrows from, or are "S", the letter the usual `- **S1.**` uses. A note with no Sources list to use can only be citing
-another note's keys, so for it the letters of every key the workspace's notes define count.
+another note's keys, so for it the letters of every key the workspace's notes define count. `sourcedb.key_families`
+gives these, and every other check reads a line's keys the same way (`sourcedb.cited_keys`).
 
 `drillcore citations` reports every problem here. `drillcore check` reports the same, but holds a source that hasn't
-been fetched, or whose fetch failed or gave no text, as not judged rather than failed: there, a citation stands or
-falls on whether its key has an address, and whether the address's text is in hand is the fetch's business.
+been fetched, or whose fetch failed, was refused or gave no text, as not judged rather than failed: there, a citation
+stands or falls on whether its key has an address, and whether the address's text is in hand is the fetch's business.
+One thing about the address is the citation's own business: whether anything is at it. A cited address that answered
+404 or 410, or whose host doesn't exist, on a fetch and again on one at least an hour later (`fetch --retry-failed`), is
+dead, and `check` fails its citation (`source_gone`). One failure alone could be a site's passing fault, a timeout or a
+server error says nothing about the page, and a refusal says only that the site won't serve this client: those stay
+not judged. A page whose text was gathered by hand is no failure at all.
 """
 import argparse
 import re
@@ -27,8 +33,6 @@ from . import entry_details, identity, references, sourcedb, waivers
 from .workspace import Workspace
 
 Severity = Literal["error", "warning"]
-LETTERS = re.compile(r"[A-Z]+")
-USUAL_LETTERS = "S"
 # Another note's list, named outright: "file 04 sources S41, S44" or "file 04 source S41".
 ELSEWHERE = re.compile(r"\bfile (\d{2}) sources? ((?:[A-Z]{1,2}\d{1,3}[a-z]?(?:,\s*|\s+and\s+)?)+)")
 
@@ -40,7 +44,7 @@ class Finding:
     note: str
     line: int
     severity: Severity
-    kind: str  # no_entry, no_url, unused, not_fetched, fetch_failed, no_text, no_lender, entry_mismatch
+    kind: str  # no_entry, no_url, unused, not_fetched, fetch_failed, fetch_refused, source_gone, no_text, no_lender, entry_mismatch
     message: str
     key: str = ""
 
@@ -67,11 +71,6 @@ def entries(path: Path) -> list[tuple[int, str]]:
     return found
 
 
-def letters(key: str) -> str:
-    match = LETTERS.match(key)
-    return match.group(0) if match else ""
-
-
 def json_advice(ws: Workspace, url: str) -> str:
     """What to do about a JSON source with no text. `fetch` reads a listed copy it already holds, without fetching."""
     if url in sourcedb.json_addresses(ws):
@@ -87,7 +86,8 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
     whether fetched or gathered by hand."""
     if con.execute("SELECT 1 FROM documents WHERE url=? AND text_chars > 0", (url,)).fetchone():
         return None
-    fetched = con.execute("SELECT http_status, error, raw_path FROM fetches WHERE url=?", (url,)).fetchone()
+    fetched = con.execute("SELECT http_status, error, raw_path, error_kind, failed_since, fetched_at FROM fetches WHERE url=?",
+                          (url,)).fetchone()
     is_json = bool(fetched and fetched[2] and fetched[2].endswith(".json"))
     if url.startswith(sourcedb.LOCAL):
         if fetched is None:
@@ -97,13 +97,30 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
         return "warning", "no_text", f"{url} was imported, but no text was read from it, so nothing can be checked against it."
     if fetched is None:
         return "error", "not_fetched", f"{url} hasn't been fetched. Run `{identity.SLUG} fetch`."
-    status, error, _ = fetched
+    status, error, _, kind, since, at = fetched
     if status == 200 and not error:
         if is_json:
             return "warning", "no_text", f"{url} was fetched, and is JSON. {json_advice(ws, url)}"
         return "warning", "no_text", f"{url} was fetched, but no text was read from it, so nothing can be checked against it."
-    return ("error", "fetch_failed", f"{url} failed when last fetched ({error or f'HTTP {status}'}). If the site refuses, "
-            f"gather the text by hand and run `{identity.SLUG} import-text`.")
+    said = error or f"HTTP {status}"
+    if status in sourcedb.REFUSED:
+        return ("error", "fetch_refused", f"{url} refused the automated fetch ({said}). The refusal is recorded and nothing "
+                f"is tried in its place: open it yourself, or gather its text by hand and run `{identity.SLUG} import-text`.")
+    if kind in sourcedb.DEAD:
+        gave = "no such host" if kind == "no_such_host" else f"HTTP {status}"
+        # Only an address a note writes is held to being there. One read from a note, as a filing's note page from
+        # "R18", may be the reading's mistake.
+        written = con.execute("SELECT 1 FROM sources WHERE url=? AND origin='cited'", (url,)).fetchone()
+        if written and sourcedb.confirmed_dead(kind, since, at):
+            return ("error", "source_gone", f"{url} gave {gave} when fetched at {since}, and again at {at}: nothing is at "
+                    "this address. Correct the address or cite another source. If the page opens in a browser, the site "
+                    f"answers this client so: gather its text by hand and run `{identity.SLUG} import-text`.")
+        if written:
+            return ("error", "fetch_failed", f"{url} gave {gave} when fetched at {at}. If a fetch at or after "
+                    f"{sourcedb.confirm_by(since, at)} gives the same, nothing is at this address and its citation fails: "
+                    f"run `{identity.SLUG} fetch --retry-failed` then.")
+    return ("error", "fetch_failed", f"{url} failed when last fetched ({said}). Run `{identity.SLUG} fetch --retry-failed` to "
+            f"try again, or gather its text by hand and run `{identity.SLUG} import-text`.")
 
 
 def stored_text(con: sqlite3.Connection, url: str) -> str | None:
@@ -149,7 +166,7 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
     defined = {name: {key for _, key in found} for name, found in listed.items()}
     addresses = sourcedb.keys_by_note(con, names, borrows)
     by_number = {name.split("_", 1)[0]: name for name in names}
-    every_letter = {letters(key) for keys in defined.values() for key in keys}
+    families = sourcedb.key_families(paths, borrows)
     cited: dict[str, set[str]] = {name: set() for name in names}
     # Keys another note cites from this one by naming it: "file 01 sources S2".
     named_from: dict[str, set[str]] = {name: set() for name in names}
@@ -165,7 +182,6 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
         if lender and lender not in defined:
             add(name, 0, "error", "no_lender", f"The workspace says this note borrows source keys from {lender}, which isn't a note here.")
         usable = defined[name] | defined.get(lender, set())
-        families = {USUAL_LETTERS} | ({letters(key) for key in usable} if usable else every_letter)
         for line_no, row in sourcedb.note_body(path):
             text = sourcedb.URL.sub(" ", row)
             for elsewhere in ELSEWHERE.finditer(text):
@@ -186,7 +202,7 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                     found.append(Citation(name, line_no, key, "resolves", f"{len(addresses[name][key])} address(es)", row))
                 elif key in usable:
                     found.append(Citation(name, line_no, key, "no_url", "the Sources list names it without an address", row))
-                elif letters(key) in families:
+                elif sourcedb.key_letters(key) in families[name]:
                     found.append(Citation(name, line_no, key, "no_entry", "no Sources list this note can use names it", row))
                     elsewhere_too = sorted(other for other in defined if other != name and key in defined[other])
                     hint = (f" {', '.join(elsewhere_too)} defines it; if this note means that one, say so under [notes.borrows]."

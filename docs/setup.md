@@ -90,8 +90,8 @@ COMPUTED from the table above:
 - **S2.** Northbridge Robotics. 2026. "Order book update." https://example.com/northbridge/orders.html
 ```
 
-- A row cites a key by writing it, or inherits the keys named in its section's heading or the line leading into it.
-- Rows marked COMPUTED or derived are arithmetic. They aren't looked for in a source; their working is recomputed instead.
+- A row cites a key by writing it, or, when it writes none, inherits the keys named in its section's heading or the line leading into it. A key written on the row replaces the heading's, even one with no address.
+- Rows marked COMPUTED or derived are arithmetic. They aren't looked for in a source; their working is recomputed instead. A working on a row that isn't marked isn't recomputed, and `arithmetic` says so.
 - Write the working beside a worked-out figure, as `-3.7% (551.1 against 572.5)`, `70.8% (67.5 of 95.4)` or `$27.9M (= 95.4 - 67.5)`, or as an equation.
 - Give a page or section after a key, as `(S1 p.47)`, `(S1 pp.47-48)` or `(S1 §Note 12)`, and the checks hold the row's figures and quotations to it. A page is counted from the front of a PDF or read as the number printed on it; a section is found by the line that starts with its heading.
 - Say what a figure measures where a reader would: a table's column headings (`Q3 2025`, `9M 2025`, `FY2025`) and row labels, or a period in the sentence. `figures` reads them to tell the right number for the wrong period or line from the right one.
@@ -140,7 +140,7 @@ name = "Example Corp"
 drillcore check
 ```
 
-`check` runs four checks on every note, each against the sources a line cites: citations, quotations, arithmetic and numbers, and a fifth on any section `[[check.sections]]` names. It writes what didn't pass to `data/research_checks.csv` and exits 1 on any failure, so it can gate a script or a commit hook. Its last lines say how much of the notes it held to a source: a row that cites no source, or one whose source hasn't been fetched, isn't judged, and a run that judged nothing exits 1 too.
+`check` runs four checks on every note, each against the sources a line cites: citations, quotations, arithmetic and numbers, and a fifth on any section `[[check.sections]]` names. It writes what didn't pass to `data/research_checks.csv` and exits 1 on any failure, so it can gate a script or a commit hook. Its last lines say how much of the notes it held to a source: a row that cites no source, or one whose source hasn't been fetched, isn't judged, and nor is a line with nothing the checks judge, such as prose, which is counted so you know what to read yourself. Each cited source with no text is listed with what to do about it, and a run that judged nothing exits 1 too, saying what kept it from judging. A cited address that answered 404 or 410, or whose host doesn't exist, on a fetch and again on `fetch --retry-failed` an hour or more later, has nothing at it, and its citation fails. One such answer alone, a timeout, a server error or a refusal leaves the citation not judged.
 
 Warnings are listed but don't fail the run: a figure the source gives only away from every word the row uses for it, an input to a worked-out figure that no checked row or cited source holds, a quotation found far from the person the note says said it, a Sources entry nothing cites, a waiver that lapsed or matches nothing, and a `[[check.sections]]` rule that covers no note. To make every warning and every row not judged count, run `drillcore check --strict`, or set `strict = true` under `[check]` in `workspace.toml`. Then each must pass or be accepted with a row of `checks/waivers.csv`.
 
@@ -260,7 +260,8 @@ A PDF fetched by an earlier version was read without its pages, so a page pinpoi
 |---|---|
 | `This is the example that ships with Drillcore` | Nothing names your workspace. Run `drillcore init <folder> --use`, or set `DRILLCORE_HOME`. |
 | `Python found a different package named assay` | An earlier setup installed the assay from Pyrite. `python -m pip uninstall pyrite-jobs`, then `python -m pip install -e .` |
-| `fetched 0, failed N` | The reason is printed for each. A refusal stays recorded; gather that page by hand and run `import-text`. `fetch --retry-failed` tries the rest again. |
+| `fetched 0, failed N` | The reason is printed for each. A refusal stays recorded; gather that page by hand and run `import-text`. `fetch --retry-failed` tries the rest again; a 404, 410 or missing host it meets again an hour or more after the first fails the citation in `check`. |
+| `N failed earlier` | Those addresses failed on an earlier run, and `fetch` doesn't try them again by itself. `fetch --retry-failed` does; for a site that refuses, gather the page by hand and run `import-text`. |
 | `Some figures cite a source with no text yet` | Run `fetch`, or `import-text` for pages gathered by hand. |
 | `Nothing in the notes was judged against a source` | No row cites a source whose text was fetched. Cite a key on each row with a figure, then run `sources` and `fetch`. |
 | `... was fetched, and is JSON` | If the notes take figures from that file itself, list its address under `[sources] read_json` in `workspace.toml` and run `fetch`. Otherwise leave it: `claims` checks figures a data service tags. |

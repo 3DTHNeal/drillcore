@@ -1,8 +1,10 @@
 """The two ways in: the script a clone runs, and the `run()` that `python -m` and the installed command call."""
 import contextlib
+import errno
 import io
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,6 +48,30 @@ class TheScript(unittest.TestCase):
         self.assertEqual(stop.exception.code, 0)
         self.assertEqual(out.getvalue().strip(), f"{identity.SLUG} {__version__}")
 
+    def test_a_reader_that_stops_early_ends_the_run_quietly(self):
+        # `check --strict | head` closes the pipe once it has its lines. The rest is dropped, with no traceback.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            ws = Path(folder) / "workspace"
+            shutil.copytree(CODE_ROOT / "example", ws, ignore=shutil.ignore_patterns("data"))
+            # Output written as it goes is cut off in the middle of the command, and output held back as it ends.
+            # Windows says the reader went with EINVAL, which is taken for that only when stdout still holds what it
+            # couldn't write, and output written as it goes holds nothing back.
+            for unbuffered in ("1", "") if sys.platform != "win32" else ("",):
+                env = {**os.environ, identity.HOME_VARIABLE: str(ws), "PYTHONUTF8": "1", "PYTHONUNBUFFERED": unbuffered}
+                if not unbuffered:
+                    del env["PYTHONUNBUFFERED"]
+                with self.subTest(unbuffered=unbuffered):
+                    reader, writer = os.pipe()
+                    os.close(reader)
+                    try:
+                        done = subprocess.run([sys.executable, str(SCRIPT), "check", "--strict"], stdout=writer,
+                                              stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env, cwd=CODE_ROOT,
+                                              timeout=60, check=False)
+                    finally:
+                        os.close(writer)
+                    self.assertNotRegex(done.stderr, "Traceback|Exception ignored|Error")
+                    self.assertEqual(done.returncode, 1)
+
 
 class Run(unittest.TestCase):
     def test_outside_a_clone_it_says_to_install_from_one(self):
@@ -62,6 +88,22 @@ class Run(unittest.TestCase):
             with self.assertRaises(SystemExit) as stop:
                 entry.run()
         self.assertEqual(stop.exception.code, 3)
+
+    def test_only_a_reader_gone_is_taken_for_one(self):
+        self.assertTrue(entry.reader_gone(BrokenPipeError(errno.EPIPE, "Broken pipe")))
+        invalid = OSError(errno.EINVAL, "Invalid argument")
+        self.assertFalse(entry.reader_gone(invalid))
+        # Windows says a pipe's reader went with EINVAL, as it says a bad file name: stdout tells the two apart.
+        with mock.patch.object(entry.sys, "platform", "win32"):
+            with mock.patch.object(sys, "stdout", io.StringIO()):
+                self.assertFalse(entry.reader_gone(invalid))
+            gone = mock.Mock(flush=mock.Mock(side_effect=OSError(errno.EINVAL, "Invalid argument")))
+            with mock.patch.object(sys, "stdout", gone):
+                self.assertTrue(entry.reader_gone(invalid))
+        # Any other error is the command's, and is raised as it was.
+        with mock.patch("drillcore.cli.main", side_effect=FileNotFoundError(errno.ENOENT, "No such file")):
+            with self.assertRaises(FileNotFoundError):
+                entry.run()
 
     def printed(self, text: str, environ: dict[str, str]) -> tuple[bytes, int]:
         """What `run` writes to a pipe Windows opened with cp1252, as bytes, with the environment given."""
