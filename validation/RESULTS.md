@@ -16,7 +16,7 @@ The interval in brackets is a 95% Wilson interval. In the summary and by class, 
 | `check` | correct claims | 72 | 0% (0–6) | 8% (4–18) |  | 0% (0–6) |
 | `figures` | planted errors | 170 | 72% (57–84) | 89% (77–96) | 89% (77–96) | 0% (0–8) |
 | `figures` | correct claims | 51 | 0% (0–8) | 0% (0–8) |  | 0% (0–8) |
-| `assay` | planted errors | 134 | 80% (64–90) | 92% (78–97) | 92% (78–97) | 0% (0–10) |
+| `assay` | planted errors | 134 | 79% (63–89) | 92% (78–97) | 92% (78–97) | 0% (0–10) |
 | `assay` | correct claims | 47 | 0% (0–10) | 0% (0–10) |  | 0% (0–10) |
 
 For planted errors, higher is better. For correct claims, caught and flagged are false alarms, and lower is better.
@@ -35,7 +35,7 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | a true figure of another period, line or date | `check` | 36 | 33 | 25% (13–42) | 31% (18–48) | 25% (13–42) |
 | a true figure of another period, line or date | `figures` | 36 | 33 | 0% (0–10) | 72% (55–85) | 72% (55–85) |
 | a true figure of another period, line or date | `assay` | 20 | 20 | 0% (0–16) | 55% (34–74) | 55% (34–74) |
-| a rounding of a figure for another line or period | `assay` | 2 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
+| a rounding of a figure for another line or period | `assay` | 2 | 2 | 50% (9–91) | 100% (34–100) | 100% (34–100) |
 | the right digits at the wrong scale or unit | `check` | 7 | 7 | 100% (65–100) | 100% (65–100) | 100% (65–100) |
 | the right digits at the wrong scale or unit | `figures` | 7 | 7 | 0% (0–35) | 0% (0–35) | 0% (0–35) |
 | the right digits at the wrong scale or unit | `assay` | 5 | 5 | 0% (0–43) | 80% (38–96) | 80% (38–96) |
@@ -102,7 +102,7 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | figure | figure of another line item | error | 3 | 0 | 1 | 0 | 2 | 0% (0–56) | 33% (6–79) | 33% (6–79) |
 | figure | figure of another period | error | 16 | 0 | 9 | 0 | 7 | 0% (0–19) | 56% (33–77) | 56% (33–77) |
 | figure | rounded | correct | 9 | 0 | 0 | 0 | 9 | 0% (0–30) | 0% (0–30) |  |
-| figure | rounding of another line item's figure | error | 1 | 1 | 0 | 0 | 0 | 100% (21–100) | 100% (21–100) | 100% (21–100) |
+| figure | rounding of another line item's figure | error | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) | 100% (21–100) |
 | figure | rounding of another period's figure | error | 1 | 1 | 0 | 0 | 0 | 100% (21–100) | 100% (21–100) | 100% (21–100) |
 | figure | rounded scale | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | wrong scale | error | 4 | 0 | 4 | 0 | 0 | 0% (0–49) | 100% (51–100) | 100% (51–100) |

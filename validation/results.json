@@ -361,8 +361,8 @@
     },
     "rounded_line": {
      "n": 1,
-     "fail": 1,
-     "warn": 0,
+     "fail": 0,
+     "warn": 1,
      "not judged": 0,
      "pass": 0
     },
@@ -1900,9 +1900,9 @@
    "variant": "rounded_line",
    "expect": "error",
    "line": "Halvard Pumps grew revenue to $812.4M in 2025, up 12% on the year before.",
-   "outcome": "fail",
+   "outcome": "warn",
    "reported": [
-    "fail: numbers: 12%: percent 12: 12% doesn't round 6.8%, which the notes give at annual-prose.md:23, on a line about what this sentence names"
+    "warn: numbers: 12%: percent 12: 12% doesn't round 6.8%, which the notes give at annual-prose.md:23, on a line about what this sentence names"
    ],
    "told_apart": true,
    "value_in_sources": true
@@ -10047,8 +10047,8 @@
    "line": "The finance chief said \"We expect margins to recover to 11% next year\".",
    "outcome": "fail",
    "reported": [
-    "fail: numbers: 11%: percent 11: rounds 11.1%, which the notes give at uk-comparatives.md:22, but it stands inside a quotation, which gives words as they were said, so it isn't taken as a rounding",
-    "fail: quotations: We expect margins to recover to 11% next year: not in the notes, nor in the text of a source they cite: the first 1 of 9 words are in https://example.com/thistlemoor/annual-2025.html; it parts at \"expect\""
+    "fail: quotations: We expect margins to recover to 11% next year: not in the notes, nor in the text of a source they cite: the first 1 of 9 words are in https://example.com/thistlemoor/annual-2025.html; it parts at \"expect\"",
+    "warn: numbers: 11%: percent 11: rounds 11.1%, which the notes give at uk-comparatives.md:22, but it stands inside a quotation, which gives words as they were said, so it isn't taken as a rounding"
    ],
    "told_apart": true
   },

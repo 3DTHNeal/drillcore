@@ -679,23 +679,26 @@ def in_draft_unit(body: str, found: Finding, bank: FactBank, units: dict[int, re
 # sentence speaks of. Only a percentage, or a figure after a word of approximation (`APPROXIMATE`), is taken so: "7%"
 # for a growth rate of 6.8% is how a sentence gives one, where "3 plants" isn't the notes' 2.7 of anything.
 ROUNDED_FIGURES = 2
-# A word saying a figure is approximate, just before it: "some 4,200", "about $810M". A whole number's trailing zeros
-# after one are read as rounded, so "some 4,200" is 4,200 to the hundred and rounds 4,215. Without one, 4,200 is read
-# as written, to the unit. A word that gives a direction, "nearly", "over" or "almost", says more than a rounding does,
-# so it isn't one.
+# A word saying a figure is approximate, just before it: "some 4,200", "about $810M". A number's trailing zeros after
+# one are read as rounded, so "some 4,200" is 4,200 to the hundred and rounds 4,215, and "about $2.50" is $2.5 to the
+# ten cents and rounds $2.48. Without one, 4,200 is read as written, to the unit. A word that gives a direction,
+# "nearly", "over" or "almost", says more than a rounding does, so it isn't one.
 APPROXIMATE = re.compile(r"(?:\b(?:about|around|roughly|approximately|approx\.|some|circa|an\s+estimated)|~)\s*[$€£]?\s*$", re.I)
 
 
 def approximate(body: str, claim: assay_numbers.Quantity) -> tuple[assay_numbers.Quantity, int] | None:
     """A draft's figure as a rounding reads it, with how many digits it's given to, or None when it can't be one. After a
-    word of approximation (`APPROXIMATE`) a whole number's trailing zeros are rounding, so "some 4,200" is to the hundred,
-    two digits. A figure given to fewer than `ROUNDED_FIGURES` digits is one only as a percentage or after such a word,
-    and only where it stands near enough the notes' figure (`too_far`). A figure in cents is read in whole units."""
+    word of approximation (`APPROXIMATE`) a number's trailing zeros are rounding, so "some 4,200" is to the hundred,
+    two digits, and "about $2.50" to the ten cents, two digits (#81). A figure given to fewer than `ROUNDED_FIGURES`
+    digits is one only as a percentage or after such a word, and only where it stands near enough the notes' figure
+    (`too_far`). A figure in cents is read in whole units."""
     hedged = bool(APPROXIMATE.search(body, max(0, claim.start - 40), claim.start))
     digits = re.search(r"\d[\d,]*(?:\.\d+)?", claim.text)
     written = digits.group(0).replace(",", "") if digits else ""
-    zeros = len(written) - len(written.rstrip("0")) if hedged and claim.kind == "number" and written and "." not in written else 0
-    zeros = min(zeros, claim.figures - 1) if claim.figures else 0
+    zeros = len(written) - len(written.rstrip("0")) if hedged and claim.kind == "number" and written else 0
+    # A decimal's trailing zeros widen it no further than `ROUNDED_FIGURES` digits: "about 2.0" stays 2.0, as before.
+    zeros = min(zeros, claim.figures - (ROUNDED_FIGURES if "." in written else 1)) if claim.figures else 0
+    zeros = max(zeros, 0)
     # A figure in cents rounds in whole units, as the notes' figure in either form is held: "about 60 cents" is about
     # $0.6, and rounds the notes' $0.62 as "about $0.6" does (#77).
     if (whole := claim.whole()) is not None:
@@ -712,7 +715,8 @@ def approximate(body: str, claim: assay_numbers.Quantity) -> tuple[assay_numbers
 # 2.3%, "about 4%" 3.6%. Any other such figure, a count or an amount after a word of approximation, or a percentage for
 # a rate under 1%, also stands within a tenth of the notes' figure, and a count or amount never at the halfway point
 # between two roundings: "about 4,000" is 4,215 and "about 300" is 320, but "about 1,000" isn't 1,450, "rose 1%" isn't
-# 0.6%, and 550 is as near "around 500" as "~600", so neither says it (#77).
+# 0.6%, and 550 is as near "around 500" as "~600", so neither says it (#77). Such a figure is a warning, not a failure:
+# "about 400" for 360 is a proper rounding a little more than a tenth off (#81).
 ONE_FIGURE_SHARE = Decimal("0.1")
 
 
@@ -813,7 +817,7 @@ BOUND_WORDS = 2
 
 
 def rounding(body: str, bank: FactBank, missing: list[Finding], units: dict[int, research.Stated] | None = None,
-             refused: dict[Finding, tuple[str, bool]] | None = None) -> dict[Finding, tuple[Decimal, str, str]]:
+             refused: dict[Finding, tuple[str, bool, bool]] | None = None) -> dict[Finding, tuple[Decimal, str, str]]:
     """Each figure the notes don't hold as written that rounds one they give more exactly, at the same scale and to the
     precision the draft writes it to, on a line about what the sentence says and for its period (`binds`), with that
     figure, the unit the figure was read in and where the line is: 7.4% for the notes' 7.36%, as written (""). A bare
@@ -832,10 +836,19 @@ def rounding(body: str, bank: FactBank, missing: list[Finding], units: dict[int,
     heading's figure alone. A figure only a heading of the notes gives, which no line binds, rounds as written.
 
     Why each rounding that was found and not taken goes in `refused`, with whether a source's figure must hold the
-    draft's as written to support it: where the notes give the figure it rounds for another period, the other way, or
-    too far from it, a source giving that figure more exactly is no support, since it's the same figure (#77). Where
-    the only rounding is on a line about something else, and a line about what the sentence names gives another figure,
-    the reason names that one, and holds as strictly: 7% isn't the 6.4% the notes give for this."""
+    draft's as written to support it, and whether the refusal is plainly an error: where the notes give the figure it
+    rounds for another period, the other way, or too far from it, a source giving that figure more exactly is no
+    support, since it's the same figure (#77). Where the only rounding is on a line about something else, and a line
+    about what the sentence names gives another figure, the reason names that one, and holds as strictly: 7% isn't
+    the 6.4% the notes give for this.
+
+    A refusal is plainly an error, and fails where `check_numbers` reports it, only on a line sharing a describing word
+    with the sentence that gives the figure the other way, by a sign or a plain word of rise or fall, or for a year
+    the sentence names as another, where neither side reads its year through a comparative, a bracket, a split year
+    or a heading (`plain_years`, `Place.compared`), and only where every refusal on that line is. Every other refusal,
+    for distance, halfway, a line about something else, a sentence naming nothing, a period still to come or a looser
+    reading of a year, is a warning that names the line and why: a writer may have rounded correctly where the rules
+    can't tell, and a false failure costs more than a missed one (#81)."""
     claims = {(q.start, q.end): q for q in assay_numbers.quantities(body, NOTES_POLICY)}
     quoted = quoted_spans(body)
     refused = {} if refused is None else refused
@@ -853,13 +866,14 @@ def rounding(body: str, bank: FactBank, missing: list[Finding], units: dict[int,
         best: tuple[tuple[bool, int], Decimal, str, str] | None = None
         # Whether the line taken gives its figure for the year the sentence gives it.
         dated = False
-        # The strict refusal on the line sharing most describing words with the sentence: how many it shares, why, and
-        # whether it's for the figure's period.
-        strict: tuple[int, str, bool] = (-1, "", False)
+        # The strict refusal on the line sharing most describing words with the sentence: how many it shares, why,
+        # whether it's for the figure's period, and whether it's plainly an error.
+        strict: tuple[int, str, bool, bool] = (-1, "", False, False)
         loose = ""
         for row in bank.rows:
             shared = len(set(row.measures or row.labels) & set(place.words))
-            refusal, for_period = "", False
+            # Each refusal on this line: why, whether it's for the figure's period, and whether it's plainly an error.
+            refusals: list[tuple[str, bool, bool]] = []
             for given, read in roundings_on(row, claim, in_unit, unit):
                 if working_input(row, claim, in_unit, given):
                     continue
@@ -871,7 +885,8 @@ def rounding(body: str, bank: FactBank, missing: list[Finding], units: dict[int,
                 reason, period = _unbinding(row, place, claim, in_unit, given)
                 if reason:
                     if period:
-                        refusal, for_period = (refusal, for_period) if refusal else (f"{shown} {reason}", True)
+                        refusals.append((f"{shown} {reason}", True, bool(shared) and not place.ahead
+                                         and not place.compared and bool(plain_years(row, claim, in_unit, given))))
                     else:
                         loose = loose or f"{shown} {reason}"
                     continue
@@ -885,21 +900,26 @@ def rounding(body: str, bank: FactBank, missing: list[Finding], units: dict[int,
                                       "figure given to one digit rounds only one the notes give for what its sentence names")
                     continue
                 if far := too_far(claim if not read or in_unit is None else in_unit, figures, given, finding.text):
-                    refusal = refusal or f"{shown} at {row.where}, but {far}"
+                    refusals.append((f"{shown} at {row.where}, but {far}", False, False))
                     continue
                 if move is not None and moves_at(row, claim, in_unit, given) == {"fall" if move[0] == "rise" else "rise"}:
                     said = f"says {move[1]!r}" if move[1] not in "+-" else f"writes it with {move[1]!r}"
-                    refusal = refusal or (f"{shown} at {row.where}, but as a {'fall' if move[0] == 'rise' else 'rise'}, "
-                                          f"and this sentence {said}")
+                    refusals.append((f"{shown} at {row.where}, but as a {'fall' if move[0] == 'rise' else 'rise'}, and "
+                                     f"this sentence {said}", False, bool(shared)))
                     continue
                 rank = (not other, shared)
                 if best is None or rank > best[0]:
                     best = rank, given, read, row.where
                     dated = bool(place.years and figure_years(row, claim, in_unit, given) & place.years)
-                refusal = ""
+                refusals = []
                 break
-            if refusal and shared > strict[0]:
-                strict = shared, refusal, for_period
+            # A line refuses plainly only where each of its refusals is plain; else its first that isn't says why, as
+            # "about 4,000" for 2024 names the 4,450 the line gives for 2024, not its 4,215 for 2025. Of lines sharing
+            # as many words, one whose refusal isn't plainly an error is taken: a warning, not a failure.
+            plainly = bool(refusals) and all(plain for _, _, plain in refusals)
+            if refusals and (shared > strict[0] or shared == strict[0] and strict[3] and not plainly):
+                refusal, for_period, _ = next(found for found in refusals if plainly or not found[2])
+                strict = shared, refusal, for_period, plainly
         # A line that shares more describing words with the sentence than the one a rounding was found on, and refuses
         # it for its period, its direction or its distance, is the line the sentence speaks of: a looser line giving a
         # figure that rounds is no support (#77). Only a line giving its figure for the sentence's year outweighs one
@@ -909,12 +929,12 @@ def rounding(body: str, bank: FactBank, missing: list[Finding], units: dict[int,
         if best is not None:
             found[finding] = best[1], best[2], best[3]
         elif strict[1]:
-            refused[finding] = strict[1], True
+            refused[finding] = strict[1], True, strict[3]
         elif loose:
             # Where a line about what the sentence names gives another figure for its period, that's the figure the
             # sentence states wrongly, and a source giving one the draft's rounds is no support (#77).
             this = "" if inside(quoted, claim.start) else for_this(finding, claim, place, bank, in_unit)
-            refused[finding] = (this or loose), bool(this)
+            refused[finding] = (this or loose), bool(this), False
         elif not short and not inside(quoted, claim.start) and (headed := assay_numbers.rounds(bank.headed, claim)) is not None:
             found[finding] = headed, "", ""
     return found
@@ -1025,10 +1045,12 @@ def clause_period(text: str, at: int) -> tuple[frozenset[str], bool, bool]:
 @dataclass(frozen=True)
 class Place:
     """What a draft's sentence says about the figure at one place in it: the words that describe it, the year it gives
-    as the figure's period, and whether it speaks of a period still to come."""
+    as the figure's period, whether it speaks of a period still to come, and whether that year is read through a
+    comparative clause, a bracketed comparative or a split year, which are too loose a reading to fail a figure on."""
     words: dict[str, str]
     years: frozenset[str]
     ahead: bool
+    compared: bool = False
 
     @classmethod
     def at(cls, body: str, at: int) -> "Place":
@@ -1050,16 +1072,19 @@ class Place:
             caption = next((line for line in reversed(lines[max(0, above - CAPTION_REACH):above]) if line.strip()), "")
             # A table's measure may stand in any header cell ("| Gross margin | 2025 | Prior year |").
             words = {**words, **research.describing_words(" ".join(header))}
+            split = bool(SPLIT_YEAR.search(" ".join((named, row, caption))))
             if (years := column_years(named)) or COMPARATIVE.search(named):
-                return cls(words, frozenset(years) if len(years) == 1 else frozenset(), False)
+                return cls(words, frozenset(years) if len(years) == 1 else frozenset(), False, split)
             if (year := _row_year(row)) is not None:
-                return cls(words, frozenset({str(year)}), False)
+                return cls(words, frozenset({str(year)}), False, split)
             named_years = years_in(caption)
-            return cls(words, frozenset(named_years) if len(named_years) == 1 else frozenset(), bool(AHEAD.search(caption)))
+            return cls(words, frozenset(named_years) if len(named_years) == 1 else frozenset(), bool(AHEAD.search(caption)),
+                       split)
         sentence = sentence_at(body, at)
         begins = body.find(sentence, max(0, at - len(sentence)))
-        period, ahead, _ = clause_period(sentence, at - begins)
-        return cls(words, period, ahead)
+        period, ahead, compares = clause_period(sentence, at - begins)
+        bracketed = bool(BRACKETED_YEAR.search(sentence, max(0, at - begins - BRACKET_REACH), at - begins))
+        return cls(words, period, ahead, compares or bracketed or bool(SPLIT_YEAR.search(sentence)))
 
 
 def _matched(text: str, claim: assay_numbers.Quantity, in_unit: assay_numbers.Quantity | None,
@@ -1130,6 +1155,21 @@ def figure_years(row: Row, claim: assay_numbers.Quantity, in_unit: assay_numbers
         return frozenset()
     heading = set(YEAR.findall(NOT_PERIOD.sub(" ", CITATION.sub(" ", row.heading)))) | years_in(row.heading)
     return frozenset(heading) if len(heading) == 1 else frozenset()
+
+
+def plain_years(row: Row, claim: assay_numbers.Quantity, in_unit: assay_numbers.Quantity | None,
+                given: Decimal | None = None) -> frozenset[str]:
+    """The year a line of the notes plainly gives the figure a draft's figure rounds for, or the figure given: its
+    table column's or its own clause's (`figure_years`), never its heading's, and none where the year is read through
+    a comparative clause ("against 6.54% in 2024"), brackets naming a year ("(2024: £51.7m)") or a split year
+    ("2024/25") anywhere on the line. A rounding is failed for its year only on such a reading (#81)."""
+    if SPLIT_YEAR.search(" ".join((row.text, *row.header))):
+        return frozenset()
+    if not row.text.lstrip().startswith("|"):
+        for at in _matching(row.text, claim, in_unit, given):
+            if _in_dated_bracket(row.text, at) or clause_period(row.text, at)[2]:
+                return frozenset()
+    return figure_years(row, claim, in_unit, given, headed=False)
 
 
 def _in_dated_bracket(text: str, at: int) -> bool:
@@ -1238,7 +1278,7 @@ def check_numbers(draft: str, bank: FactBank) -> Iterator[Found]:
     units = research.stated_units(body)
     missing = [found for found in assay_numbers.number_findings(body, bank.numbers, NOTES_POLICY)
                if not in_draft_unit(body, found, bank, units)]
-    refused: dict[Finding, tuple[str, bool]] = {}
+    refused: dict[Finding, tuple[str, bool, bool]] = {}
     rounded = rounding(body, bank, missing, units, refused)
     for found, (given, unit, where) in rounded.items():
         read = f"read in {unit}s, as its table or label states, it " if unit else ""
@@ -1267,13 +1307,13 @@ def check_numbers(draft: str, bank: FactBank) -> Iterator[Found]:
         written = next((url for url in bank.sources if claim is not None
                         and assay_numbers.holds(bank.exact(url), claim, NOTES_POLICY)), None) if found in support else None
         if found in refused:
-            why, strict = refused[found]
+            why, strict, plain = refused[found]
             # Where the notes give the figure it rounds for another period, the other way or too far, or give another
             # for what the sentence names, a source's figure that it rounds is that one: only a source giving it as
-            # the draft writes it is support (#77).
+            # the draft writes it is support (#77). A refused rounding is a warning unless it's plainly wrong (#81).
             also = (f"; a source they cite holds it as written ({written})" if written else
                     "" if strict or found not in support else f"; a source they cite gives a figure it may round ({support[found]})")
-            yield _line(body, found.start), WARN if also else FAIL, found.text, said + why + also
+            yield _line(body, found.start), FAIL if plain and not also else WARN, found.text, said + why + also
             continue
         home = held_otherwise(bank, claim, research.describing_words(sentence)) if claim else None
         if home is not None:
