@@ -83,13 +83,17 @@ rounding just over a tenth off ("about 400" for 360).
 **Decided.** A refused rounding is a warning naming the line and why, never a failure, unless it's plainly wrong: the
 line it rounds, sharing a describing word with the sentence, gives the figure the other way by its sign or a plain
 word of rise or fall, or gives it, in its own clause or table column, for a year the sentence names as another, with
-no comparative clause, bracket naming a year, split year or heading in the reading (`judge.rounding`,
-`judge.plain_years`). A figure that rounds nothing the notes give still fails, as one not in the notes.
+no comparative clause or column, bracket naming a year, split year, heading or sentence's opening in the reading
+(`judge.rounding`, `judge.year_read`, `Place.loosely`). A line giving the figure plainly the other way fails it though
+the same line gives another figure through brackets. A figure that rounds nothing the notes give still fails, as one
+not in the notes. A warning says why it isn't a failure: "the notes give that year in brackets", "this sentence gives
+its year only at its opening".
 
 - *The cost.* Some wrong roundings drop to a warning: "about 1,000" for 1,450, "about £52m in 2025" for a bracketed
   "(2024: £51.7m)", and a rounding of another line's figure where the line about what the sentence names gives another
   ("up 12%" for revenue that grew 6.8%, beside an 11.9% margin). The validation benchmark's `assay` catch rate fell a
-  point for it; what it flags didn't change.
+  point for it; what it flags didn't change. A year a sentence opens on, "In 2025, revenue was about £380m", runs into
+  clauses about other periods too often ("…, having been 45%", "…, after a 4% fall") to fail on, so it's a warning.
 - *The test tables.* `ROUNDINGS_THAT_PASS`, `ROUNDINGS_THAT_FAIL` and `ROUNDINGS_THAT_WARN` in
   `tools/tests/test_judge.py` hold the rules to every shape found so far at once.
 
