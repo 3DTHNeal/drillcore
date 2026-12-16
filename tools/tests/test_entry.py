@@ -105,6 +105,29 @@ class Run(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 entry.run()
 
+    def test_a_closed_stdout_is_no_crash(self):
+        # `drillcore citations >&-` starts with no stdout at all: Python sets it to None, and print writes nothing.
+        with mock.patch.object(sys, "stdout", None), mock.patch("drillcore.cli.main", return_value=0):
+            with self.assertRaises(SystemExit) as stop:
+                entry.run()
+        self.assertEqual(stop.exception.code, 0)
+
+    def test_an_error_is_raised_though_the_reader_has_gone(self):
+        # The command's own error is what's said, not a quiet exit because what was held back couldn't be written.
+        gone = mock.Mock(flush=mock.Mock(side_effect=BrokenPipeError(errno.EPIPE, "Broken pipe")), fileno=lambda: 1)
+        with mock.patch.object(sys, "stdout", gone), mock.patch.object(entry.os, "dup2"), \
+                mock.patch("drillcore.cli.main", side_effect=ValueError("the command's own")):
+            with self.assertRaises(ValueError):
+                entry.run()
+
+    def test_a_reader_gone_after_help_still_ends_the_run_quietly_with_1(self):
+        gone = mock.Mock(flush=mock.Mock(side_effect=BrokenPipeError(errno.EPIPE, "Broken pipe")), fileno=lambda: 1)
+        with mock.patch.object(sys, "stdout", gone), mock.patch.object(entry.os, "dup2"), \
+                mock.patch("drillcore.cli.main", side_effect=SystemExit(0)):
+            with self.assertRaises(SystemExit) as stop:
+                entry.run()
+        self.assertEqual(stop.exception.code, 1)
+
     def printed(self, text: str, environ: dict[str, str]) -> tuple[bytes, int]:
         """What `run` writes to a pipe Windows opened with cp1252, as bytes, with the environment given."""
         raw = io.BytesIO()

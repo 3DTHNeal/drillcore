@@ -891,7 +891,9 @@ def other_period(claim: assay_numbers.Quantity, body: str, header: list[str], he
 # by a source the worked-out row cites itself. An input that is none of these is a warning (`input_not_traced`), and one
 # written only in a row the number check couldn't judge, for want of a source or its text, isn't judged either
 # (`input_not_judged`). A small whole number (12 or under) and a power of ten are constants of the arithmetic, such as
-# months or a unit, and aren't traced. An input is matched by its digits alone, wherever in the notes they're written.
+# months or a unit, and aren't traced. An input is matched on the number it writes, its sign, currency, scale and
+# percent sign aside, wherever in the notes it's written: 9.6% is the 9.6 of a row, but 0.096 isn't, and the warning
+# says so when a row gives as a percentage what the input writes as a fraction (`as_written`).
 DIGITS = re.compile(r"\d[\d,]*(?:\.\d+)?")
 POWER_OF_TEN = re.compile(r"10*")
 
@@ -916,10 +918,11 @@ def constant(written: str) -> bool:
 
 
 def traced_figures(lines: list[NoteLine], sources: Sources, checked: list[Result],
-                   workings: list[arithmetic_check.Result]) -> tuple[set[Decimal], set[Decimal]]:
+                   workings: list[arithmetic_check.Result]) -> tuple[set[Decimal], set[Decimal], set[Decimal]]:
     """The figures the notes have traced: each figure of a row the number check judged, but those it didn't find, and
     the result of each worked-out row that recomputes. Then the figures of rows it couldn't judge, for want of a source
-    or its text: an input taken from one of those isn't judged either."""
+    or its text: an input taken from one of those isn't judged either. Then those of the first that a row writes as a
+    percentage, for the warning of an input that writes one as a fraction (`as_written`)."""
     # A row the check judged gave a pass, or a failure for each figure it didn't find (in the source, or at its pinpoint).
     judged = {(r.note, r.line_no) for r in checked if r.status == "supported" or r.verdict == FAIL}
     unjudged = {(r.note, r.line_no) for r in checked if r.verdict == NOT_JUDGED}
@@ -929,6 +932,7 @@ def traced_figures(lines: list[NoteLine], sources: Sources, checked: list[Result
             failed.setdefault((r.note, r.line_no), set()).add(digits_of(r.item))
     traced: set[Decimal] = set()
     waiting: set[Decimal] = set()
+    percents: set[Decimal] = set()
     for line in lines:
         where = (line.note, line.line_no)
         if where in judged or where in unjudged:
@@ -936,19 +940,21 @@ def traced_figures(lines: list[NoteLine], sources: Sources, checked: list[Result
                 value = digits_of(claim.text)
                 if value is not None and value not in failed.get(where, set()):
                     (traced if where in judged else waiting).add(value)
+                    if where in judged and "%" in claim.text:
+                        percents.add(value)
     worked_out = {(line.note, line.line_no) for line in lines if line.worked_out}
     for working in workings:
         value = digits_of(working.stated)
         if working.status == "ok" and (working.note, working.line) in worked_out and value is not None:
             traced.add(value)
-    return traced, waiting - traced
+    return traced, waiting - traced, percents
 
 
 def inputs(lines: list[NoteLine], sources: Sources, checked: list[Result],
            workings: list[arithmetic_check.Result]) -> Iterator[Result]:
     """Each worked-out row's working, with its inputs traced: one pass when every input is, and a warning for each one
     that isn't. `checked` are the number check's results, which say which rows' figures were found in their sources."""
-    traced, waiting = traced_figures(lines, sources, checked, workings)
+    traced, waiting, percents = traced_figures(lines, sources, checked, workings)
     by_line = {(line.note, line.line_no): line for line in lines if line.worked_out and line.section == "notes"}
     for working in workings:
         line = by_line.get((working.note, working.line))
@@ -968,8 +974,20 @@ def inputs(lines: list[NoteLine], sources: Sources, checked: list[Result],
                 continue
             cited = "nor in a source the line cites" if urls else "and the line cites no source with text to hold it"
             yield Result("numbers", line.note, line.line_no, "input_not_traced", line.keys, written,
-                         f"an input of {working.item}, but not in any row of the notes the number check judged, {cited}",
-                         line.text)
+                         f"an input of {working.item}, but not in any row of the notes the number check judged, {cited}"
+                         + as_written(written, percents), line.text)
+
+
+def as_written(written: str, percents: set[Decimal]) -> str:
+    """What to add to the warning of an input written as a fraction, 0.096, when a row the number check judged writes
+    a hundred times it as a percentage, 9.6%: an input is matched on the number it writes, so the two aren't matched.
+    The row's figure may be another rate, so the warning says what to do only if it's this one."""
+    value = digits_of(written)
+    if value is None or "%" in written or not 0 < value < 1 or value * 100 not in percents:
+        return ""
+    shown = format((value * 100).normalize(), "f")
+    return (f"; a row the number check judged gives {shown}%, and an input is matched on the number it writes: if "
+            f"{written} is that rate, write it as {shown}% here")
 
 
 # ---------------------------------------------------------------- all four
@@ -1006,28 +1024,71 @@ def line_states(results: list[Result]) -> dict[tuple[str, int], str]:
     return states
 
 
+def against_sources(r: Result) -> bool:
+    """Whether a result is one of those that hold a line to a source's text, judged or not. What the workspace says
+    isn't judged (`DECLARED`) isn't, and nor is an input traced to nothing (`NOT_HELD`): it's a warning that nothing
+    holds the input, so a run whose only results are those judged nothing."""
+    return r.check in AGAINST_SOURCES and r.status not in DECLARED and r.status not in NOT_HELD
+
+
 def judgeable(line: NoteLine) -> bool:
     """Whether a line is one a check could judge: a row or prose, not a heading, in the notes rather than a Sources list."""
     return line.kind in ("row", "prose") and line.section == "notes"
 
 
-def nothing_judged(lines: list[NoteLine], results: list[Result]) -> int:
+def header_rows(text: str) -> set[int]:
+    """The line numbers of each table's header row in a note's text: a row with a divider under it."""
+    lines = text.splitlines()
+    return {number for number, line in enumerate(lines, 1) if line.strip().startswith("|") and number < len(lines)
+            and re.fullmatch(r"\|[\s\-:|]+\|", lines[number].strip())}
+
+
+def passages(lines: list[NoteLine], headers: set[tuple[str, int]]) -> list[list[NoteLine]]:
+    """The lines a check could judge, as a reader reads them: a row or a bullet, or a paragraph, whose wrapped lines
+    are one. A line of prose straight after one of prose or a bullet, with no blank between, goes on with it, as
+    Markdown reads it. A table's header row names what's below it, and is none."""
+    found: list[list[NoteLine]] = []
+    for line in lines:
+        if not judgeable(line) or (line.note, line.line_no) in headers:
+            continue
+        last = found[-1][-1] if found else None
+        if (line.kind == "prose" and last is not None and last.note == line.note and last.line_no == line.line_no - 1
+                and not last.text.startswith("|")):
+            found[-1].append(line)
+        else:
+            found.append([line])
+    return found
+
+
+def nothing_judged(ws: Workspace, lines: list[NoteLine], results: list[Result]) -> int:
     """How many lines of the notes hold nothing the checks judge against a source: no quotation, and no figure in a row,
     or one only of a kind they don't hold to a source. Prose that paraphrases a source, or claims more than it says, is
-    among them, and only a reader can hold it to its source."""
+    among them, and only a reader can hold it to its source. A paragraph wrapped across lines of the file is one line,
+    as a reader sees it, and neither a table's header row nor a line leading into the rows below it, as "COMPUTED from
+    the table above:" does, is one: what they say is in the rows."""
     states = line_states(results)
-    return sum(judgeable(line) and (line.note, line.line_no) not in states for line in lines)
+    headers = {(path.name, number) for path in note_files(ws) for number in header_rows(path.read_text(encoding="utf-8"))}
+    after = {(line.note, line.line_no): following for line, following in zip(lines, lines[1:], strict=False)
+             if following.note == line.note}
+
+    def leads_in(passage: list[NoteLine]) -> bool:
+        last = passage[-1]
+        following = after.get((last.note, last.line_no))
+        return last.kind == "prose" and last.text.endswith(":") and following is not None and following.kind == "row"
+    return sum(not leads_in(passage) and not any((line.note, line.line_no) in states for line in passage)
+               for passage in passages(lines, headers))
 
 
-def unread_sources(ws: Workspace, con: sqlite3.Connection) -> list[tuple[str, str, str]]:
+def unread_sources(ws: Workspace, con: sqlite3.Connection, failing: bool = False) -> list[tuple[str, str, str]]:
     """Each address the notes cite whose text isn't held, with what stands between it and its text, as (address, kind,
     what to do) in the order the notes cite them (`citations.url_problem`). An address whose citation fails, as one
-    with nothing at it, is left to its failure, which says as much."""
+    with nothing at it, is left to its failure, which says as much, unless `failing`: a command that doesn't list the
+    failures, as `figures` doesn't, names those too."""
     found: list[tuple[str, str, str]] = []
     for url in dict.fromkeys(url for (url,) in con.execute(
             "SELECT url FROM sources WHERE origin IN ('cited', 'r_page') AND source_key IS NOT NULL ORDER BY id")):
         problem = citation_check.url_problem(ws, con, url)
-        if problem is not None and VERDICT[problem[1]] == NOT_JUDGED:
+        if problem is not None and (VERDICT[problem[1]] == NOT_JUDGED or failing):
             found.append((url, problem[1], problem[2]))
     return found
 

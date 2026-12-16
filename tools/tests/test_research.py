@@ -668,6 +668,28 @@ class Inputs(Checked):
         arithmetic = {r.item: r.status for r in self.results("arithmetic")}
         self.assertEqual(arithmetic["+12.0% (640.2 against 571.6)"], "recomputes")
 
+    def test_an_input_written_as_a_fraction_of_a_traced_percentage_says_so(self):
+        # #76: an input is matched on the number it writes, its sign, currency, scale and percent sign aside: 0.096
+        # isn't the 9.6% a row traced, and the warning says how the notes write it.
+        note = (f"# Rate\n\n## 1. Results (S1)\n\n- Revenue was 551.1, and the rate 9.6% (S1).\n\n## 2. Worked out\n\n"
+                f"COMPUTED from the rows above:\n\n- Interest: 52.9 (= 551.1 * 0.096).\n\n## Sources\n\n- **S1.** Report. {ANNUAL}\n")
+        (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+        found = [r for r in self.results("numbers", {ANNUAL: b"<p>Revenue was 551.1. The rate was 9.6%.</p>"})
+                 if r.status == "input_not_traced"]
+        self.assertEqual([r.item for r in found], ["0.096"])
+        self.assertIn("gives 9.6%", found[0].detail)
+        self.assertIn("write it as 9.6% here", found[0].detail)
+
+    def test_a_fraction_isnt_said_to_be_a_figure_the_notes_give_bare(self):
+        # 9.6 in a row is $9.6M here, not a rate, so 0.096 isn't said to be it.
+        note = (f"# Rate\n\n## 1. Results (S1)\n\n- Revenue was 551.1, and costs $9.6M (S1).\n\n## 2. Worked out\n\n"
+                f"COMPUTED from the rows above:\n\n- Interest: 52.9 (= 551.1 * 0.096).\n\n## Sources\n\n- **S1.** Report. {ANNUAL}\n")
+        (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+        found = [r for r in self.results("numbers", {ANNUAL: b"<p>Revenue was 551.1. Costs were $9.6 million.</p>"})
+                 if r.status == "input_not_traced"]
+        self.assertEqual([r.item for r in found], ["0.096"])
+        self.assertNotIn("9.6", found[0].detail.split("but not")[1])
+
     def test_an_input_from_a_row_that_couldnt_be_judged_isnt_judged(self):
         traced = self.traced(pages={})
         self.assertIn(("- Change", "input_not_judged", "551.1"), traced)

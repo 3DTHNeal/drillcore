@@ -184,7 +184,7 @@ drillcore consistency  # the notes and drafts state one measure two ways
 drillcore review
 ```
 
-`check` says what it found. `review` lets you look for yourself. It opens a page in your browser with the note on the left and the stored copy of the source it cites on the right, and steps through every claim `check` judges: each figure, quotation and worked-out figure, and each citation that didn't resolve.
+`check` says what it found. `review` lets you look for yourself. It opens a page in your browser with the list of claims on the left, the note in the middle and the stored copy of the source it cites on the right, and steps through every claim `check` judges: each figure, quotation and worked-out figure, and each citation that didn't resolve.
 
 - **Colours say the verdict.** In the note, each claim is marked red when it fails, amber for a warning, grey when it wasn't judged, violet when a waiver accepts it and green when it passes. Each verdict has a shape in the list as well, so colour isn't the only signal.
 - **The source opens at the passage.** The figure or quotation is highlighted where the stored copy holds it, at whatever scale it was found (551.1 in the note, 551,102 in a table in thousands). The words the row describes it by are underlined nearby. When a key cites a page or a section, that stretch is shaded. Where the source holds a figure in several places, `[` and `]` step through them.
@@ -263,8 +263,9 @@ A PDF fetched by an earlier version was read without its pages, so a page pinpoi
 | `fetched 0, failed N` | The reason is printed for each. `fetch --retry-failed` tries them again; a 404, 410 or missing host it meets again an hour or more after the first fails the citation in `check`. |
 | `N failed earlier` | Those addresses failed on an earlier run, and `fetch` doesn't try them again by itself. `fetch --retry-failed` does. |
 | `refused N`, `N refused earlier` | Those sites refused this client (401, 403, 429 or 451). The refusal is recorded and they aren't asked again, `--retry-failed` or not: open each page yourself, save its text, and run `import-text`. |
-| `Some figures cite a source with no text yet` | Run `fetch`, or `import-text` for pages gathered by hand. |
-| `Nothing in the notes was judged against a source` | No row cites a source whose text was fetched. Cite a key on each row with a figure, then run `sources` and `fetch`. |
+| `Some figures cite a source with no text held` | Each such source is listed with what to do: `fetch` one not fetched yet, `fetch --retry-failed` one that failed, or gather its text by hand and run `import-text`. |
+| `Nothing in the notes was judged against a source` | No row cites a source whose text was fetched. The message says why: a source with no text yet, a key whose Sources entry gives no address, a row citing nothing, or a worked-out figure whose inputs no row gives. |
+| `... answered with an empty page` | `fetch --retry-failed` tries it again. If it stays empty, open it in a browser, gather its text by hand and run `import-text`. |
 | `... was fetched, and is JSON` | If the notes take figures from that file itself, list its address under `[sources] read_json` in `workspace.toml` and run `fetch`. Otherwise leave it: `claims` checks figures a data service tags. |
 | `No SEC facts are loaded` | Run `drillcore sec` before `claims`. |
 | A PDF source has no text | Install poppler's `pdftotext` and run `drillcore fetch --reread`. |
