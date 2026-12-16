@@ -573,9 +573,14 @@ def label_words(text: str) -> dict[str, str]:
 
 
 # Words that name the same measure, by stem, each read as the first: a draft's "employees" or "headcount" is the notes'
-# "Staff" (#55). Only between a draft and the notes (`describing_words`); a row is still looked for beside its own
-# words in a source (`unlabelled`).
+# "Staff" (#55). Only between a draft and the notes (`describing_words`); a row is looked for beside a source's words
+# by `STAFF_WORDS`, whole words only.
 SAME_MEASURE = {"emplo": "staff", "headc": "staff", "workf": "staff"}
+# Whole words that name a company's people, any of which stands for the others beside a figure in a source: a row's
+# "Headcount ... 2,310" is the source's "2,310 employees" (`unlabelled`). Whole words, since "employment" and "employer"
+# are other measures, and "staffing" may be a cost.
+STAFF_WORDS = frozenset({"staff", "employee", "employees", "headcount", "headcounts", "workforce", "workforces",
+                         "personnel", "people"})
 
 
 def describing_words(text: str) -> dict[str, str]:
@@ -591,13 +596,15 @@ def unlabelled(claim: assay_numbers.Quantity, labels: dict[str, str], urls: list
     is nothing to judge: a figure too short to place, or one the locator can't find (it was matched in a table's unit)."""
     if claim.figures < (PERCENT_FIGURES if claim.kind == "percent" else 3) or not labels:
         return False
+    # A row naming the company's people is near any word that names them (`STAFF_WORDS`).
+    staff = STAFF_WORDS if any(word.lower() in STAFF_WORDS for word in labels.values()) else frozenset()
     located = False
     for url in urls:
         text = sources.matchable(url)
         for start in sources.places(url, claim):
             located = True
             near = text[max(0, start - NEAR):start + NEAR].lower()
-            if any(word.lower()[:STEM] in labels for word in LABEL_WORD.findall(near)):
+            if any(word[:STEM] in labels or word in staff for word in LABEL_WORD.findall(near)):
                 return False
     return located
 

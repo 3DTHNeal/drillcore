@@ -417,6 +417,29 @@ class Labelled(Checked):
         warned = {r.row_text for r in self.results("numbers", {ANNUAL: page}) if r.status == "not_near_label"}
         self.assertNotIn("- R&D, net: $64.2M (S1).", warned)
 
+    def test_headcount_is_near_employees_as_whole_words(self):
+        # "Headcount" and "employees" name one measure, so a row's headcount beside a source's employees isn't warned of.
+        filler = "Nothing else of note happened here. " * 12
+
+        def warned_of(row, said):
+            # Each page is fetched afresh.
+            self.con.execute("DELETE FROM fetches")
+            self.con.execute("DELETE FROM documents")
+            self.con.commit()
+            page = f"<html><body><p>{said}</p><p>{filler}</p></body></html>".encode()
+            (self.ws.root / "research" / "02_checks.md").write_text(LABELLED.replace("- Revenue was $551.1M (S1).", row), encoding="utf-8")
+            return row in {r.row_text for r in self.results("numbers", {ANNUAL: page}) if r.status == "not_near_label"}
+        rows = {"- Headcount at year end: 2,310 (S1).": "headcount", "- Employees at year end: 2,310 (S1).": "staff",
+                "- Staff at year end: 2,310 (S1).": "workforce"}
+        for row, word in rows.items():
+            for said in ("The group had 2,310 employees.", f"Its {word} was 2,310."):
+                with self.subTest(row=row, said=said):
+                    self.assertFalse(warned_of(row, said))
+        # Only whole words count: "employment" and "employer" are other measures.
+        for said in ("Employment costs were 2,310.", "The employer paid 2,310."):
+            with self.subTest(said=said):
+                self.assertTrue(warned_of("- Headcount at year end: 2,310 (S1).", said))
+
     def test_a_source_is_read_once_and_holds_what_the_assay_says_it_holds(self):
         text = LABELLED_PAGE.decode() + RELEASE_PAGE.decode() + LAKESIDE_PAGE.decode() + " 9M 2025, (12,400) and 3x."
         found = assay_numbers.quantities(text, research.POLICY)

@@ -48,7 +48,7 @@ drillcore init ~/northbridge-research --use
 
 ![drillcore where and init: the example workspace is in use until init --use names a new one](screenshots/setup.png)
 
-`--use` writes `.drillcore-home` in the clone, which git ignores. To pick a workspace for one run instead, set `DRILLCORE_HOME`. `drillcore where` always tells you which one is in use and what named it; run it before anything that writes.
+`--use` writes `.drillcore-home` in the clone, which git ignores. To pick a workspace for one run instead, set `DRILLCORE_HOME`. A workspace you already have, on a second computer or after a fresh clone, is used the same way: `drillcore init <its folder> --use` points this clone at it and changes nothing in it. `.drillcore-home` holds the workspace's path on its first line, so you can also write it yourself. `drillcore where` always tells you which one is in use and what named it; run it before anything that writes.
 
 A workspace looks like this once it's in use:
 

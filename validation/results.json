@@ -14,16 +14,16 @@
     "clean": {
      "n": 42,
      "fail": 0,
-     "warn": 3,
+     "warn": 2,
      "not judged": 0,
-     "pass": 39
+     "pass": 40
     },
     "period": {
      "n": 27,
      "fail": 9,
-     "warn": 3,
+     "warn": 2,
      "not judged": 0,
-     "pass": 15
+     "pass": 16
     },
     "scale": {
      "n": 7,
@@ -56,9 +56,9 @@
     "no_separator": {
      "n": 1,
      "fail": 0,
-     "warn": 1,
+     "warn": 0,
      "not judged": 0,
-     "pass": 0
+     "pass": 1
     },
     "spelled_unit": {
      "n": 4,
@@ -1162,10 +1162,8 @@
    "variant": "clean",
    "expect": "correct",
    "line": "- Staff at year end: 4,215 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: numbers: 4,215: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "annual-prose",
@@ -1175,10 +1173,8 @@
    "variant": "period",
    "expect": "error",
    "line": "- Staff at year end: 3,980 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: numbers: 3,980: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else"
-   ],
+   "outcome": "pass",
+   "reported": [],
    "told_apart": false,
    "value_in_sources": true
   },
@@ -1235,10 +1231,8 @@
    "variant": "no_separator",
    "expect": "correct",
    "line": "- Staff at year end: 4215 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: numbers: 4215: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "annual-prose",

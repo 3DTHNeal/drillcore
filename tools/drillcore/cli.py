@@ -72,7 +72,21 @@ def cmd_where(args: argparse.Namespace) -> int:
 
 
 def cmd_init(args: argparse.Namespace) -> int:
-    """Make a new workspace, and with --use point this clone at it."""
+    """Make a new workspace, and with --use point this clone at it. A folder that's a workspace already is left as it
+    is: --use points this clone at it, and without it, what to do to use it is said."""
+    folder = Path(args.folder).expanduser().resolve()
+    if folder.is_dir() and not workspace.inside_code(folder) and workspace.is_workspace(folder):
+        if not args.use:
+            print(f"{folder} is already a workspace, so nothing was made. To use it, run `{identity.SLUG} init {folder} "
+                  f"--use`, which points this clone at it and changes nothing in it; or set {identity.HOME_VARIABLE} to "
+                  f"its path for one shell; or write its path as the first line of {identity.HOME_POINTER} in "
+                  f"{workspace.CODE_ROOT}.", file=sys.stderr)
+            return 1
+        pointer = workspace.point_at(folder)
+        print(f"{folder} is already a workspace, so nothing in it was changed"
+              + (", its name included" if args.name else "") + ".")
+        print(f"{pointer.name} now names it, so every command here uses it.")
+        return 0
     made = workspace.create(Path(args.folder), args.name or "")
     print(f"Made a workspace at {made.root}")
     print(f"Put your notes, as Markdown files, in {made.root / 'research'}, then run `{identity.SLUG} sources` and "
@@ -492,8 +506,9 @@ def build_parser() -> argparse.ArgumentParser:
     where = commands.add_parser("where", help="print the workspace in use", description="Print the workspace in use, and what named it.")
     where.set_defaults(run=cmd_where)
 
-    init = commands.add_parser("init", help="make a new workspace", description="Make a new workspace in a new or empty folder.")
-    init.add_argument("folder", help="a new or empty folder outside the code repository")
+    init = commands.add_parser("init", help="make a new workspace", description="Make a new workspace in a new or empty folder. "
+                               "Given a workspace that's there already, --use points this clone at it and changes nothing in it.")
+    init.add_argument("folder", help="a new or empty folder outside the code repository, or a workspace already there")
     init.add_argument("--name", help="what to call it; the folder's name if left out")
     init.add_argument("--use", action="store_true", help=f"write {identity.HOME_POINTER} so this clone uses it")
     init.set_defaults(run=cmd_init)
