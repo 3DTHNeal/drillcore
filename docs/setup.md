@@ -140,7 +140,7 @@ name = "Example Corp"
 drillcore check
 ```
 
-`check` runs four checks on every note, each against the sources a line cites: citations, quotations, arithmetic and numbers, and a fifth on any section `[[check.sections]]` names. It writes what didn't pass to `data/research_checks.csv` and exits 1 on any failure, so it can gate a script or a commit hook. Its last lines say how much of the notes it held to a source: a row that cites no source, or one whose source hasn't been fetched, isn't judged, and a run that judged nothing exits 1 too.
+`check` runs four checks on every note, each against the sources a line cites: citations, quotations, arithmetic and numbers, and a fifth on any section `[[check.sections]]` names. It writes what didn't pass to `data/research_checks.csv` and exits 1 on any failure, so it can gate a script or a commit hook. Its last lines say how much of the notes it held to a source: a row that cites no source, or one whose source hasn't been fetched, isn't judged, and nor is a line with nothing the checks judge, such as prose, which is counted so you know what to read yourself. Each cited source with no text is listed with what to do about it, and a run that judged nothing exits 1 too, saying what kept it from judging. A cited address that answered 404 or 410, or whose host doesn't exist, on a fetch and again on `fetch --retry-failed` an hour or more later, has nothing at it, and its citation fails. One such answer alone, a timeout, a server error or a refusal leaves the citation not judged.
 
 Warnings are listed but don't fail the run: a figure the source gives only away from every word the row uses for it, an input to a worked-out figure that no checked row or cited source holds, a quotation found far from the person the note says said it, a Sources entry nothing cites, a waiver that lapsed or matches nothing, and a `[[check.sections]]` rule that covers no note. To make every warning and every row not judged count, run `drillcore check --strict`, or set `strict = true` under `[check]` in `workspace.toml`. Then each must pass or be accepted with a row of `checks/waivers.csv`.
 
@@ -260,7 +260,7 @@ A PDF fetched by an earlier version was read without its pages, so a page pinpoi
 |---|---|
 | `This is the example that ships with Drillcore` | Nothing names your workspace. Run `drillcore init <folder> --use`, or set `DRILLCORE_HOME`. |
 | `Python found a different package named assay` | An earlier setup installed the assay from Pyrite. `python -m pip uninstall pyrite-jobs`, then `python -m pip install -e .` |
-| `fetched 0, failed N` | The reason is printed for each. A refusal stays recorded; gather that page by hand and run `import-text`. `fetch --retry-failed` tries the rest again. |
+| `fetched 0, failed N` | The reason is printed for each. A refusal stays recorded; gather that page by hand and run `import-text`. `fetch --retry-failed` tries the rest again; a 404, 410 or missing host it meets again an hour or more after the first fails the citation in `check`. |
 | `Some figures cite a source with no text yet` | Run `fetch`, or `import-text` for pages gathered by hand. |
 | `Nothing in the notes was judged against a source` | No row cites a source whose text was fetched. Cite a key on each row with a figure, then run `sources` and `fetch`. |
 | `... was fetched, and is JSON` | If the notes take figures from that file itself, list its address under `[sources] read_json` in `workspace.toml` and run `fetch`. Otherwise leave it: `claims` checks figures a data service tags. |

@@ -68,7 +68,9 @@ VERDICT = {
     "resolves": PASS, "unresolved": FAIL, "no_url": FAIL, "no_lender": FAIL, "unused": WARN,
     # citations: a Sources entry whose title its stored source doesn't hold
     "entry_mismatch": WARN,
-    "not_fetched": NOT_JUDGED, "fetch_failed": NOT_JUDGED, "no_text": NOT_JUDGED,
+    "not_fetched": NOT_JUDGED, "fetch_failed": NOT_JUDGED, "fetch_refused": NOT_JUDGED, "no_text": NOT_JUDGED,
+    # citations: a cited address with nothing at it, on two fetches an hour or more apart
+    "source_gone": FAIL,
     # quotations
     "exact": PASS, "not_in_source": FAIL, "quotes_a_non_source": NOT_JUDGED, "not_near_speaker": WARN,
     # quotations and numbers cited at a page or section
@@ -998,6 +1000,32 @@ def line_states(results: list[Result]) -> dict[tuple[str, int], str]:
         if here not in states or rank[state] < rank[states[here]]:
             states[here] = state
     return states
+
+
+def judgeable(line: NoteLine) -> bool:
+    """Whether a line is one a check could judge: a row or prose, not a heading, in the notes rather than a Sources list."""
+    return line.kind in ("row", "prose") and line.section == "notes"
+
+
+def nothing_judged(lines: list[NoteLine], results: list[Result]) -> int:
+    """How many lines of the notes hold nothing the checks judge against a source: no quotation, and no figure in a row,
+    or one only of a kind they don't hold to a source. Prose that paraphrases a source, or claims more than it says, is
+    among them, and only a reader can hold it to its source."""
+    states = line_states(results)
+    return sum(judgeable(line) and (line.note, line.line_no) not in states for line in lines)
+
+
+def unread_sources(ws: Workspace, con: sqlite3.Connection) -> list[tuple[str, str, str]]:
+    """Each address the notes cite whose text isn't held, with what stands between it and its text, as (address, kind,
+    what to do) in the order the notes cite them (`citations.url_problem`). An address whose citation fails, as one
+    with nothing at it, is left to its failure, which says as much."""
+    found: list[tuple[str, str, str]] = []
+    for url in dict.fromkeys(url for (url,) in con.execute(
+            "SELECT url FROM sources WHERE origin IN ('cited', 'r_page') AND source_key IS NOT NULL ORDER BY id")):
+        problem = citation_check.url_problem(ws, con, url)
+        if problem is not None and VERDICT[problem[1]] == NOT_JUDGED:
+            found.append((url, problem[1], problem[2]))
+    return found
 
 
 def under(section: sections.Section, states: dict[tuple[str, int], str]) -> Counter[str]:

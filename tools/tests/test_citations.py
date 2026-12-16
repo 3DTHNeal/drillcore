@@ -69,7 +69,7 @@ class Citations(unittest.TestCase):
     def test_a_refused_source_is_an_error_until_its_text_is_gathered_by_hand(self):
         self.fetch(**{ORDERS: (403, "text/html", b"")})
         findings = citations.check(self.ws, self.con)
-        self.assertEqual([(f.line, f.severity, f.kind) for f in findings], [(27, "error", "fetch_failed")])
+        self.assertEqual([(f.line, f.severity, f.kind) for f in findings], [(27, "error", "fetch_refused")])
         self.assertIn("HTTP 403", findings[0].message)
         (self.ws.data / "raw" / "browser_capture.jsonl").write_text(
             json.dumps({"url": ORDERS, "text": "Order book 95.4 million", "method": "by hand"}) + "\n", encoding="utf-8")
