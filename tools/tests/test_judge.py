@@ -749,20 +749,22 @@ class Quotations(Judged):
 
 class RoundingBound(Judged):
     """A rounding passes only against a line of the notes about what the sentence says, for its period: the opposite of
-    a figure the notes give for something else, or for another year (#61). The example notes give the gross margin as
-    41.2% for 2025 and 44.9% for 2024."""
+    a figure the notes give for something else, or for another year (#61). A refused rounding is a warning, unless the
+    line it rounds gives the figure for a year the sentence plainly names as another (#81). The example notes give the
+    gross margin as 41.2% for 2025 and 44.9% for 2024."""
 
     def numbers(self):
         return [(r.verdict, r.item) for r in self.results("numbers") if r.line]
 
     def test_a_rounding_inside_an_invented_quotation_doesnt_pass(self):
         self.draft('# Draft\n\nThe chief executive said "we expect margins to recover to 45% next year."\n')
-        self.assertEqual(self.numbers(), [("fail", "45%")])
+        self.assertEqual(self.numbers(), [("warn", "45%")])
         self.assertEqual([r.verdict for r in self.results("quotations") if r.line], ["fail"])
 
     def test_a_rounding_of_a_dated_figure_isnt_one_for_the_year_ahead(self):
+        # "Next year" names no year: the figure the notes give for 2024 may or may not be the one meant (#81).
         self.draft("# Draft\n\nManagement expects the gross margin to recover to 45% next year.\n")
-        self.assertEqual(self.numbers(), [("fail", "45%")])
+        self.assertEqual(self.numbers(), [("warn", "45%")])
 
     def test_a_rounding_of_another_years_figure_doesnt_pass(self):
         self.draft("# Draft\n\nThe gross margin was 45% in 2025.\n")
@@ -774,7 +776,7 @@ class RoundingBound(Judged):
 
     def test_a_rounding_of_a_figure_for_something_else_doesnt_pass(self):
         self.draft("# Draft\n\nStaff turnover was 45% in 2024.\n")
-        self.assertEqual(self.numbers(), [("fail", "45%")])
+        self.assertEqual(self.numbers(), [("warn", "45%")])
 
     def test_a_draft_tables_year_is_its_period(self):
         self.draft("# Draft\n\n| Year | Gross margin |\n|---|---|\n| 2024 | 45% |\n| 2025 | 45% |\n")
@@ -825,8 +827,10 @@ class RoundingPeriodRead(Judged):
 
     def test_each_figure_takes_its_own_clauses_year(self):
         self.assertEqual(self.verdicts("The gross margin was 41% in 2024 and 45% in 2025."), [("fail", "41%"), ("fail", "45%")])
-        self.assertEqual(self.verdicts("The gross margin rose to 45% in 2025 from 41% in 2024."), [("fail", "45%"), ("fail", "41%")])
-        self.assertEqual(self.verdicts("In 2025, the gross margin was 45%."), [("fail", "45%")])
+        # A comparative's year is read too loosely to fail on: "from 41% in 2024" is a warning (#81).
+        self.assertEqual(self.verdicts("The gross margin rose to 45% in 2025 from 41% in 2024."), [("fail", "45%"), ("warn", "41%")])
+        # So is a year a sentence opens on, which may run into clauses about another period (#81).
+        self.assertEqual(self.verdicts("In 2025, the gross margin was 45%."), [("warn", "45%")])
 
     def test_a_fiscal_year_is_a_year(self):
         self.assertEqual(self.verdicts("The gross margin was 45% in FY2025."), [("fail", "45%")])
@@ -862,14 +866,16 @@ class RoundingPeriodRead(Judged):
         sourcedb.record_sources(self.ws, self.con)
         self.assertEqual(self.verdicts("The operating margin was 12.4% in 2024."), [("pass", "12.4%")])
         self.assertEqual(self.verdicts("The net margin was 9.9% in 2025."), [("pass", "9.9%")])
-        self.assertEqual(self.verdicts("The order margin was 6.5% in 2025."), [("fail", "6.5%")])
+        # The notes give 6.54% in a comparative clause: a warning, not a failure (#81).
+        self.assertEqual(self.verdicts("The order margin was 6.5% in 2025."), [("warn", "6.5%")])
+        self.assertEqual(self.verdicts("The order margin was 7.2% in 2024."), [("fail", "7.2%")])
         self.assertEqual(self.verdicts("The order margin was 6.5% in 2024."), [("pass", "6.5%")])
 
     def test_a_headings_words_alone_dont_bind_a_rounding(self):
         (self.ws.root / "research" / "03_larkspur.md").write_text(
             "# Larkspur\n\n## 1. Larkspur Printing (S1)\n\n- Operating margin: 11.87% (S1).\n", encoding="utf-8")
         sourcedb.record_sources(self.ws, self.con)
-        self.assertEqual(self.verdicts("Larkspur Printing's revenue grew 12%."), [("fail", "12%")])
+        self.assertEqual(self.verdicts("Larkspur Printing's revenue grew 12%."), [("warn", "12%")])
         self.assertEqual(self.verdicts("Larkspur Printing's operating margin was 12%."), [("pass", "12%")])
 
 
@@ -912,14 +918,15 @@ class RoundedAsWritten(Judged):
         self.assertEqual(self.verdicts("Order intake rose about 9%."), [("pass", "9%")])
 
     def test_a_percentage_to_one_digit_rounds_nothing_it_doesnt_round(self):
-        # 6.4% is 6% to a whole percent, not 7%.
-        self.assertEqual(self.verdicts("Licence fees rose 7%."), [("fail", "7%")])
+        # 6.4% is 6% to a whole percent, not 7%: 7% rounds only the revenue change, on a line about something else.
+        self.assertEqual(self.verdicts("Licence fees rose 7%."), [("warn", "7%")])
+        self.assertIn("doesn't round 6.4%", self.detail("Licence fees rose 7%."))
         self.assertEqual(self.verdicts("Revenue rose 8% on the year before."), [("fail", "8%")])
 
     def test_a_percentage_to_one_digit_needs_a_line_about_what_its_sentence_says(self):
         # 6.8% is the revenue change: a sentence about turnover, or about nothing it names, isn't held to it.
-        self.assertEqual(self.verdicts("Staff turnover rose 7%."), [("fail", "7%")])
-        self.assertEqual(self.verdicts("It rose 7%."), [("fail", "7%")])
+        self.assertEqual(self.verdicts("Staff turnover rose 7%."), [("warn", "7%")])
+        self.assertEqual(self.verdicts("It rose 7%."), [("warn", "7%")])
         self.assertIn("shares no describing word", self.detail("Staff turnover rose 7%."))
 
     def test_trailing_zeros_after_a_word_of_approximation_round(self):
@@ -935,7 +942,7 @@ class RoundedAsWritten(Judged):
         self.assertEqual(self.verdicts("The company ended the year with 4,200 employees."), [("fail", "4,200")])
         # A word that gives a direction says more than a rounding: 4,215 isn't nearly 4,200.
         self.assertEqual(self.verdicts("The company ended the year with nearly 4,200 employees."), [("fail", "4,200")])
-        self.assertEqual(self.verdicts("Licence fees came to some 4,200."), [("fail", "4,200")])
+        self.assertEqual(self.verdicts("Licence fees came to some 4,200."), [("warn", "4,200")])
         # Given to one figure after a word of approximation, 4,000 rounds 4,215 and stands within a tenth of it (#77).
         self.assertEqual(self.verdicts("Staff numbered roughly 4,000 at year end."), [("pass", "4,000")])
 
@@ -1044,15 +1051,17 @@ class RoundingHeldToItsLine(HeldNotes):
             with self.subTest(text):
                 self.assertIn("staff", research.describing_words(text))
         self.notes("- Employment tribunal claims: 4,215 (S1).\n- Workflow automations: 3,180 (S1).")
-        self.assertEqual(self.verdicts("Staff numbered some 4,200."), [("fail", "4,200")])
-        self.assertEqual(self.verdicts("Staff numbered some 3,200."), [("fail", "3,200")])
+        self.assertEqual(self.verdicts("Staff numbered some 4,200."), [("warn", "4,200")])
+        self.assertIn("doesn't round 1820, which the notes give at 01_northbridge.md:12", self.detail("Staff numbered some 4,200."))
+        self.assertEqual(self.verdicts("Staff numbered some 3,200."), [("warn", "3,200")])
 
     def test_a_word_of_approximation_rounds_to_no_more_than_a_tenth_and_never_from_halfway(self):
+        # Each such refusal is a warning: the figure is the notes' to one digit, only loosely (#81).
         self.notes("- Licences sold: 550 (S1).\n- Seats sold: 1,450 (S1).\n- Kiosks installed: 1,040 (S1).")
         for text in ("Licences sold came to about 1,000.", "Licences sold came to around 500.",
                      "Licences sold came to ~600.", "Seats sold came to about 1,000."):
             with self.subTest(text):
-                self.assertEqual([v for v, _ in self.verdicts(text)], ["fail"])
+                self.assertEqual([v for v, _ in self.verdicts(text)], ["warn"])
         self.assertEqual(self.verdicts("Kiosks installed came to about 1,000."), [("pass", "1,000")])
         self.assertIn("rounds 550, which the notes give at 03_held.md:7, but 550 stands halfway between two figures given "
                       "to one significant figure", self.detail("Licences sold came to around 500."))
@@ -1063,7 +1072,7 @@ class RoundingHeldToItsLine(HeldNotes):
     def test_a_whole_percent_rounds_a_rate_of_1pct_or_more_and_stays_within_a_tenth_of_a_smaller_one(self):
         self.notes("- Licence revenue rose 0.6% (S1).\n- Seat revenue rose 2.6% (S1).\n- Kiosk revenue rose 6.6% (S1).\n"
                    "- Order revenue rose 0.96% (S1).")
-        self.assertEqual(self.verdicts("Licence revenue rose 1%."), [("fail", "1%")])
+        self.assertEqual(self.verdicts("Licence revenue rose 1%."), [("warn", "1%")])
         self.assertIn("for a rate under 1%", self.detail("Licence revenue rose 1%."))
         self.assertEqual(self.verdicts("Order revenue rose 1%."), [("pass", "1%")])
         # 3% is 2.6% to a whole percent, as 7% is 6.6%: a rate is given so (#77).
@@ -1081,15 +1090,26 @@ class RoundingHeldToItsLine(HeldNotes):
         self.assertIn("for 2025", self.detail("There were some 4,200 employees in 2024."))
 
     def test_a_rounding_of_another_years_figure_fails_though_a_source_gives_it_more_exactly(self):
+        self.notes("| Measure | 2025 | 2024 |\n|---|---|---|\n| Operating profit, £m | 48.2 | 51.7 |",
+                   "Operating profit was £48.2m (2024: £51.7m).")
+        self.assertEqual(self.verdicts("Operating profit was about £52m in 2025."), [("fail", "£52m")])
+        self.assertEqual(self.verdicts("Operating profit was about £52m in 2024."), [("pass", "£52m")])
+
+    def test_a_rounding_of_a_bracketed_comparatives_figure_is_a_warning_naming_its_year(self):
+        # A bracketed comparative's year is read, but too loosely to fail on (#81); a source giving the figure more
+        # exactly is still no support, since it's the same figure.
         self.notes("- Operating profit was £48.2m (2024: £51.7m) (S1).\n- Operating margin 11.1% (2024: 13.3%) (S1).",
                    "Operating profit was £48.2m (2024: £51.7m). Operating margin 11.1% (2024: 13.3%).")
-        self.assertEqual(self.verdicts("Operating profit was about £52m in 2025."), [("fail", "£52m")])
-        self.assertEqual(self.verdicts("The operating margin was about 13% in 2025."), [("fail", "13%")])
+        self.assertEqual(self.verdicts("Operating profit was about £52m in 2025."), [("warn", "£52m")])
+        found = self.detail("Operating profit was about £52m in 2025.")
+        self.assertIn("for 2024", found)
+        self.assertNotIn("source", found)
+        self.assertEqual(self.verdicts("The operating margin was about 13% in 2025."), [("warn", "13%")])
         self.assertEqual(self.verdicts("Operating profit was about £52m in 2024."), [("pass", "£52m")])
         # Of two comparatives in one bracket, each figure is the year named just before it.
         self.notes("- Sites open: 1,240 (2025: 1,180; 2024: 1,090) (S1).")
         self.assertEqual(self.verdicts("Some 1,100 sites were open in 2024."), [("pass", "1,100")])
-        self.assertEqual(self.verdicts("Some 1,100 sites were open in 2025."), [("fail", "1,100")])
+        self.assertEqual(self.verdicts("Some 1,100 sites were open in 2025."), [("warn", "1,100")])
 
     def test_a_rounding_of_another_years_figure_a_source_gives_as_written_is_a_warning(self):
         self.notes("- Operating profit was £48.2m (2024: £51.7m) (S1).",
@@ -1119,7 +1139,7 @@ class RoundingHeldToItsLine(HeldNotes):
     def test_a_figure_to_one_digit_doesnt_round_one_the_notes_give_for_something_else(self):
         # The line names revenue, but gives 8.9% for order intake; the notes give revenue's change as 10.3%.
         self.notes("- Revenue change: +10.3% (S1).\n- Order intake grew 8.9%, ahead of revenue (S1).")
-        self.assertEqual(self.verdicts("Revenue rose about 9%."), [("fail", "9%")])
+        self.assertEqual(self.verdicts("Revenue rose about 9%."), [("warn", "9%")])
         self.assertIn("doesn't round 10.3%, which the notes give at 03_held.md:7", self.detail("Revenue rose about 9%."))
         self.notes("- Order intake grew 8.9%, ahead of subscriptions (S1).")
         self.assertIn("but for Order intake", self.detail("Subscriptions rose about 9%."))
@@ -1168,6 +1188,18 @@ class RoundingHeldToItsLine(HeldNotes):
         self.notes("- Staff turnover was 7.4% (S1).\n- Arm business return fell 7.36% (S1).")
         self.assertEqual(self.verdicts("The arm business return fell 7.4%."), [("pass", "7.4%")])
         self.assertEqual(self.verdicts("The arm business return rose 7.4%."), [("warn", "7.4%")])
+
+
+# The notes' results table several cases below read: a margin and a change for 2025 and 2024.
+RESULTS_TABLE = ("| Measure | 2025 | 2024 |\n|---|---|---|\n| Gross margin | 41.2% | 44.9% |\n"
+                 "| Licence revenue change | +6.8% | -3.7% |")
+# A results table whose last column gives each change against the year it names, not for it.
+CHANGE_TABLE = "| Measure | 2025 | 2024 | {} |\n|---|---|---|---|\n| Licence revenue, £m | 412.6 | 386.3 | 6.8% |"
+# A draft's table whose last column gives the change against the year it names.
+DRAFT_CHANGE_TABLE = "| Measure | 2025 | {} |\n|---|---|---|\n| Licence revenue | £412.6m | 7% |"
+# Lines of the notes for a profit measure, a growth rate and a margin, for 2025 and 2024.
+PROFIT_TABLE = ("| Measure | 2025 | 2024 |\n|---|---|---|\n| Gross margin | 41.2% | 44.9% |\n"
+                "| Licence revenue growth | 3.1% | 6.8% |\n| Profit before tax, £m | 48.2 | 51.7 |")
 
 
 # Correct draft claims a rounding check must pass: each as (the notes' lines, the draft's sentence). The notes stand under
@@ -1242,55 +1274,82 @@ ROUNDINGS_THAT_PASS = {
     "a looser line where the line about something narrower refuses": (
         "- Licence revenue grew 6.8% in 2024 (S1).\n\n| Measure | 2025 |\n|---|---|\n| Revenue growth | 7.1% |",
         "Revenue grew 7% in 2025."),
+    "a price to the cent after a word of approximation": (
+        "- The licence fee per seat is $2.48 a year (S1).", "The licence fee per seat is about $2.50 a year."),
+    "a price to the cent after a word of approximation, to one place": (
+        "- The licence fee per seat is $2.48 a year (S1).", "The licence fee per seat is about $2.5 a year."),
     "a working's result, rounded": (
         "- Net debt £122.7m (2024: £139.5m) (S1).\n\nCOMPUTED from the line above:\n\n"
         "- Net debt reduction: £16.8m (= £139.5m - £122.7m).", "Net debt fell by about £17m in 2025."),
+    "a notes column of change against a year": (CHANGE_TABLE.format("Change vs 2024"), "Licence revenue rose 7% in 2025."),
+    "a notes column of growth on a year": (CHANGE_TABLE.format("Growth on 2024"), "Licence revenue rose 7% in 2025."),
+    "a draft column of change against a year": (
+        "- Licence revenue rose 6.8% in 2025 to £412.6m (S1).", DRAFT_CHANGE_TABLE.format("Change vs 2024")),
+    "a draft column of change on a year": (
+        "- Licence revenue rose 6.8% in 2025 to £412.6m (S1).", DRAFT_CHANGE_TABLE.format("Change on 2024")),
+    "a rise over a year in the notes": ("- Licence revenue rose 6.8% over 2024 (S1).", "Licence revenue rose 7% in 2025."),
+    "a rise over a year in the draft": (RESULTS_TABLE, "Licence revenue rose 7% over 2024."),
+    "a rise over a year after a sentence opening on its year": (RESULTS_TABLE, "In 2025, licence revenue rose 7% over 2024."),
+    "a figure having been another after a sentence opening on its year": (
+        RESULTS_TABLE, "In 2025, the gross margin slipped to 41%, having been 45%."),
+    "a figure that had been another after a sentence opening on its year": (
+        RESULTS_TABLE, "In 2025, the gross margin was 41%; it had been 45%."),
+    "a figure after another after a sentence opening on its year": (RESULTS_TABLE, "In 2025, the gross margin was 41%, after 45%."),
+    "a figure achieved previously after a sentence opening on its year": (
+        RESULTS_TABLE, "In 2025, the gross margin was 41%, well below the 45% achieved previously."),
+    "a rise after a fall after a sentence opening on its year": (RESULTS_TABLE, "In 2025, licence revenue rose 7%, after a 4% fall."),
+    "a rise following a fall after a sentence opening on its year": (
+        RESULTS_TABLE, "In 2025, licence revenue rose 7%, following a 4% fall."),
+    "a rise reversing a fall after a sentence opening on its year": (
+        RESULTS_TABLE, "In 2025, licence revenue rose 7%, reversing a 4% fall."),
+    "a figure for a year that compares with another": (RESULTS_TABLE, "The gross margin of 41% in 2025 compares with 45%."),
+    "a figure for a year as opposed to another": (RESULTS_TABLE, "The gross margin was 41% in 2025 as opposed to 45%."),
+    "two figures for two years respectively": (
+        RESULTS_TABLE, "The gross margin was 41% and 45% in 2025 and 2024 respectively."),
+    "two changes for two years respectively": (
+        RESULTS_TABLE, "Licence revenue changed by +7% and -4% in 2025 and 2024 respectively."),
+    "a prior year in brackets in a draft's table": (
+        RESULTS_TABLE, "Table 1. Results (prior year in brackets)\n\n| Measure | 2025 |\n|---|---|\n| Gross margin | 41% (45%) |"),
+    "a fall after a rise in notes opening on its year": (
+        "- In 2025, licence revenue rose 6.8%, after a 13.7% fall (S1).", "Licence revenue fell about 14% in 2024."),
+    "a fall having come before a rise in notes opening on its year": (
+        "- In 2025, licence revenue rose 6.8%, having fallen 13.7% (S1).", "Licence revenue fell about 14% in 2024."),
+    "a bound against another figure after a sentence opening on its year": (
+        RESULTS_TABLE, "In 2025, the gross margin was 41%, less than 45%."),
+    "two figures for two years respectively in the notes": (
+        "- The gross margin was 41.2% and 44.9% in 2025 and 2024 respectively (S1).", "The gross margin was 45% in 2024."),
 }
 
-# Wrong draft claims a rounding check must flag: each as (the notes' lines, a source's text or None, the draft's
-# sentence, the figure, the verdict it must get). A wrong year whose figure the notes hold as written is a warning.
+# Wrong draft claims a rounding check must fail: each as (the notes' lines, a source's text or None, the draft's sentence,
+# the figure, the verdict it must get). A rounding the notes refuse fails only where it's plainly wrong: the line it
+# rounds gives the figure the other way, by a sign or a plain word of rise or fall, or for a year the sentence plainly
+# names as another, with no comparative, bracket or split year to read it by; or where it rounds nothing the notes give
+# (#81). A wrong year whose figure the notes hold as written is a warning.
 ROUNDINGS_THAT_FAIL = {
-    "a comparative's figure given for the sentence's opening year": (
-        "- Revenue was £412.6m (2024: £380.1m) (S1).", None, "In 2025, revenue was about £380m.", "£380m", "fail"),
-    "a rounding of the comparative given for the sentence's year in its own clause": (
-        "- Revenue was £412.6m (2024: £380.1m) (S1).", None, "In 2025, revenue was about £413m, from about £380m in 2025.",
-        "£380m", "fail"),
     "cents in the notes, a figure in cents that doesn't round": (
         "- The final dividend is 62.4 cents per share (S1).", None, "The final dividend is 63 cents per share.", "63 cents",
         "fail"),
     "cents in the notes, the figure in whole units": (
         "- The final dividend is 62.4 cents per share (S1).", None, "The final dividend is $62 per share.", "$62", "fail"),
-    "cents in the notes, about a rounding too far": (
+    "cents in the notes, about a rounding of nothing": (
         "- The final dividend is 62 cents per share (S1).", None, "The final dividend is about 70 cents per share.",
         "70 cents", "fail"),
-    "a rate below a whole percent, rounded up to one": (
-        "- Licence revenue rose 0.6% (S1).", None, "Licence revenue rose 1%.", "1%", "fail"),
     "a small rate to the wrong whole percent": ("- Licence revenue rose 2.3% (S1).", None, "Licence revenue rose 3%.", "3%", "fail"),
-    "a hedged count halfway, rounded down": ("- Licences sold: 550 (S1).", None, "Licences sold came to around 500.", "500", "fail"),
-    "a hedged count halfway, rounded up": ("- Licences sold: 550 (S1).", None, "Licences sold came to ~600.", "600", "fail"),
-    "a hedged count to a thousand, from 550": ("- Licences sold: 550 (S1).", None, "Licences sold came to about 1,000.", "1,000", "fail"),
-    "a hedged count to a thousand, from 1,450": ("- Seats sold: 1,450 (S1).", None, "Seats sold came to about 1,000.", "1,000", "fail"),
     "a fall given as a rise": ("- Licence revenue fell 6.8% (S1).", None, "Licence revenue rose 7%.", "7%", "fail"),
+    "a fall by its sign given as a rise": ("- Licence revenue change: -7.36% (S1).", None, "Licence revenue rose 7.4%.", "7.4%",
+                                           "fail"),
+    "a rise by its sign given as a fall": ("- Licence revenue change: +6.8% (S1).", None, "Licence revenue was down 7%.", "7%",
+                                           "fail"),
     "a smaller loss given as a larger one": ("- Net loss fell 6.8% (S1).", None, "The net loss rose about 7%.", "7%", "fail"),
-    "a comparative at a dated year end given for the heading's year": (
-        "### Results for 2025\n\n- Net debt £122.7m (31 December 2024: £139.5m) (S1).", None,
-        "Net debt was about £140m at the end of 2025.", "£140m", "fail"),
-    "a restated comparative given for the heading's year": (
-        "### Results for 2025\n\n- Revenue was £412.6m (2024 restated: £380.1m) (S1).", None,
-        "Revenue was about £380m in 2025.", "£380m", "fail"),
+    "a price after a word of approximation that rounds nothing": (
+        "- The licence fee per seat is $2.58 a year (S1).", None, "The licence fee per seat is about $2.50 a year.", "$2.50",
+        "fail"),
     "a split year's figure that doesn't round": (
         "| Measure | 2024/25 |\n|---|---|\n| Average employees | 4,215 |", None,
         "Average employees were about 4,300 in 2024/25.", "4,300", "fail"),
-    "a rounding of another line's figure where a source gives the sentence's line": (
-        "- Cost change: +6.4% (S1).\n- Revenue change: +6.8% (S1).", "Costs rose 6.4%. Revenue rose 6.8%.",
-        "Cost was up 7%.", "7%", "fail"),
     "a rounding of a looser line where the line about it moves the other way": (
         "- Licence revenue fell 6.8% (S1).\n\n| Measure | 2025 |\n|---|---|\n| Group revenue growth | 7.1% |", None,
         "Licence revenue rose 7% in 2025.", "7%", "fail"),
-    "a rounding of a working's input given for another year": (
-        "- Net debt £122.7m (2024: £139.5m) (S1).\n\nCOMPUTED from the line above:\n\n| Measure | Value | Working |\n"
-        "|---|---|---|\n| Net debt reduction, £m | 16.8 | 139.5 - 122.7 |", None,
-        "Net debt was about £140m in 2025.", "£140m", "fail"),
     "a working's input given as written for another year": (
         "- Net debt £122.7m (2024: £139.5m) (S1).\n\nCOMPUTED from the line above:\n\n| Measure | Value | Working |\n"
         "|---|---|---|\n| Net debt reduction, £m | 16.8 | 139.5 - 122.7 |", None,
@@ -1302,12 +1361,117 @@ ROUNDINGS_THAT_FAIL = {
     "a narrower line's figure for another year, rounded on a looser line that gives no year": (
         "- Licence revenue grew 6.8% in 2024 (S1).\n- Revenue growth: 7.1% (S1).", None,
         "Licence revenue grew 7% in 2025.", "7%", "fail"),
+    "a table column's figure for another year": (
+        "| Measure | 2025 | 2024 |\n|---|---|---|\n| Average employees | 4,215 | 3,980 |", None,
+        "There were some 4,200 employees in 2024.", "4,200", "fail"),
+    "a prose figure for another year in its own clause": (
+        "- Licence revenue grew 6.8% in 2024 (S1).", None, "Licence revenue grew 7% in 2025.", "7%", "fail"),
+    "another year's figure though a source gives it more exactly": (
+        "| Measure | 2025 | 2024 |\n|---|---|---|\n| Operating profit, £m | 48.2 | 51.7 |",
+        "Operating profit was £48.2m (2024: £51.7m).", "Operating profit was about £52m in 2025.", "£52m", "fail"),
+    "another year's figure where a line giving a bracketed year shares as many words": (
+        "| Measure | 2025 | 2024 |\n|---|---|---|\n| Gross margin | 41.2% | 44.9% |\n\n"
+        "- Gross margin target: 46% (2023: 45.3%) (S1).", None, "The gross margin was 45% in 2025.", "45%", "fail"),
+    "another year's figure for profit before tax": (
+        PROFIT_TABLE, None, "Profit before tax was about £52m in 2025.", "£52m", "fail"),
+    "another year's figure for profit before tax in prose": (
+        "- Profit before tax margin was 24.9% in 2024 (S1).", None, "The profit before tax margin was 25% in 2025.", "25%",
+        "fail"),
+    "another year's figure for revenue from something": (
+        PROFIT_TABLE, None, "Revenue from licences grew 7% in 2025.", "7%", "fail"),
+    "another year's figure for revenue from something in prose": (
+        "- Revenue from licences grew 6.8% in 2024 (S1).", None, "Revenue from licences grew 7% in 2025.", "7%", "fail"),
+    "another year's figure given as more than it": (
+        PROFIT_TABLE, None, "The gross margin was more than 45% in 2025.", "45%", "fail"),
+    "another year's figure given as higher than expected": (
+        PROFIT_TABLE, None, "The gross margin was higher than expected at 45% in 2025.", "45%", "fail"),
+    "another year's figure in a clause beside one naming a split year": (
+        PROFIT_TABLE, None, "Over 2023-2025 margins slipped; the gross margin was 45% in 2025.", "45%", "fail"),
+    "a fall given as a rise beside a bracketed comparative the other way": (
+        "- Licence revenue fell 6.8% in 2025 (2024: rose 7.2%) (S1).", None, "Licence revenue rose 7% in 2025.", "7%",
+        "fail"),
+}
+
+# Wrong or doubtful draft claims a rounding check must warn of and never fail: each as (the notes' lines, a source's
+# text or None, the draft's sentence, the figure). The figure rounds one the notes give, but the line it rounds is
+# about something else, or the figure stands too far from it, or its year is read through a comparative, a bracket, a
+# split year or a heading, or the sentence names nothing to hold it to (#81). Each was a failure once, and some were
+# failures of correct claims; a warning names the line and why, and leaves the call to the writer.
+ROUNDINGS_THAT_WARN = {
+    "a comparative's figure given for the sentence's opening year": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", None, "In 2025, revenue was about £380m.", "£380m"),
+    "a rounding of the comparative given for the sentence's year in its own clause": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", None, "In 2025, revenue was about £413m, from about £380m in 2025.",
+        "£380m"),
+    "a rate below a whole percent, rounded up to one": (
+        "- Licence revenue rose 0.6% (S1).", None, "Licence revenue rose 1%.", "1%"),
+    "a hedged count halfway, rounded down": ("- Licences sold: 550 (S1).", None, "Licences sold came to around 500.", "500"),
+    "a hedged count halfway, rounded up": ("- Licences sold: 550 (S1).", None, "Licences sold came to ~600.", "600"),
+    "a hedged count to a thousand, from 550": ("- Licences sold: 550 (S1).", None, "Licences sold came to about 1,000.", "1,000"),
+    "a hedged count to a thousand, from 1,450": ("- Seats sold: 1,450 (S1).", None, "Seats sold came to about 1,000.", "1,000"),
+    "a proper rounding a little more than a tenth off, 360": (
+        "- Licences sold: 360 (S1).", None, "Licences sold came to about 400.", "400"),
+    "a proper rounding a little more than a tenth off, 4,450": (
+        "- Staff at year end: 4,450 (S1).", None, "Staff numbered about 4,000 at year end.", "4,000"),
+    "a comparative at a dated year end given for the heading's year": (
+        "### Results for 2025\n\n- Net debt £122.7m (31 December 2024: £139.5m) (S1).", None,
+        "Net debt was about £140m at the end of 2025.", "£140m"),
+    "a restated comparative given for the heading's year": (
+        "### Results for 2025\n\n- Revenue was £412.6m (2024 restated: £380.1m) (S1).", None,
+        "Revenue was about £380m in 2025.", "£380m"),
+    "a figure whose year only the heading gives": (
+        "### Results for 2025\n\n- Average employees were 4,215 (S1).", None, "There were some 4,200 employees in 2024.",
+        "4,200"),
+    "a figure the notes give in a comparative clause": (
+        "- Order margin was 7.21% in 2025 against 6.54% in 2024 (S1).", None, "The order margin was 6.5% in 2025.", "6.5%"),
+    "a figure the draft gives in a comparative clause": (
+        "| Measure | 2025 | 2024 |\n|---|---|---|\n| Order margin | 41.2% | 44.9% |", None,
+        "The order margin rose to 44.9% in 2025 from 41% in 2024.", "41%"),
+    "a rounding of another line's figure where a source gives the sentence's line": (
+        "- Cost change: +6.4% (S1).\n- Revenue change: +6.8% (S1).", "Costs rose 6.4%. Revenue rose 6.8%.",
+        "Cost was up 7%.", "7%"),
+    "a figure to one digit on a line about something else": (
+        "- Revenue change: +6.8% (S1).", None, "Staff turnover rose 7%.", "7%"),
+    "a figure to one digit in a sentence naming nothing": ("- Revenue change: +6.8% (S1).", None, "It rose 7%.", "7%"),
+    "another year's figure in a sentence naming nothing": (
+        "| Measure | 2025 | 2024 |\n|---|---|---|\n| Average employees | 4,215 | 3,980 |", None,
+        "There were some 4,200 in 2024.", "4,200"),
+    "the other direction in a sentence naming nothing": ("- Licence revenue change: -7.36% (S1).", None, "It rose 7.4%.", "7.4%"),
+    "a figure for a year still to come": (
+        "| Measure | 2025 | 2024 |\n|---|---|---|\n| Gross margin | 41.2% | 44.9% |", None,
+        "The gross margin should recover to 45% next year.", "45%"),
+    "another year's figure on a line also giving one too far for the sentence's year": (
+        "| Measure | 2025 | 2024 |\n|---|---|---|\n| Average employees | 4,215 | 4,450 |", None,
+        "There were some 4,000 employees in 2024.", "4,000"),
+    "a rounding of a working's input given for another year": (
+        "- Net debt £122.7m (2024: £139.5m) (S1).\n\nCOMPUTED from the line above:\n\n| Measure | Value | Working |\n"
+        "|---|---|---|\n| Net debt reduction, £m | 16.8 | 139.5 - 122.7 |", None,
+        "Net debt was about £140m in 2025.", "£140m"),
+    "a rounding inside a quotation": (
+        "- Revenue change: +6.8% (S1).", None, 'The chief executive said "revenue rose 7%".', "7%"),
+    "a table column's figure for the year a sentence opens on": (
+        "| Measure | 2025 | 2024 |\n|---|---|---|\n| Revenue, £m | 412.6 | 380.1 |", None,
+        "In 2025, revenue was about £380m.", "£380m"),
+    "a figure reported in the year a sentence opens on": (
+        "- Licence revenue fell 3.7% in 2024 (S1).", None,
+        "In 2025, the company reported that licence revenue had fallen about 4%.", "4%"),
+    "a figure the notes say was guided in the year their sentence opens on": (
+        "- In 2024 management guided that licence revenue would rise 6.8% (S1).", None,
+        "Licence revenue was guided to rise 7% in 2025.", "7%"),
+    "another year's figure in a sentence opening on its year": (RESULTS_TABLE, None, "In 2025, the gross margin was 45%.", "45%"),
+    "another year's figure beside a line giving one too far for the sentence's year": (
+        "- Staff at year end were 4,215 in 2025 (S1).\n- Staff at year end were 4,450 in 2024 (S1).", None,
+        "Staff at year end were about 4,000 in 2024.", "4,000"),
+    "a figure too far for the sentence's year beside a line giving another year's": (
+        "- Staff at year end were 4,450 in 2024 (S1).\n- Staff at year end were 4,215 in 2025 (S1).", None,
+        "Staff at year end were about 4,000 in 2024.", "4,000"),
 }
 
 
 class RoundingsTable(HeldNotes):
-    """Every correct claim in `ROUNDINGS_THAT_PASS` passes, and every wrong one in `ROUNDINGS_THAT_FAIL` is flagged:
-    the rounding rules are held to both tables at once, so a fix for one shape can't quietly break another."""
+    """Every correct claim in `ROUNDINGS_THAT_PASS` passes, every wrong one in `ROUNDINGS_THAT_FAIL` is flagged, and
+    every doubtful one in `ROUNDINGS_THAT_WARN` is a warning: the rounding rules are held to all three tables at once,
+    so a fix for one shape can't quietly break another."""
 
     def test_each_correct_claim_passes(self):
         for name, (notes, text) in ROUNDINGS_THAT_PASS.items():
@@ -1320,6 +1484,14 @@ class RoundingsTable(HeldNotes):
             with self.subTest(name):
                 self.notes(notes, source)
                 self.assertIn((verdict, item), self.verdicts(text))
+
+    def test_each_doubtful_claim_is_a_warning_and_never_a_failure(self):
+        for name, (notes, source, text, item) in ROUNDINGS_THAT_WARN.items():
+            with self.subTest(name):
+                self.notes(notes, source)
+                found = self.verdicts(text)
+                self.assertIn(("warn", item), found)
+                self.assertNotIn("fail", [verdict for verdict, _ in found])
 
     def test_a_refused_rounding_says_no_source_holds_what_one_only_rounds(self):
         self.notes("- Cost change: +6.4% (S1).\n- Revenue change: +6.8% (S1).", "Costs rose 6.4%. Revenue rose 6.8%.")
@@ -1335,6 +1507,24 @@ class RoundingsTable(HeldNotes):
         found = self.detail("Orders rose 7%.")
         self.assertIn("a source they cite gives a figure it may round", found)
         self.assertNotIn("as written", found)
+
+    def test_a_warning_names_the_figure_for_the_sentences_year_where_the_line_gives_two(self):
+        self.notes("| Measure | 2025 | 2024 |\n|---|---|---|\n| Average employees | 4,215 | 4,450 |")
+        found = self.detail("There were some 4,000 employees in 2024.")
+        self.assertIn("rounds 4450", found)
+        self.assertIn("no more than 10% from it", found)
+
+    def test_a_warning_for_a_year_read_loosely_says_why_it_isnt_a_failure(self):
+        self.notes("- Revenue was £412.6m (2024: £380.1m) (S1).")
+        found = self.detail("Revenue was about £380m in 2025.")
+        self.assertIn("for 2024", found)
+        self.assertIn("the notes give that year in brackets, so this is a warning", found)
+        self.notes(RESULTS_TABLE)
+        found = self.detail("In 2025, the gross margin was 45%.")
+        self.assertIn("this sentence gives its year only at its opening, so this is a warning", found)
+        # A plain failure says nothing of the kind.
+        found = self.detail("The gross margin was 45% in 2025.")
+        self.assertNotIn("warning", found)
 
     def test_a_hedged_count_halfway_between_two_roundings_says_so(self):
         self.notes("- Licences sold: 550 (S1).")
