@@ -147,6 +147,25 @@ DOC_NUMBER = re.compile(r"(?<![0-9.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)
 UNIT = re.compile(r"^\s?(%|bn\b|billion\b|million\b|thousand\b|M\b|B\b|k\b|cents?\b|¢)")
 # A figure in cents, "62 cents" or "62¢": a source may write it so, or in whole units, as "$0.62".
 CENTS = ("cent", "cents", "¢")
+# A currency sign or code just before a number, as in "$0.30" or "USD 125", and a percentage's words just after it.
+MONEY_BEFORE = re.compile(rf"{measures.MONEY}\s?$")
+PER_CENT = re.compile(r"\s?(?i:per\s?cent|percent|pct)\b")
+# How a text writes a number, for matching a figure in cents: in cents ("62 cents", "62¢"), bare (no currency sign or
+# unit of its own, so that its unit, if any, is stated elsewhere), or otherwise ("$62", "62M", "62%"). A figure in cents
+# is matched only as a figure in cents, or a bare one, and a figure in whole units only as one written otherwise, or
+# a bare one: 62 cents is no $62.
+IN_CENTS, BARE, OTHERWISE = "cents", "bare", "otherwise"
+ANY_FORM = frozenset({IN_CENTS, BARE, OTHERWISE})
+
+
+def written_as(text: str, start: int, end: int) -> str:
+    """How a text writes the number at text[start:end]: `IN_CENTS`, `BARE` or `OTHERWISE`."""
+    unit = UNIT.match(text[end:end + 10])
+    if unit and unit.group(1) in CENTS:
+        return IN_CENTS
+    if unit or PER_CENT.match(text, end) or MONEY_BEFORE.search(text, max(0, start - 6), start):
+        return OTHERWISE
+    return BARE
 CJK = re.compile(r"[一-鿿]")
 # The columns checks/xbrl_claims.csv must have.
 CLAIM_COLUMNS = ("claim_id", "note_file", "description", "cik", "concepts", "period_start", "period_end", "expected", "scale",
@@ -1259,18 +1278,23 @@ def numbers_in(text: str) -> Iterator[tuple[str, float, int, str]]:
         yield raw, value, decimals, unit
 
 
-def doc_numbers(text: str) -> list[float]:
-    """Every number a source's text holds, in order of size."""
-    return sorted({float(match.group(1).replace(",", "")) for match in DOC_NUMBER.finditer(text)})
+def doc_numbers(text: str, forms: frozenset[str] = ANY_FORM) -> list[float]:
+    """Every number a source's text holds, in order of size, or only those it writes in one of `forms` (`written_as`)."""
+    return sorted({float(match.group(1).replace(",", "")) for match in DOC_NUMBER.finditer(text)
+                   if forms == ANY_FORM or written_as(text, match.start(1), match.end(1)) in forms})
 
 
-def find_number(sorted_values: list[float], value: float, decimals: int, cjk: bool = False) -> tuple[str | None, float | None]:
+def find_number(sorted_values: list[float], value: float, decimals: int, cjk: bool = False,
+                shifted: bool = True) -> tuple[str | None, float | None]:
     """How a source holds a figure, and the number that matched: "exact", at another scale (thousands, millions,
     billions), or "rounded" when the source writes it with more decimal places. Pages in Chinese count in ten-thousands
-    and hundred-millions, so for those a shift of ten or a hundred is tried as well. (None, None) when it's absent."""
+    and hundred-millions, so for those a shift of ten or a hundred is tried as well. Without `shifted`, as for a figure
+    in cents, only "exact" and "rounded" are. (None, None) when it's absent."""
     tolerance = 0.5 * 10 ** (-decimals) + 1e-9
-    scales = [("exact", 1.0), ("x1000", 1e3), ("x1e6", 1e6), ("x1e9", 1e9), ("/1000", 1e-3)]
-    if cjk:
+    scales = [("exact", 1.0)]
+    if shifted:
+        scales += [("x1000", 1e3), ("x1e6", 1e6), ("x1e9", 1e9), ("/1000", 1e-3)]
+    if cjk and shifted:
         scales += [("cjk x10", 10.0), ("cjk x100", 100.0), ("cjk /10", 0.1), ("cjk /100", 0.01), ("cjk x1e4", 1e4)]
     scales.append(("rounded", 1.0))
     for kind, scale in scales:
@@ -1420,8 +1444,8 @@ class Held:
     def __init__(self, con: sqlite3.Connection) -> None:
         self.con = con
         self._text: dict[str, str | None] = {}
-        self._numbers: dict[str, list[float]] = {}
-        self._places: dict[str, dict[float, list[tuple[int, int]]]] = {}
+        self._numbers: dict[tuple[str, frozenset[str]], list[float]] = {}
+        self._places: dict[str, dict[float, list[tuple[int, int, str]]]] = {}
 
     def text(self, url: str) -> str | None:
         if url not in self._text:
@@ -1429,22 +1453,31 @@ class Held:
             self._text[url] = row[0] if row and row[0] else None
         return self._text[url]
 
-    def numbers(self, url: str) -> list[float]:
-        if url not in self._numbers:
-            self._numbers[url] = doc_numbers(self.text(url) or "")
-        return self._numbers[url]
+    def numbers(self, url: str, forms: frozenset[str] = ANY_FORM) -> list[float]:
+        """Every number a source's text holds, in order of size, or only those it writes in one of `forms`."""
+        if (url, forms) not in self._numbers:
+            self._numbers[url, forms] = (doc_numbers(self.text(url) or "") if forms == ANY_FORM else
+                                         sorted(value for value, spans in self._spans(url).items()
+                                                if any(form in forms for _, _, form in spans)))
+        return self._numbers[url, forms]
 
     def chinese(self, url: str) -> bool:
         return len(CJK.findall((self.text(url) or "")[:20000])) > 50
 
-    def places(self, url: str, value: float) -> list[tuple[int, int]]:
-        """Where a source's text writes a number."""
+    def _spans(self, url: str) -> dict[float, list[tuple[int, int, str]]]:
+        """Each number a source's text writes, with where and how it writes it (`written_as`) each time."""
         if url not in self._places:
-            found: dict[float, list[tuple[int, int]]] = {}
-            for match in DOC_NUMBER.finditer(self.text(url) or ""):
-                found.setdefault(float(match.group(1).replace(",", "")), []).append(match.span(1))
+            found: dict[float, list[tuple[int, int, str]]] = {}
+            text = self.text(url) or ""
+            for match in DOC_NUMBER.finditer(text):
+                start, end = match.span(1)
+                found.setdefault(float(match.group(1).replace(",", "")), []).append((start, end, written_as(text, start, end)))
             self._places[url] = found
-        return self._places[url].get(value, [])
+        return self._places[url]
+
+    def places(self, url: str, value: float, forms: frozenset[str] = ANY_FORM) -> list[tuple[int, int]]:
+        """Where a source's text writes a number, in one of `forms`."""
+        return [(start, end) for start, end, form in self._spans(url).get(value, []) if form in forms]
 
 
 @dataclass(frozen=True)
@@ -1464,18 +1497,20 @@ MOST_PLACES = 60
 
 
 def locate(held: Held, con: sqlite3.Connection, urls: list[str], value: float, decimals: int,
-           pins: dict[str, pages.Pin], note: measures.Context) -> Located:
+           pins: dict[str, pages.Pin], note: measures.Context, forms: frozenset[str] = ANY_FORM,
+           shifted: bool = True) -> Located:
     """Where the cited sources hold a figure, held to the page or section a pinpoint names and to the label and period
-    the note gives it. A figure found only away from its pinpoint is `not_on_cited_page` or `not_in_cited_section`;
-    found only beside another period or line, `beside_another_period` or `beside_another_label`."""
+    the note gives it, among the numbers they write in one of `forms`, at another scale too unless not `shifted`. A
+    figure found only away from its pinpoint is `not_on_cited_page` or `not_in_cited_section`; found only beside
+    another period or line, `beside_another_period` or `beside_another_label`."""
     hits: list[tuple[str, float, str, list[tuple[int, int]]]] = []  # kind, number, url, places
     missed_pin: tuple[str, pages.Pin, str] | None = None
     unread_pin = ""
     for url in urls:
-        kind, matched = find_number(held.numbers(url), value, decimals, held.chinese(url))
+        kind, matched = find_number(held.numbers(url, forms), value, decimals, held.chinese(url), shifted)
         if not kind or matched is None:
             continue
-        places = held.places(url, matched)
+        places = held.places(url, matched, forms)
         pin = pins.get(url)
         if pin:
             stretches, why = pages.region(con, url, held.text(url) or "", pin)
@@ -1483,11 +1518,11 @@ def locate(held: Held, con: sqlite3.Connection, urls: list[str], value: float, d
                 unread_pin = f"{pin.shown()} not judged: {why}"
             else:
                 there = pages.region_text(held.text(url) or "", stretches)
-                kind, matched = find_number(doc_numbers(there), value, decimals, held.chinese(url))
+                kind, matched = find_number(doc_numbers(there, forms), value, decimals, held.chinese(url), shifted)
                 if not kind or matched is None:
                     missed_pin = missed_pin or (url, pin, why)
                     continue
-                places = [place for place in held.places(url, matched) if pages.within(stretches, place[0])]
+                places = [place for place in held.places(url, matched, forms) if pages.within(stretches, place[0])]
         hits.append((kind, matched, url, places))
     if not hits:
         if missed_pin:
@@ -1509,6 +1544,25 @@ def locate(held: Held, con: sqlite3.Connection, urls: list[str], value: float, d
 # What `figures` reports in data/figures_not_found.csv: everything but a figure plainly found, or one worked out.
 UNCONFIRMED = ("not_found", "source_text_unavailable", "no_source_key", "not_on_cited_page", "not_in_cited_section",
                "beside_another_period", "beside_another_label")
+
+
+def readings(body: str, start: int, value: float, decimals: int, unit: str
+             ) -> list[tuple[float, int, frozenset[str], bool]]:
+    """Each way a note's figure is looked for, as (value, decimal places, the forms a source may write it in, whether
+    it may be at another scale), the first that's found being the one taken. A figure in cents is looked for in whole
+    units, "$0.62", and as written, "62 cents" or a bare 62, at its own scale only. A figure written in whole units with
+    no scale of its own, "$0.30", is looked for as written, and in cents, "30 cents", at that scale only; a bare one may
+    be either. A source's figure in cents is never a figure the note writes in whole units, at any scale: 62 cents is
+    no $62 and no $620,000."""
+    whole = frozenset({BARE, OTHERWISE})
+    if unit in CENTS:
+        return [(value / 100, decimals + 2, whole, False), (value, decimals, frozenset({IN_CENTS, BARE}), False)]
+    found = [(value, decimals, whole, True)]
+    if unit:
+        return found
+    if not MONEY_BEFORE.search(body, max(0, start - 6), start):
+        found.append((value, decimals, frozenset({IN_CENTS}), False))
+    return [*found, (value * 100, decimals - 2, frozenset({IN_CENTS}), False)]
 
 
 def check_figures(ws: Workspace, con: sqlite3.Connection) -> dict[tuple[str, str], int]:
@@ -1546,9 +1600,8 @@ def check_figures(ws: Workspace, con: sqlite3.Connection) -> dict[tuple[str, str
             else:
                 note = measures.note_context(body, start, end, headers[line.note].get(line.line_no, []), line.heading,
                                              titles[line.note])
-                # A figure in cents is looked for in whole units first, "$0.62", then as written, "62 cents".
-                readings = [(value / 100, decimals + 2), (value, decimals)] if unit in CENTS else [(value, decimals)]
-                located = [locate(held, con, have, amount, places, pins, note) for amount, places in readings]
+                located = [locate(held, con, have, amount, places, pins, note, forms, shifted)
+                           for amount, places, forms, shifted in readings(body, start, value, decimals, unit)]
                 found = next((one for one in located if one.status == "found"),
                              next((one for one in located if one.status != "not_found"), located[0]))
             con.execute(

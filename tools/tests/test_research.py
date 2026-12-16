@@ -337,7 +337,11 @@ class Numbers(Checked):
         page = b"<html><body><p>The board proposes a final dividend of $0.62 per share, and $1.25 in all.</p><p>An interim dividend of 30 cents was paid.</p></body></html>"
         rows = {"- The proposed dividend is 62 cents per share (S1).": "supported", "- In all, 125 cents (S1).": "supported",
                 "- The interim dividend was $0.30 (S1).": "supported", "- The proposed dividend is 63 cents per share (S1).": "not_in_source",
-                "- The interim dividend was $0.31 (S1).": "not_in_source"}
+                "- The interim dividend was $0.31 (S1).": "not_in_source",
+                # A figure in cents is matched at its own scale only, and never as whole units written so (#78).
+                "- The interim dividend was $30 (S1).": "not_in_source", "- In all, $300,000 (S1).": "not_in_source",
+                "- Staff: 300 (S1).": "not_in_source",
+                "- In all, 125,000 cents (S1).": "not_in_source"}
         note = "# Cents\n\n## 1. Dividends (S1)\n\n" + "\n".join(rows) + f"\n\n## Sources\n\n- **S1.** Northbridge. 2026. *Report.* {ANNUAL}\n"
         (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
         judged = {r.row_text: r.status for r in self.results("numbers", {ANNUAL: page})}
@@ -560,6 +564,11 @@ class Bound(Checked):
 
 # Correct claims an adversarial review found failing the first version of these checks: each must not fail.
 ABSTAINS = {
+    # A table headed in cents gives its figures bare: 62 there is the note's 62 cents (#78).
+    "cents table": ("- The interim dividend for 2025 was 62 cents per share (S1).",
+                    "<table><tr><th>Dividend per share (cents)</th><th>2025</th></tr><tr><td>Interim dividend</td><td>62</td></tr></table>"),
+    "whole units in cents": ("- The interim dividend for 2025 was $0.30 per share (S1).",
+                             "<p>The interim dividend for 2025 was 30 cents per share.</p>"),
     # 62 cents is the source's $0.62 for 2025, not the 62 stores it gives for 2024 (#74).
     "cents": ("- The dividend for 2025 is 62 cents per share (S1).",
               "<p>The company had 62 stores in 2024.</p><p>The dividend for 2025 is $0.62 per share.</p>"),
@@ -708,6 +717,15 @@ class Inputs(Checked):
                  if r.status == "input_not_traced"]
         self.assertEqual([r.item for r in found], ["0.096"])
         self.assertNotIn("9.6", found[0].detail.split("but not")[1])
+
+    def test_an_input_in_whole_units_of_a_row_in_cents_is_traced(self):
+        # 0.62 is the 62 cents a row the number check found, in whole units (#78).
+        note = (f"# Dividend\n\n## 1. Results (S1)\n\n- The quarterly dividend is 62 cents per share (S1).\n\n## 2. Worked out\n\n"
+                f"COMPUTED from the rows above:\n\n- Annual dividend: $2.48 (= 0.62 * 4).\n\n## Sources\n\n- **S1.** Report. {ANNUAL}\n")
+        (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+        found = [(r.status, r.item) for r in self.results("numbers", {ANNUAL: b"<p>The quarterly dividend is 62 cents a share.</p>"})
+                 if r.status.startswith("input")]
+        self.assertEqual(found, [("inputs_traced", "$2.48 (= 0.62 * 4)")])
 
     def test_an_input_from_a_row_that_couldnt_be_judged_isnt_judged(self):
         traced = self.traced(pages={})
