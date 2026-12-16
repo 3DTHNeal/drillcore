@@ -162,6 +162,32 @@ class Commands(unittest.TestCase):
         self.assertEqual([(d.first.where, d.second.where, d.first.entity) for d in found],
                          [("research/02_harbor.md", "drafts/02.md", "Harbor Arms")])
 
+    def test_a_figure_in_millions_written_with_a_small_m_is_millions(self):
+        # A UK report writes £412.6m. It's the notes' "Revenue, £m | 412.6" and the same as "£412.6 million".
+        (self.ws.root / "research" / "01_northbridge.md").write_text(
+            "# Harbourline\n\n| Item | 2025 |\n|---|---|\n| Revenue, £m | 412.6 |\n", encoding="utf-8")
+        (self.ws.root / "drafts" / "01.md").write_text(
+            "# Draft\n\nRevenue was £412.6m in 2025.\n\nRevenue for 2025 was £412.6 million.\n", encoding="utf-8")
+        self.assertEqual(consistency.check(self.ws), [])
+        out, _, code = self.run_here("consistency")
+        self.assertEqual((code, out.splitlines()[0]), (0, "0 measure(s) stated differently in two places"))
+        said = list(statements.prose_statements("d.md", "Revenue was £412.6m in 2025."))
+        self.assertEqual([(s.written, s.value, s.scale) for s in said], [("£412.6m", 412.6, 1e6)])
+        # With no currency, a small m may be metres as well as millions, so it states no scale and is held to none.
+        bare = list(statements.prose_statements("d.md", "Revenue was 412.6m in 2025."))
+        self.assertEqual([(s.written, s.scale) for s in bare], [("412.6m", None)])
+        # A figure the draft gives at another scale still disagrees.
+        (self.ws.root / "drafts" / "01.md").write_text("# Draft\n\nRevenue was £412.6bn in 2025.\n", encoding="utf-8")
+        self.assertEqual(len(consistency.check(self.ws)), 1)
+
+    def test_two_figures_that_look_the_same_are_shown_with_the_scale_each_is_read_at(self):
+        (self.ws.root / "research" / "01_northbridge.md").write_text(
+            "# Harbourline\n\n| Item | 2025 |\n|---|---|\n| Revenue, £m | 412.6 |\n", encoding="utf-8")
+        (self.ws.root / "drafts" / "01.md").write_text("# Draft\n\nRevenue for 2025 was £412.6.\n", encoding="utf-8")
+        out, _, code = self.run_here("consistency")
+        self.assertEqual(code, 1)
+        self.assertIn("412.6 (read as millions) at research/01_northbridge.md:5, £412.6 (read as units) at drafts/01.md:3", out)
+
     def test_entities_that_cant_be_used_are_refused(self):
         with self.ws.config_path.open("a", encoding="utf-8") as out:
             out.write('\n[consistency]\nentities = [""]\n')

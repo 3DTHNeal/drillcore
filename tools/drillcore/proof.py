@@ -253,8 +253,13 @@ LINKING = frozenset({
     "in", "since", "from", "by", "to", "of", "until", "till", "after", "before", "during", "through", "around", "about",
     "than", "at", "on", "for", "and", "or", "between", "as", "into", "over", "under", "within", "circa", "ca", "c",
 })
-# An entry of a reference list in author-date form: its author, then its year, each followed by a full stop.
-ENTRY = re.compile(r"^(?P<author>.+?)\.?\s+(?P<year>(?:1[5-9]|20)\d{2}[a-z]?|n\.d(?:\.-[a-z]{1,3})?)\.(?:\s|$)")
+# An entry of a reference list in author-date form: its author, then its year, each followed by a full stop, as
+# "Roe, Jane. 2024." or "Roe, J., 2024."; or its year in brackets after the author, as Harvard and APA write it,
+# "Harbourline plc (2026)", "Roe, J. (2024)." or "Kestrel Ltd (2023, March 5)."
+_ENTRY_YEAR = r"(?:1[5-9]|20)\d{2}[a-z]?|n\.d(?:\.-[a-z]{1,3})?"
+ENTRY = re.compile(rf"^(?P<author>.+?)(?:\.?\s+(?P<year>{_ENTRY_YEAR})\.|\s+\((?P<bracketed>{_ENTRY_YEAR})\.?(?:,[^()]*)?\)[.,:]?)(?:\s|$)")
+# The shapes of an entry that ENTRY reads, as a message names them.
+ENTRY_SHAPES = "Author. Year. Title, or Author (Year) Title"
 # What would be an entry's author ends so when its year closes a full date, as a log's "Helper AI. helper.example. November
 # 10, 2026." does. That's a record of a session, such as an AI-use log under an "Entries" heading, and no author-date
 # entry: it's neither held to citations nor lettered.
@@ -411,23 +416,32 @@ def narrative_in(name: str, text: str, entries: list[Entry]) -> Iterator[Cited]:
             yield Cited(name, _line(text, offset + begin), offset + begin, author, year, f"{author} ({bracket.group('years')})")
 
 
-def entries_in(name: str, text: str, whole: bool) -> list[Entry]:
-    """The entries of a reference list: in a draft, those under a References heading; in a file the settings name as
-    one, every line that reads as an entry, up to a heading that isn't the file's title or a References heading."""
-    found: list[Entry] = []
+def listed_lines(name: str, text: str, whole: bool) -> list[tuple[int, Entry | None]]:
+    """Each line written in a reference list, by its number, with the entry it reads as, or None for one this doesn't
+    read: in a draft, the lines under a References heading; in a file the settings name as one, every line up to a
+    heading that isn't the file's title or a References heading. Blank lines aren't among them."""
+    found: list[tuple[int, Entry | None]] = []
     inside = whole
     for line_no, line in enumerate(text.split("\n"), 1):
         if line.lstrip().startswith("#"):
-            title = whole and line.lstrip().startswith("# ") and not found
+            title = whole and line.lstrip().startswith("# ") and not any(entry for _, entry in found)
             inside = title or bool(REFERENCE_HEADING.match(line.strip()))
             continue
-        if not inside:
-            continue
         written = ITEM.sub("", line).strip()
+        if not inside or not written:
+            continue
         entry = ENTRY.match(written)
-        if entry and not DATED.search(entry.group("author")):
-            found.append(Entry(name, line_no, entry.group("author"), entry.group("year"), written))
+        author = entry.group("author").rstrip(" ,") if entry else ""
+        if entry and author and not DATED.search(author):
+            found.append((line_no, Entry(name, line_no, author, entry.group("year") or entry.group("bracketed"), written)))
+        else:
+            found.append((line_no, None))
     return found
+
+
+def entries_in(name: str, text: str, whole: bool) -> list[Entry]:
+    """The entries of a reference list (`listed_lines`)."""
+    return [entry for _, entry in listed_lines(name, text, whole) if entry]
 
 
 def resolve(work: Cited, entries: list[Entry]) -> list[Entry]:
@@ -1660,8 +1674,18 @@ def proof(ws: Workspace, con: sqlite3.Connection) -> list[Result]:
     cited_results, cited = check_citations(drafts, entries, bool(entries))
     found["citations"] = cited_results
     if not entries and any(True for name, text in drafts for _ in citations_in(name, text)):
-        found["citations"].append(Result(drafts[0][0], 0, "citations", WARN, "", "the drafts cite works, but no reference list was "
-                                         "found: give one a References heading, or name it under [proof] references"))
+        # A list whose lines are written in a shape this doesn't read is told apart from no list at all.
+        unread = [(name, lines) for name, text, whole_file in [*((n, t, False) for n, t in whole + companions),
+                                                                 *((n, t, True) for n, t in lists)]
+                  if (lines := [line for line, _ in listed_lines(name, text, whole_file)])]
+        if unread:
+            name, lines = unread[0]
+            found["citations"].append(Result(name, lines[0], "citations", WARN, "", f"the drafts cite works, and a reference "
+                                             f"list is here, but none of its {len(lines)} lines is written as an entry "
+                                             f"this reads ({ENTRY_SHAPES}), so no citation is held to it"))
+        else:
+            found["citations"].append(Result(drafts[0][0], 0, "citations", WARN, "", "the drafts cite works, but no reference "
+                                             "list was found: give one a References heading, or name it under [proof] references"))
     for entry in entries:
         if not cited[entry]:
             cited[entry] = list(mentioned(entry, drafts))
