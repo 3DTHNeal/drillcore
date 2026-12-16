@@ -1043,6 +1043,35 @@ def gathered_note(status: int | None, method: str, captured_at: str) -> str | No
     return f"{outcome}; text gathered {method}" + (f" at {captured_at}" if captured_at else "")
 
 
+# When a fetch's record says the text was gathered, as `gathered_note` writes it.
+GATHERED_AT = re.compile(r"; text gathered .*? at (?P<at>[^;]+)$")
+
+
+def gathered_by_hand(ws: Workspace, con: sqlite3.Connection) -> dict[str, tuple[str, str]]:
+    """Each address whose text was gathered by hand and loaded by `import_text`, with how and when it was gathered, as
+    {address: (method, captured_at)}. When is the fetch's record of it, or, for a fetch that worked and so carries no
+    note, the last line of data/raw/browser_capture.jsonl for the address; "" when neither says."""
+    hand = {url: how for url, how in con.execute("SELECT url, extractor FROM documents") if how is not None and how not in EXTRACTORS}
+    if not hand:
+        return {}
+    when: dict[str, str] = {}
+    capture = ws.data / "raw" / "browser_capture.jsonl"
+    if capture.is_file():
+        for line in capture.read_text(encoding="utf-8").splitlines():
+            try:
+                record = json.loads(line)
+                url = clean_url(str(record["url"]))
+            except (ValueError, KeyError, TypeError):
+                continue
+            if url in hand:
+                when[url] = str(record.get("captured_at") or "")
+    for url, error in con.execute("SELECT url, error FROM fetches WHERE error IS NOT NULL"):
+        noted = GATHERED_AT.search(error) if url in hand else None
+        if noted:
+            when[url] = noted.group("at").strip()
+    return {url: (how, when.get(url, "")) for url, how in hand.items()}
+
+
 def import_text(ws: Workspace, con: sqlite3.Connection) -> int:
     """Load page text gathered another way than by this tool's reading of a fetch, from data/raw/browser_capture.jsonl:
     one JSON object a line, with url, title, text, captured_at and method. It's for a site that refuses automated

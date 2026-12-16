@@ -6,12 +6,13 @@ bytes kept, how much text was read from it, and the lines of the notes that cite
 
 - `fetched`: downloaded, and text was read from it. `fetched, no text` when none could be.
 - `gathered by hand`: its text was loaded with `import-text`, because the site refused or the fetch gave nothing this
-  reads.
+  reads. It's given the day it was gathered, as `import-text` was told, rather than a fetch's.
 - `imported file`: a local file, loaded with `import-file`.
 - `refused`: the site answered 401, 403, 429 or 451, and no text was gathered by hand.
 - `gone`: nothing is at the address: it answered 404 or 410, or its host didn't exist, on a fetch and again on one an
   hour or more later (`sourcedb.confirmed_dead`).
-- `failed`: any other failure, a single 404 among them.
+- `failed`: any other failure, a single 404 among them, and a page that came back empty, which `fetch` counts as
+  failed and `fetch --retry-failed` tries again.
 - `not fetched`: nothing has been tried yet.
 
 A source is marked primary (the company's own filing or release, a registry) or secondary (a report about it). A
@@ -57,6 +58,8 @@ class Entry:
     cited_at: tuple[tuple[str, int], ...]
     # When a fetch that failed was last tried; "" when none did.
     tried_at: str = ""
+    # When its text was gathered by hand, as `import-text` was told; "" when it wasn't, or nothing said when.
+    gathered_at: str = ""
 
     def cited(self) -> str:
         """Where it's cited, as `01_northbridge.md:9,15; 02_more.md:4`, or "-" when nothing cites it."""
@@ -81,9 +84,10 @@ def kind_of(address: str, citation: str, domains: tuple[str, ...]) -> str:
 
 
 def status_of(fetched: tuple[int | None, str | None] | None, extractor: str | None, chars: int | None, local: bool,
-              gone: bool = False) -> str:
+              gone: bool = False, empty: bool = False) -> str:
     """A source's status, from its fetch's (status, error), how its text was read and how much, whether it's a local
-    file, and whether its address was found dead (`sourcedb.confirmed_dead`)."""
+    file, whether its address was found dead (`sourcedb.confirmed_dead`), and whether a 200 came back `empty`, which
+    `fetch` counts as failed and tries again."""
     if local:
         return "imported file" if fetched else "not fetched"
     if extractor is not None and extractor not in EXTRACTORS:
@@ -91,7 +95,7 @@ def status_of(fetched: tuple[int | None, str | None] | None, extractor: str | No
     if fetched is None:
         return "not fetched"
     status, error = fetched
-    if status == 200 and not error:
+    if status == 200 and not error and not empty:
         return "fetched" if chars else "fetched, no text"
     return "refused" if status in sourcedb.REFUSED else "gone" if gone else "failed"
 
@@ -101,8 +105,9 @@ def inventory(ws: Workspace, con: sqlite3.Connection) -> list[Entry]:
     sourcedb.record_sources(ws, con)
     cited = sourcedb.citing(ws, con)
     domains = primary_domains(ws)
-    fetches = {url: row for url, *row in con.execute("SELECT url, http_status, error, fetched_at, sha256 FROM fetches")}
+    fetches = {url: row for url, *row in con.execute("SELECT url, http_status, error, fetched_at, sha256, bytes FROM fetches")}
     documents = {url: (how, chars) for url, how, chars in con.execute("SELECT url, extractor, text_chars FROM documents")}
+    by_hand = sourcedb.gathered_by_hand(ws, con)
     entries: list[Entry] = []
     seen: set[tuple[str, str, str]] = set()
     for note, key, url, origin, citation in con.execute(
@@ -110,15 +115,18 @@ def inventory(ws: Workspace, con: sqlite3.Connection) -> list[Entry]:
         if (note, key or "", url) in seen:
             continue
         seen.add((note, key or "", url))
-        status_code, error, fetched_at, digest = fetches.get(url, (None, None, None, None))
+        status_code, error, fetched_at, digest, size = fetches.get(url, (None, None, None, None, None))
         how, chars = documents.get(url, (None, None))
+        # A 200 with nothing in it is a failure, as `fetch` counts it.
+        empty = status_code == 200 and not size and not url.startswith(sourcedb.LOCAL)
         status = status_of((status_code, error) if url in fetches else None, how, chars, url.startswith(sourcedb.LOCAL),
-                           sourcedb.confirmed_dead(*sourcedb.failure(con, url)))
+                           sourcedb.confirmed_dead(*sourcedb.failure(con, url)), empty)
         lines = tuple(dict.fromkeys((n, line) for n, k, line in cited.get(url, []) if k == key))
         # A fetch that failed fetched nothing: its time is when it was tried.
-        kept = status_code == 200 or url.startswith(sourcedb.LOCAL)
+        kept = (status_code == 200 and not empty) or url.startswith(sourcedb.LOCAL)
         entries.append(Entry(note, key or "", url, origin, (fetched_at or "") if kept else "", status, digest or "", chars,
-                             kind_of(url, citation, domains), lines, "" if kept else fetched_at or ""))
+                             kind_of(url, citation, domains), lines, "" if kept else fetched_at or "",
+                             by_hand[url][1] if url in by_hand else ""))
     return entries
 
 
@@ -128,7 +136,8 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
     for entry in entries:
         size = "-" if entry.text_chars is None else f"{entry.text_chars:,}"
         print(f"{entry.note[:28]:<28} {entry.key or '-':<5} {entry.status:<17} {entry.kind or '-':<9} {size:>10}  {entry.address}")
-        when = (f"tried {entry.tried_at[:10]}" if entry.tried_at else
+        when = (f"gathered by hand {entry.gathered_at[:10] or '-'}" if entry.status == "gathered by hand" else
+                f"tried {entry.tried_at[:10]}" if entry.tried_at else
                 f"{'imported' if entry.address.startswith(sourcedb.LOCAL) else 'fetched'} {entry.fetched_at[:10] or '-'}")
         print(f"{'':<34} {when}  sha256 {entry.sha256[:12] or '-'}  cited at {entry.cited()}")
     counts = Counter(entry.status for entry in entries)
@@ -137,8 +146,8 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
     with (ws.data / REPORT).open("w", newline="", encoding="utf-8") as out:
         writer = csv.writer(out)
         writer.writerow(["note_file", "source_key", "address", "origin", "fetched_at", "status", "sha256", "text_chars", "kind", "cited_at",
-                         "tried_at"])
+                         "tried_at", "gathered_at"])
         writer.writerows([e.note, e.key, e.address, e.origin, e.fetched_at, e.status, e.sha256,
-                          "" if e.text_chars is None else e.text_chars, e.kind, e.cited(), e.tried_at] for e in entries)
+                          "" if e.text_chars is None else e.text_chars, e.kind, e.cited(), e.tried_at, e.gathered_at] for e in entries)
     print(f"wrote {ws.data / REPORT}")
     return 0

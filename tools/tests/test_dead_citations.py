@@ -515,6 +515,37 @@ class InventoryOfFailures(Dead):
         self.assertNotIn("fetched 2026", orders_line)
         self.assertIn("tried 2026-12-01", orders_line)
 
+    def test_a_source_gathered_by_hand_is_given_the_day_it_was_gathered(self):
+        self.fetch(FIRST, (403, "HTTP 403"))
+        gathered = "2026-12-02T08:00:00Z"
+        (self.ws.data / "raw" / "browser_capture.jsonl").write_text(
+            json.dumps({"url": ORDERS, "text": "Order book $95.4M, of which $67.5M falls due within a year", "method": "by hand",
+                        "captured_at": gathered}) + "\n", encoding="utf-8")
+        sourcedb.import_text(self.ws, self.con)
+        entry = {e.key: e for e in inventory.inventory(self.ws, self.con)}["S2"]
+        self.assertEqual((entry.status, entry.gathered_at, entry.tried_at), ("gathered by hand", gathered, FIRST))
+        out, _, _ = self.run_here("inventory")
+        orders_line = out.splitlines()[[i for i, line in enumerate(out.splitlines()) if ORDERS in line][0] + 1]
+        self.assertIn("gathered by hand 2026-12-02", orders_line)
+        self.assertNotIn("tried", orders_line)
+        self.assertIn("gathered_at", (self.ws.data / "inventory.csv").read_text(encoding="utf-8").splitlines()[0])
+        out, _, _ = self.run_here("trace", "95.4")
+        self.assertIn(f"text gathered by hand at {gathered}", out)
+        self.assertNotIn(f"fetched {FIRST}", out)
+        # A page fetched whole, whose text was gathered by hand all the same, keeps its fetch beside it.
+        (self.ws.data / "raw" / "browser_capture.jsonl").write_text(
+            json.dumps({"url": ANNUAL, "text": "Revenue 551.1", "method": "by hand", "captured_at": gathered}) + "\n",
+            encoding="utf-8")
+        sourcedb.import_text(self.ws, self.con)
+        out, _, _ = self.run_here("trace", "551.1")
+        self.assertIn(f"fetched {FIRST}, sha256 ", out)
+        self.assertIn(f"; text gathered by hand at {gathered}", out)
+
+    def test_an_empty_page_is_failed_as_fetch_says(self):
+        self.fetch(FIRST, (200, None), annual=(200, "text/html", b""))
+        entry = {e.key: e for e in inventory.inventory(self.ws, self.con)}["S1"]
+        self.assertEqual((entry.status, entry.fetched_at, entry.tried_at), ("failed", "", FIRST))
+
     def test_one_failure_alone_is_failed(self):
         self.fetch(FIRST, (404, "HTTP 404"))
         self.assertEqual({e.key: e.status for e in inventory.inventory(self.ws, self.con)}["S2"], "failed")
