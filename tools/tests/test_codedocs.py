@@ -373,6 +373,15 @@ class ReviewFindings(CodeTest):
     def test_prose_after_a_span_written_as_a_call(self):
         self.assertEqual(self.status_of("`average(values)` returns an `int`.", "average returns int"), "fail")
 
+    def test_one_python_file_is_counted_as_one(self):
+        one = Path(self.tmp.name) / "one"
+        one.mkdir()
+        (one / "only.py").write_text("def only():\n    return 1\n", encoding="utf-8")
+        doc = Path(self.tmp.name) / "d.md"
+        doc.write_text("Call `only()`.\n", encoding="utf-8")
+        out, _, _ = run_cli("codedocs", str(doc), "--code", str(one))
+        self.assertIn("(1 Python file, sha256", out)
+
     def test_a_folder_with_no_python_is_refused(self):
         empty = Path(self.tmp.name) / "empty"
         empty.mkdir()

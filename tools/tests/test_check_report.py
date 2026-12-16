@@ -202,6 +202,15 @@ class CountedOnce(Report):
         self.assertEqual(code, 0, out)
         self.assertIn("; 1 line with nothing the checks judge against a source", out)
 
+    def test_a_working_with_an_input_traced_to_nothing_isnt_a_line_with_nothing_to_judge(self):
+        # Its inputs were looked for, and one wasn't found: that's a warning about the line, not a line left unread.
+        self.note(f"# Clean\n\n## Results (S1)\n\n- Revenue was 551.1 in 2025 (S1).\n\n## Worked out\n\nCOMPUTED:\n\n"
+                  f"- Revenue change: -3.7% (551.1 against 572.5).\n\n## Sources\n\n- **S1.** Annual report. {ANNUAL}\n")
+        self.run_with("fetch", pages={ANNUAL: (200, b"<p>Revenue was 551.1 in 2025.</p>")})
+        out, _, code = self.run_with("check")
+        self.assertIn("input not traced", out)
+        self.assertIn("held to a source: 1 judged (0 quotations, 1 check of figures)\n", out)
+
     def test_a_bullet_wrapped_onto_a_second_line_is_one(self):
         self.note(f"# Clean\n\n## Results (S1)\n\n- Revenue was 551.1\n  in 2025 (S1).\n\n## Sources\n\n"
                   f"- **S1.** Annual report. {ANNUAL}\n")
@@ -244,6 +253,14 @@ class SaysWhatIsLeft(Report):
         self.assertIn("-3.7%", named)
         self.assertIn("COMPUTED", named)
 
+    def test_a_working_whose_inputs_are_traced_is_counted_as_one_with_them(self):
+        self.note(f"# Clean\n\n## Results (S1)\n\n- Revenue was 551.1 in 2025 against 572.5 in 2024 (S1).\n\n## Worked out\n\n"
+                  f"COMPUTED:\n\n- Revenue change: -3.7% (551.1 against 572.5).\n\n## Sources\n\n- **S1.** Annual report. {ANNUAL}\n")
+        self.run_with("fetch", pages={ANNUAL: (200, b"<p>Revenue was 551.1 in 2025 against 572.5 in 2024.</p>")})
+        out, _, _ = self.run_with("check")
+        self.assertIn("1 with inputs traced", out)
+        self.assertNotIn("1 inputs traced", out)
+
     def test_the_strict_list_says_which_checks_it_counts(self):
         self.note(f"# Clean\n\n## Results (S1)\n\n- Revenue was 551.1 in 2025 (S1).\n- Staff were 1,757 (S2).\n\n## Sources\n\n"
                   f"- **S1.** Annual report. {ANNUAL}\n- **S2.** Orders. {ORDERS}\n")
@@ -252,6 +269,15 @@ class SaysWhatIsLeft(Report):
         self.assertEqual(code, 1)
         self.assertIn("not judged: 1 source text unavailable", out)
         self.assertIn("Not judged (2: 1 of citations, 1 of numbers):", out)
+
+
+class FetchSays(Report):
+    def test_a_first_fetch_that_only_failed_doesnt_speak_of_refusals(self):
+        out, err, _ = self.run_with("fetch")
+        self.assertIn("fetched 0, failed 2", out)
+        self.assertNotIn("refuse", err)
+        self.assertIn("--retry-failed", err)
+        self.assertIn("import-text", err)
 
 
 class Figures(Report):

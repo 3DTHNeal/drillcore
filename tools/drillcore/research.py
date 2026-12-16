@@ -1012,9 +1012,10 @@ def as_written(written: str, percents: set[Decimal]) -> str:
 # ---------------------------------------------------------------- sections
 
 # What a line of the notes came to, from the results of the checks that read the sources, best first: held to a
-# source (judged against its text, whether it passed or not), waiting on a source whose text isn't held, or citing no
-# source. A line with none of these was given nothing to judge against a source.
-HELD, WAITING, UNSOURCED = "held", "waiting", "unsourced"
+# source (judged against its text, whether it passed or not), waiting on a source whose text isn't held, citing no
+# source, or a working with an input traced to nothing, which was looked for and not found. A line with none of these
+# was given nothing to judge against a source.
+HELD, WAITING, UNSOURCED, UNTRACED = "held", "waiting", "unsourced", "untraced"
 WAITING_ON = frozenset({"source_text_unavailable", "input_not_judged"})
 # A worked-out row counts once its inputs are traced. One whose inputs aren't rests on nothing a source holds.
 NOT_HELD = frozenset({"input_not_traced"})
@@ -1022,12 +1023,14 @@ NOT_HELD = frozenset({"input_not_traced"})
 
 def line_states(results: list[Result]) -> dict[tuple[str, int], str]:
     """What each line of the notes came to against its sources, by note and line number."""
-    rank = {HELD: 0, WAITING: 1, UNSOURCED: 2}
+    rank = {HELD: 0, WAITING: 1, UNSOURCED: 2, UNTRACED: 3}
     states: dict[tuple[str, int], str] = {}
     for r in results:
-        if r.check not in AGAINST_SOURCES or r.status in DECLARED or r.status in NOT_HELD:
+        if r.check not in AGAINST_SOURCES or r.status in DECLARED:
             continue
-        if r.status in WAITING_ON:
+        if r.status in NOT_HELD:
+            state = UNTRACED
+        elif r.status in WAITING_ON:
             state = WAITING
         elif r.status == "no_source_key":
             state = UNSOURCED
@@ -1079,7 +1082,8 @@ def passages(lines: list[NoteLine], headers: set[tuple[str, int]]) -> list[list[
 
 def nothing_judged(ws: Workspace, lines: list[NoteLine], results: list[Result]) -> int:
     """How many lines of the notes hold nothing the checks judge against a source: no quotation, and no figure in a row,
-    or one only of a kind they don't hold to a source. Prose that paraphrases a source, or claims more than it says, is
+    or one only of a kind they don't hold to a source. A working whose input was looked for and traced to nothing was
+    judged, and isn't among them. Prose that paraphrases a source, or claims more than it says, is
     among them, and only a reader can hold it to its source. A paragraph wrapped across lines of the file is one line,
     as a reader sees it, and neither a table's header row nor a line leading into the rows below it, as "COMPUTED from
     the table above:" does, is one: what they say is in the rows."""
@@ -1120,6 +1124,7 @@ def said_under(counts: Counter[str]) -> str:
     parts = [f"{counts[HELD]} held to a source" if counts[HELD] else "",
              f"{counts[WAITING]} waiting on a source with no text held" if counts[WAITING] else "",
              f"{counts[UNSOURCED]} citing no source" if counts[UNSOURCED] else "",
+             f"{counts[UNTRACED]} worked out from an input traced to nothing" if counts[UNTRACED] else "",
              f"{counts['']} with nothing the checks judge against a source" if counts[""] else ""]
     return f"Under it: {total} line{'' if total == 1 else 's'}" + (": " + ", ".join(p for p in parts if p) if total else "")
 

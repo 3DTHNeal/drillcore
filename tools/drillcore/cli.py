@@ -50,9 +50,13 @@ def figure(value: float) -> str:
     return f"{value:f}".rstrip("0").rstrip(".")
 
 
+# A status a count reads wrong beside, as a person reads it: "1 with inputs traced", not "1 inputs traced".
+SAID = {"inputs_traced": "with inputs traced"}
+
+
 def said(status: str) -> str:
     """A status as the database and the reports write it, such as not_in_source, as a person reads it."""
-    return status.replace("_", " ")
+    return SAID.get(status, status.replace("_", " "))
 
 
 def cmd_where(args: argparse.Namespace) -> int:
@@ -169,8 +173,8 @@ def cmd_fetch(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
         print(f"A site that refuses this client isn't asked again: open each refused page yourself, save its text, and load "
               f"it with `{identity.SLUG} import-text`.", file=sys.stderr)
     elif (counts["failed"] or earlier) and not (counts["ok"] or counts["skipped"]):
-        print(f"Nothing has been fetched yet. For a site that refuses an automated client, save each page's text by hand "
-              f"and load it with `{identity.SLUG} import-text`.", file=sys.stderr)
+        print(f"Nothing has been fetched yet. Run `{identity.SLUG} fetch --retry-failed` later to try again, or save each "
+              f"page's text by hand and load it with `{identity.SLUG} import-text`.", file=sys.stderr)
     return 0
 
 
