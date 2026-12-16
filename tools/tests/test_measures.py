@@ -34,6 +34,47 @@ class Periods(unittest.TestCase):
             with self.subTest(written):
                 self.assertEqual(measures.periods(written), [period])
 
+    def test_a_year_to_a_month_says_the_month_it_ends_in(self):
+        # As statistics offices state an annual rate: twelve months ending in a month, not the calendar year (#54).
+        cases = {
+            "the year to October 2025": Period(12, "", "", 2025, 10),
+            "in the 12 months to September 2025": Period(12, "", "", 2025, 9),
+            "for the twelve months ending October": Period(12, "", "", None, 10),
+            "in the year to the September 2025 quarter": Period(12, "", "", 2025, 9),
+            "in the year to the end of September 2025": Period(12, "", "", 2025, 9),
+            # A year ended on a date is a reporting period, read as before.
+            "year ended 31 March 2025": Period(12, "", "", 2025),
+            "Year ended December 31, 2025": Period(12, "", "", 2025),
+        }
+        for written, period in cases.items():
+            with self.subTest(written):
+                self.assertEqual(measures.periods(written), [period])
+        self.assertEqual(measures.periods("the year to date"), [])
+        self.assertEqual(Period(12, "", "", 2025, 10).shown(), "year to Oct 2025")
+
+    def test_a_year_to_a_month_may_be_the_annual_rate_at_that_month(self):
+        to_october = Period(12, "", "", 2025, 10)
+        self.assertEqual(measures.differ(to_october, Period(1, "M10", "", 2025)), "")
+        self.assertEqual(measures.differ(Period(1, "M10", "", 2025), to_october), "")
+        self.assertEqual(measures.differ(Period(12, "", "", 2025, 9), Period(3, "Q3", "", 2025)), "")
+        self.assertEqual(measures.differ(Period(12, "", "", None, 10), Period(1, "M10", "", 2025)), "")
+        self.assertEqual(measures.differ(to_october, Period(12, "", "fiscal", 2025)), "")
+        # Another month, or a quarter that ends elsewhere, is another period whichever way the figure is read.
+        self.assertEqual(measures.differ(to_october, Period(1, "M9", "", 2025)), "length")
+        self.assertEqual(measures.differ(to_october, Period(3, "Q3", "", 2025)), "length")
+        self.assertEqual(measures.differ(to_october, Period(1, "M10", "", 2024)), "year")
+        self.assertEqual(measures.differ(to_october, Period(9, "", "", 2025)), "length")
+
+    def test_a_notes_title_names_its_year_only_where_it_cant_be_read_two_ways(self):
+        self.assertEqual(measures.title_period("# Northbridge: 2025 results\n\n## 1. Results (S1)\n"), Period(None, "", "", 2025))
+        self.assertEqual(measures.title_period("# Northbridge: FY2025\n\n## FY2025 (S1)\n"), Period(12, "", "fiscal", 2025))
+        for note in ("# Northbridge: 2024/25 results\n", "# Northbridge: 2024-2025\n", "# Northbridge: 2024 and 2025\n",
+                     "# Northbridge: Q3 2025\n", "# Prices: October 2025\n", "# Prices: the year to October 2025\n",
+                     "# Northbridge\n\n## 2025\n", "## Northbridge: 2025 results\n",
+                     "# Northbridge: 2025 results\n\n## Outlook for 2026\n", "# Northbridge: 2025 results\n\n## H1 2025\n"):
+            with self.subTest(note):
+                self.assertIsNone(measures.title_period(note))
+
     def test_what_isnt_a_period(self):
         for written in ("Revenue, $M", "1,757", "$2025", "2,025.5", "S1"):
             with self.subTest(written):
@@ -142,8 +183,8 @@ class Surroundings(unittest.TestCase):
                                                  measures.Context()]), (measures.UNREAD, ""))
 
 
-class Figures(unittest.TestCase):
-    """`figures` on a workspace whose note cites a quarterly report."""
+class OnAWorkspace(unittest.TestCase):
+    """`figures` on a workspace whose one note cites one page."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -155,14 +196,19 @@ class Figures(unittest.TestCase):
         self.addCleanup(self.con.close)
         (root / "research" / "01_northbridge.md").unlink()
 
-    def check(self, note: str, page: bytes = QUARTERLY_PAGE) -> dict[str, tuple[str, str]]:
-        (self.ws.root / "research" / "02_quarter.md").write_text(note + f"\n\n## Sources\n\n- **S1.** Q3 report. {QUARTERLY}\n",
+    def check(self, note: str, page: bytes = QUARTERLY_PAGE, url: str = QUARTERLY) -> dict[str, tuple[str, str]]:
+        # A source is fetched once, so a test that gives one note several pages gives each an address of its own.
+        (self.ws.root / "research" / "02_quarter.md").write_text(note + f"\n\n## Sources\n\n- **S1.** Q3 report. {url}\n",
                                                                   encoding="utf-8")
         sourcedb.record_sources(self.ws, self.con)
         sourcedb.fetch(self.ws, self.con, get=lambda url: (200, "text/html", url, page, None), say=lambda _: None)
         sourcedb.check_figures(self.ws, self.con)
         return {text: (status, detail) for text, status, detail in
                 self.con.execute("SELECT number_text, status, detail FROM note_figures")}
+
+
+class Figures(OnAWorkspace):
+    """`figures` on a workspace whose note cites a quarterly report."""
 
     def test_the_right_number_for_the_wrong_period_is_said_so(self):
         found = self.check("## Nine months (S1)\n\n| Item | 9M 2025 | 9M 2024 |\n|---|---|---|\n| Revenue | 551.1 | 572.5 |")
@@ -194,9 +240,98 @@ class Figures(unittest.TestCase):
         found = self.check("## Results (S1)\n\n| Item | 2025 | 2024 |\n|---|---|---|\n| Revenue | 551.1 | 572.5 |", page=page)
         self.assertEqual(found, {"551.1": ("found", ""), "572.5": ("found", "")})
 
+    def test_an_annual_rate_to_a_month_is_that_months_rate(self):
+        page = b"<p>Consumer prices rose 3.4% in the year to October 2025, up from 3.1% in the year to September 2025.</p>"
+        found = self.check("## Prices (S1)\n\n- Headline CPI: 3.4% y/y in October 2025 (S1).\n"
+                           "- Headline CPI: 3.1% y/y in September 2025 (S1).", page=page)
+        self.assertEqual(found, {"3.4": ("found", ""), "3.1": ("found", "")})
+        found = self.check("## Prices (S1)\n\n- Headline CPI: 3.4% y/y in September 2025 (S1).", page=page)
+        self.assertEqual(found["3.4"], ("beside_another_period",
+                                        "beside year to Oct 2025 in the source where the note says Sep 2025 (length)"))
+        # A change over the year to a month is a change on the year, not on the month.
+        found = self.check("## Prices (S1)\n\n- CPI m/m: 3.4% in October 2025 (S1).", page=page)
+        self.assertEqual(found["3.4"][0], "beside_another_label")
+        self.assertIn("yoy where the note says mom", found["3.4"][1])
+
+    def test_a_bracketed_comparative_is_the_prior_year_of_a_note_titled_for_one_year(self):
+        # The line names no year, but the note's title does, and no heading in it names another (#53).
+        page = (b"<p>The total dividend for the year was 13.9p (2024: 13.2p). Net debt at year end was "
+                b"\xc2\xa3122.7m (2024: \xc2\xa3139.5m).</p>")
+        note = "# Northbridge: 2025 results\n\n## Results (S1)\n\n- Total dividend for the year: {}p (S1).\n- Net debt at year end: \u00a3{}m (S1)."
+        found = self.check(note.format("13.9", "122.7"), page=page)
+        self.assertEqual(found, {"13.9": ("found", ""), "122.7": ("found", "")})
+        found = self.check(note.format("13.2", "139.5"), page=page)
+        self.assertEqual({k: v[0] for k, v in found.items()}, {"13.2": "beside_another_period", "139.5": "beside_another_period"})
+        self.assertIn("beside 2024 in the source where the note says 2025 (year)", found["139.5"][1])
+
+    def test_a_figure_in_cents_is_read(self):
+        # "62 cents" is a whole number under 100, but no count or date: it's $0.62, or 62 as a source writes it (#57).
+        note = "## Dividend (S1)\n\n- The proposed dividend is {} per share (S1)."
+        dollars, cents = b"<p>A dividend of $0.62 per share.</p>", b"<p>A dividend of 62 cents a share.</p>"
+        self.assertEqual(self.check(note.format("62 cents"), dollars, "https://example.com/d.html")["62"][0], "found")
+        self.assertEqual(self.check(note.format("62\u00a2"), cents, "https://example.com/c.html")["62"][0], "found")
+        self.assertEqual(self.check(note.format("72 cents"), dollars, "https://example.com/d.html")["72"][0], "not_found")
+        self.assertEqual(self.check(note.format("62.5 cents"), b"<p>A dividend of $0.625 per share.</p>",
+                                    "https://example.com/e.html")["62.5"][0], "found")
+        # A per cent is no cent.
+        self.assertEqual(self.check(note.format("62 per cent"), dollars, "https://example.com/d.html"), {})
+
     def test_a_figure_whose_surroundings_cant_be_read_is_found_and_not_judged(self):
         found = self.check("- Something came to 551.1 (S1).", page=b"<p>A total of 551.1 was recorded.</p>")
         self.assertEqual(found["551.1"], ("found", ""))
+
+
+# Correct claims whose period `figures` can't read one way only: each must be found, never warned about or failed.
+# Each is (the note's text under its title, the page).
+FIGURES_ABSTAINS = {
+    "year to a month": ("## Prices (S1)\n\n- Headline CPI: 3.4% y/y in October 2025 (S1).",
+                        "<p>Consumer prices rose 3.4% in the year to October 2025.</p>"),
+    "12 months to": ("## Prices (S1)\n\n- CPI inflation: 3.8% in September 2025 (S1).",
+                     "<p>The CPI rose by 3.8% in the 12 months to September 2025.</p>"),
+    "year to a month, no year": ("## Prices (S1)\n\n- Core CPI: 2.9% y/y in October 2025 (S1).",
+                                 "<p>Core inflation was 2.9% in the year to October, unchanged from September.</p>"),
+    "year to a quarter": ("## Prices (S1)\n\n- CPI: 3.2% y/y in Q3 2025 (S1).",
+                          "<p>The CPI rose 3.2% in the twelve months to the September 2025 quarter.</p>"),
+    "year to March": ("## Results (S1)\n\n- Revenue growth in Q1 2025: 4.1% on the year (S1).",
+                      "<p>Revenue grew 4.1% in the year to March 2025.</p>"),
+    "opening balance": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Opening net debt for 2025: \u00a3139.5m (S1).",
+                        "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "start of the year": ("## Results (S1)\n\n- Net debt at the start of 2025: \u00a3139.5m (S1).",
+                          "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "a year earlier": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Net debt a year earlier: \u00a3139.5m (S1).",
+                       "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "from and to": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Net debt fell from \u00a3139.5m to \u00a3122.7m (S1).",
+                    "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "a month under a year's title": ("# Northbridge: full year 2025\n\n## Results (S1)\n\n- December sales: \u00a345.1m (S1).",
+                                     "<p>Sales were \u00a345.1m in December 2025.</p>"),
+    "another year's section": ("# Northbridge: 2025 results\n\n## 1. Results (S1)\n\n- Revenue: \u00a3642.8m (S1).\n\n"
+                               "## 2. The 2024 accounts (S1)\n\n### Debt\n\n- Net debt at year end: \u00a3139.5m (S1).",
+                               "<p>Revenue was \u00a3642.8m. Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "two years in the title": ("# Northbridge: 2024 and 2025\n\n## Results (S1)\n\n- Net debt at year end: \u00a3139.5m (S1).",
+                               "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "comparative table row": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n| Item | Value |\n|---|---|\n"
+                              "| Net debt, prior year end | 139.5 |",
+                              "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "a base year under a year's title": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Revenue: $812.4M (S1).",
+                                         "<p>Revenue of $812.4 million was 7% above 2024.</p>"),
+    "since a year under a year's title": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Cumulative investment: \u00a3450.0m (S1).",
+                                          "<p>Since 2021 we have invested \u00a3450.0m.</p>"),
+    "a later year's ambition": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Medium-term margin ambition: 12.5% (S1).",
+                                "<p>Our margin was 11.1% (2028 ambition: 12.5%).</p>"),
+    "cents in the source": ("## Dividend (S1)\n\n- Dividend: 62 cents per share (S1).",
+                            "<p>The board proposes a dividend of 62 cents per share (2024: 58 cents).</p>"),
+}
+
+
+class FiguresAbstain(OnAWorkspace):
+    """A correct claim whose period can't be read one way only is never warned about or failed by `figures`."""
+
+    def test_each_reading_that_could_go_two_ways_is_found(self):
+        for at, (name, (note, page)) in enumerate(FIGURES_ABSTAINS.items()):
+            with self.subTest(name):
+                found = self.check(note, f"<html><body>{page}</body></html>".encode(), f"https://example.com/abstain-{at}.html")
+                self.assertTrue(found)
+                self.assertEqual({text: status for text, (status, _) in found.items() if status != "found"}, {})
 
 
 if __name__ == "__main__":
