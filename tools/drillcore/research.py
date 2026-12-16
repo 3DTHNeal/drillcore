@@ -48,7 +48,7 @@ from assay.findings import Finding
 
 from . import arithmetic as arithmetic_check
 from . import citations as citation_check
-from . import cjk, formula, measures, pages, sections, waivers
+from . import cjk, formula, measures, pages, sections, sourcedb, waivers
 from . import quotes as quote_check
 from .measures import MONEY, unit_stated
 from .sourcedb import CJK, URL, NoteLine, doc_numbers, find_number, keys_by_note, note_files, note_lines, record_sources, table_headers, without_keys
@@ -73,8 +73,8 @@ VERDICT = {
     "exact": PASS, "not_in_source": FAIL, "quotes_a_non_source": NOT_JUDGED, "not_near_speaker": WARN,
     # quotations and numbers cited at a page or section
     "not_on_cited_page": FAIL, "not_in_cited_section": FAIL,
-    # arithmetic
-    "recomputes": PASS, "does_not_recompute": FAIL, "not_parsed": NOT_JUDGED,
+    # arithmetic, and a working on a row the notes don't mark as worked out, which isn't recomputed
+    "recomputes": PASS, "does_not_recompute": FAIL, "not_parsed": NOT_JUDGED, "not_recomputed": NOT_JUDGED,
     # numbers: a figure the source holds, and one it holds only away from every word the row describes it by
     "supported": PASS, "not_near_label": WARN,
     # numbers: a figure the source holds, but at a scale it contradicts, or only for another full year
@@ -91,8 +91,9 @@ REPORT = "research_checks.csv"
 # The checks that judge a line against the text of a source. When none of their results was judged, a run has shown
 # nothing about the notes, however few failures it counts.
 AGAINST_SOURCES = ("quotations", "numbers")
-# Statuses that aren't judged by the workspace's own say-so, so even a strict run leaves them be.
-DECLARED = frozenset({"quotes_a_non_source"})
+# Statuses that aren't judged by the workspace's own say-so, so even a strict run leaves them be: a quotation of what
+# it says isn't a source, and a working on a row the notes don't say was worked out, which is a notice only.
+DECLARED = frozenset({"quotes_a_non_source", "not_recomputed"})
 # Where a line ends in a source, with the blanks around it. A PDF's text wraps a sentence wherever its page did, and on
 # Windows ends each line with two characters, so "$31" at the end of one line and "million" at the start of the next
 # were read as 31 and a stray word. Read as one line end, they're the one figure the sentence wrote.
@@ -323,7 +324,7 @@ def quotations(ws: Workspace, lines: list[NoteLine], sources: Sources) -> Iterat
                      texts.get((quote.note_file, quote.line_no), ""))
 
 
-ARITHMETIC_STATUS = {"ok": "recomputes", "wrong": "does_not_recompute", "unparsed": "not_parsed"}
+ARITHMETIC_STATUS = {"ok": "recomputes", "wrong": "does_not_recompute", "unparsed": "not_parsed", "unmarked": "not_recomputed"}
 
 
 def arithmetic(workings: list[arithmetic_check.Result], lines: list[NoteLine]) -> Iterator[Result]:
@@ -601,6 +602,9 @@ def numbers(lines: list[NoteLine], sources: Sources, units: dict[tuple[str, int]
             continue
         if not line.keys:
             yield Result("numbers", line.note, line.line_no, "no_source_key", line.keys, "", "the row cites no source", line.text)
+            continue
+        if not any(sources.urls[line.note].get(key) for key in line.keys):
+            yield Result("numbers", line.note, line.line_no, "no_source_key", line.keys, "", sourcedb.no_address(line.keys), line.text)
             continue
         urls = sources.readable(line.note, line.keys)
         if not urls:

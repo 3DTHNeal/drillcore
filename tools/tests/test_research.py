@@ -119,6 +119,13 @@ class Lines(Checked):
         self.assertEqual(line("## 2. Worked out").kind, "heading")
         self.assertNotIn("|---|---|---|", [found.text for found in read])
 
+    def test_a_key_written_on_the_row_replaces_the_headings_even_with_no_address(self):
+        self.fetch()
+        read = [line for line in sourcedb.note_lines(self.ws, self.con) if line.note == "02_checks.md"]
+        row = next(found for found in read if found.text.startswith("- A key listed without an address"))
+        # S3 is listed without an address and S9 not listed at all; F370 isn't shaped like this note's keys.
+        self.assertEqual((row.keys, row.basis), (("S3", "S9"), "row"))
+
 
 class Citations(Checked):
     def cited(self, pages=None):
@@ -202,6 +209,75 @@ class Quotations(Checked):
         self.assertEqual(research.VERDICT["quotes_a_non_source"], research.NOT_JUDGED)
 
 
+OWN_KEYS = f"""# Own keys
+
+## Rivals (S1)
+
+- Rival revenue was $812.4M in 2025 (S3).
+- The rival's report says "Revenue fell in 2025" (S3).
+- Revenue was 551.1 in 2025 (S3, S1).
+- Another rival's revenue was $812.4M (S9).
+- In Q3 revenue was 551.1, as above.
+
+## Unaddressed (S3)
+
+- Revenue was $812.4M in 2025.
+
+## Sources
+
+- **S1.** Northbridge Robotics. 2026. *Annual Report 2025.* {ANNUAL}
+- **S3.** See the annual report.
+"""
+
+
+class OwnKeys(Checked):
+    """A key written on a row is the row's, in place of its heading's, even when that key has no address (#26)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.ws.root / "research" / "03_own.md").write_text(OWN_KEYS, encoding="utf-8")
+
+    def at(self, start):
+        return OWN_KEYS.splitlines().index(next(line for line in OWN_KEYS.splitlines() if line.startswith(start))) + 1
+
+    def own(self, check):
+        return [r for r in research.run(self.ws, self.con) if r.check == check and r.note == "03_own.md"]
+
+    def test_a_rows_figures_arent_judged_against_its_headings_source_when_its_own_has_no_address(self):
+        self.fetch()
+        found = {(r.line_no, r.status): r for r in self.own("numbers")}
+        self.assertEqual(sorted(found), [(self.at("- Rival revenue"), "no_source_key"), (self.at("- Revenue was 551.1"), "supported"),
+                                         (self.at("- Another rival"), "no_source_key"), (self.at("- In Q3"), "supported"),
+                                         (self.at("- Revenue was $812.4M"), "no_source_key")])
+        rival = found[(self.at("- Rival revenue"), "no_source_key")]
+        self.assertEqual(rival.keys, ("S3",))
+        self.assertEqual(rival.verdict, research.NOT_JUDGED)
+        self.assertIn("S3", rival.detail)
+        self.assertIn("no address", rival.detail)
+        self.assertIn("no address", found[(self.at("- Revenue was $812.4M"), "no_source_key")].detail)
+        self.assertEqual(found[(self.at("- Another rival"), "no_source_key")].keys, ("S9",))
+        self.assertEqual(found[(self.at("- In Q3"), "supported")].keys, ("S1",))  # A quarter isn't a key.
+        # The failure is the citation's alone.
+        failed = {(r.check, r.line_no) for r in research.run(self.ws, self.con) if r.note == "03_own.md" and r.verdict == research.FAIL}
+        self.assertEqual({check for check, _ in failed}, {"citations"})
+
+    def test_a_quotation_isnt_looked_for_in_the_headings_source_when_its_rows_key_has_no_address(self):
+        self.fetch()
+        quoted = [(r.line_no, r.status, r.keys) for r in self.own("quotations")]
+        self.assertEqual(quoted, [(self.at("- The rival's report"), "no_source_key", ("S3",))])
+        self.assertIn("no address", self.own("quotations")[0].detail)
+
+    def test_figures_says_so_too(self):
+        self.fetch()
+        sourcedb.check_figures(self.ws, self.con)
+        rows = self.con.execute("SELECT line_no, source_keys, key_basis, status, detail FROM note_figures"
+                                " WHERE note_file='03_own.md' AND number_text='812.4' ORDER BY line_no").fetchall()
+        self.assertEqual([row[:4] for row in rows], [(self.at("- Rival revenue"), "S3", "row", "no_source_key"),
+                                                     (self.at("- Another rival"), "S9", "row", "no_source_key"),
+                                                     (self.at("- Revenue was $812.4M"), "S3", "section", "no_source_key")])
+        self.assertIn("no address", rows[0][4])
+
+
 class Arithmetic(Checked):
     def test_worked_out_figures_recompute_from_their_inputs(self):
         found = {r.item: (r.status, r.detail) for r in self.results("arithmetic") if r.item}
@@ -214,6 +290,17 @@ class Arithmetic(Checked):
         self.assertNotIn("2022 + 2023 = 498.8 + 112.9", found)  # Labels added up aren't an equation.
         self.assertEqual(found["6.063 / 5.165 = +17.4%"], ("recomputes", "recomputes as a change: 17.3863%"))
         self.assertEqual(found["(551.1 - 572.5) / 572.5 = -3.7%"][0], "recomputes")  # From a Result and an Arithmetic column.
+
+    def test_a_working_on_a_row_not_marked_as_worked_out_is_said_to_be_not_recomputed_never_failed(self):
+        (self.ws.root / "research" / "03_unmarked.md").write_text(
+            "# Unmarked\n\n## Worked out\n\n- Growth: +6.9% (812.4 against 760.9).\n", encoding="utf-8")
+        self.fetch()
+        found = [r for r in research.run(self.ws, self.con) if r.check == "arithmetic" and r.note == "03_unmarked.md"]
+        self.assertEqual([(r.line_no, r.status, r.item, r.verdict) for r in found],
+                         [(5, "not_recomputed", "+6.9% (812.4 against 760.9)", research.NOT_JUDGED)])
+        self.assertIn("COMPUTED", found[0].detail)
+        # A notice, by the notes' own say-so, so even a strict run doesn't hold it open.
+        self.assertIn("not_recomputed", research.DECLARED)
 
     def test_worked_out_figures_whose_arithmetic_cant_be_read_are_reported_not_guessed(self):
         unread = [r.row_text for r in self.results("arithmetic") if r.status == "not_parsed"]
@@ -800,6 +887,13 @@ class Command(Checked):
             encoding="utf-8")
         out, err, code = self.run_here("check", "--strict")
         self.assertEqual(code, 0, out + err)
+
+    def test_check_counts_a_working_it_didnt_recompute_and_doesnt_fail_on_it_even_when_strict(self):
+        self.clean("- Revenue was 551.1 (551.1 against 572.5) (S1).\n")
+        self.fetch()
+        out, err, code = self.run_here("check", "--strict")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("arithmetic  1 not recomputed", out)
 
     def test_strict_can_be_the_workspaces_setting(self):
         self.clean(self.UNSOURCED)

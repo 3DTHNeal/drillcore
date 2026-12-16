@@ -25,7 +25,7 @@ from pathlib import Path
 from . import sourcedb
 from .drafts import read_draft
 from .overlap import draft_files, drafts_folder
-from .sourcedb import CJK, DOC_NUMBER, NUMBER, URL, find_number, keys_by_note, note_files, note_lines, record_sources, without_keys
+from .sourcedb import CJK, DOC_NUMBER, NUMBER, URL, find_number, keys_by_note, no_address, note_files, note_lines, record_sources, without_keys
 from .workspace import Workspace
 
 # How much of the source either side of a figure a passage shows, in characters.
@@ -230,6 +230,8 @@ class Tracer:
                                        "the row says it was worked out, not taken from a source; `arithmetic` checks its working"))
                 elif not line.keys:
                     found.append(Chain(line.note, line.line_no, line.text, (), (), "the row cites no source"))
+                elif not any(known.get(key) for key in line.keys):
+                    found.append(Chain(line.note, line.line_no, line.text, line.keys, (), no_address(line.keys)))
                 else:
                     addresses = tuple(self.store.address(key, url, figure) for key in line.keys for url in known.get(key, []))
                     found.append(Chain(line.note, line.line_no, line.text, line.keys, addresses, ""))

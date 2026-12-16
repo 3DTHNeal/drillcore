@@ -90,8 +90,8 @@ COMPUTED from the table above:
 - **S2.** Northbridge Robotics. 2026. "Order book update." https://example.com/northbridge/orders.html
 ```
 
-- A row cites a key by writing it, or inherits the keys named in its section's heading or the line leading into it.
-- Rows marked COMPUTED or derived are arithmetic. They aren't looked for in a source; their working is recomputed instead.
+- A row cites a key by writing it, or, when it writes none, inherits the keys named in its section's heading or the line leading into it. A key written on the row replaces the heading's, even one with no address.
+- Rows marked COMPUTED or derived are arithmetic. They aren't looked for in a source; their working is recomputed instead. A working on a row that isn't marked isn't recomputed, and `arithmetic` says so.
 - Write the working beside a worked-out figure, as `-3.7% (551.1 against 572.5)`, `70.8% (67.5 of 95.4)` or `$27.9M (= 95.4 - 67.5)`, or as an equation.
 - Give a page or section after a key, as `(S1 p.47)`, `(S1 pp.47-48)` or `(S1 §Note 12)`, and the checks hold the row's figures and quotations to it. A page is counted from the front of a PDF or read as the number printed on it; a section is found by the line that starts with its heading.
 - Say what a figure measures where a reader would: a table's column headings (`Q3 2025`, `9M 2025`, `FY2025`) and row labels, or a period in the sentence. `figures` reads them to tell the right number for the wrong period or line from the right one.

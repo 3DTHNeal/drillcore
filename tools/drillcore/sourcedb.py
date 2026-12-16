@@ -1086,6 +1086,55 @@ def keys_by_note(con: sqlite3.Connection, names: list[str], borrows: dict[str, s
     return {name: {**own.get(borrows.get(name, ""), {}), **own[name]} for name in names}
 
 
+# The letters of the key the usual `- **S1.**` gives. A word shaped like a key with these letters is read as one.
+USUAL_LETTERS = "S"
+KEY_LETTERS = re.compile(r"[A-Z]+")
+
+
+def key_letters(key: str) -> str:
+    """A key's letters: "S" of S12, "AR" of AR3."""
+    match = KEY_LETTERS.match(key)
+    return match.group(0) if match else ""
+
+
+def key_families(paths: list[Path], borrows: dict[str, str]) -> dict[str, frozenset[str]]:
+    """For each note, the letters a word shaped like a key must have to be read as a key it cites: "S", the usual
+    letter, and those of each key a Sources list it can use names, its own or the one note it borrows from. A note with
+    no list to use can only be citing another note's keys, so for it the letters of every key the notes define count.
+    So "Q3" is a quarter and "F370" a printer, unless a list the note can use has keys in Q or F."""
+    defined = {path.name: {match.group(1) for line in path.read_text(encoding="utf-8").splitlines()
+                           if (match := KEY_LINE.match(line))} for path in paths}
+    every = frozenset(key_letters(key) for keys in defined.values() for key in keys)
+    families: dict[str, frozenset[str]] = {}
+    for name, own in defined.items():
+        usable = own | defined.get(borrows.get(name, ""), set())
+        families[name] = frozenset({USUAL_LETTERS}) | (frozenset(key_letters(key) for key in usable) if usable else every)
+    return families
+
+
+def cited_keys(ws: Workspace, con: sqlite3.Connection) -> dict[str, dict[str, list[str]]]:
+    """For each note, every key it cites, with the URLs behind it: those `keys_by_note` gives, and each other word the
+    note writes that reads as a key (`key_families`), behind which there's no URL. A key with no address is still the
+    key a line cites, so the line's figures and quotations are judged by it, which is to say not at all, rather than by
+    a source its heading names: the citation is what fails. Web addresses aren't read for keys."""
+    paths = note_files(ws)
+    borrows = ws.config().get("notes", {}).get("borrows", {})
+    addressed = keys_by_note(con, [path.name for path in paths], borrows)
+    families = key_families(paths, borrows)
+    found: dict[str, dict[str, list[str]]] = {}
+    for path in paths:
+        written = KEY_TOKEN.findall(URL.sub(" ", path.read_text(encoding="utf-8")))
+        found[path.name] = {**{key: [] for key in written if key_letters(key) in families[path.name]}, **addressed[path.name]}
+    return found
+
+
+def no_address(keys: tuple[str, ...]) -> str:
+    """Why a line that cites only keys with no address isn't judged against a source."""
+    one = len(keys) == 1
+    return (f"{' and '.join(keys)}, the key{'' if one else 's'} it cites, {'has' if one else 'have'} no address, so "
+            "there's no source to judge it against; the citation is what fails")
+
+
 def without_keys(row: str, known: dict[str, list[str]]) -> str:
     """A row with its source keys and their pinpoints blanked out, so the digits in "S11" or "S1 p.147" aren't read as
     a figure."""
@@ -1106,7 +1155,8 @@ class NoteLine:
     kind: str
     # "notes", or "sources" and "gaps" under a Sources or a Gaps and cautions heading.
     section: str
-    # The keys the line cites: its own, or when it names none, those its heading or the prose above it named.
+    # The keys the line cites: its own, with an address or without, or when it names none, those its heading or the
+    # prose above it named.
     keys: tuple[str, ...]
     # "row" when the keys are the line's own, "section" when they're inherited.
     basis: str
@@ -1119,10 +1169,10 @@ class NoteLine:
 
 
 def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
-    """Every line of every note that holds anything, with the keys it cites. A key counts only when the note, or the
-    one note it borrows from, defines it."""
+    """Every line of every note that holds anything, with the keys it cites, as `cited_keys` reads them: a key the
+    line writes is its own, with or without an address, and replaces those of its heading."""
     paths = note_files(ws)
-    usable = keys_by_note(con, [path.name for path in paths], ws.config().get("notes", {}).get("borrows", {}))
+    usable = cited_keys(ws, con)
     for path in paths:
         urls_by_key = usable[path.name]
         section_keys: list[str] = []
@@ -1280,6 +1330,8 @@ def check_figures(ws: Workspace, con: sqlite3.Connection) -> dict[tuple[str, str
                 found = Located("computed_not_checked")
             elif not line.keys:
                 found = Located("no_source_key")
+            elif not any(urls_by_key.get(key) for key in line.keys):
+                found = Located("no_source_key", detail=no_address(line.keys))
             elif not have:
                 found = Located("source_text_unavailable")
             else:

@@ -37,7 +37,7 @@ from dataclasses import dataclass, replace
 from assay import text as assay_text
 
 from . import pages, waivers
-from .sourcedb import KEY_TOKEN, NOT_NOTES, URL, keys_by_note, note_files, table_headers
+from .sourcedb import KEY_TOKEN, NOT_NOTES, URL, cited_keys, no_address, note_files, table_headers
 from .workspace import Workspace
 
 SCHEMA = """
@@ -445,7 +445,7 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> list[Quote]:
                        detail=f"in {url}, but not at {pin.where}" + (f": {why}" if why else ""))
 
     paths = note_files(ws)
-    usable = keys_by_note(con, [path.name for path in paths], ws.config().get("notes", {}).get("borrows", {}))
+    usable = cited_keys(ws, con)
     elsewhere = not_sources(ws)
     results: list[Quote] = []
     for path in paths:
@@ -458,6 +458,8 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> list[Quote]:
             parts = pieces(quote.text)
             if not quote.keys:
                 quote = replace(quote, status="no_source", detail="the line cites no source")
+            elif not any(urls_by_key.get(key) for key in quote.keys):
+                quote = replace(quote, status="no_source", detail=no_address(quote.keys))
             elif not texts:
                 quote = replace(quote, status="no_text", detail="no text was fetched for the sources it cites")
             else:
