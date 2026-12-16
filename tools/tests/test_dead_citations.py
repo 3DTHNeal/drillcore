@@ -68,11 +68,11 @@ class Dead(unittest.TestCase):
             return sourcedb.fetch(self.ws, self.con, retry_failed=retry, get=get, say=self.said.append)
 
     def write_entry(self, entry):
-        """Put `entry` in the place of ORDERS's Sources entry, on the same line."""
+        """Put `entry` in the place of ORDERS's Sources entry, the note's last, on the same line and any after it."""
         note = self.root / "research" / "01_northbridge.md"
         lines = note.read_text(encoding="utf-8").splitlines(keepends=True)
         self.assertTrue(lines[26].startswith("- **S2.**"), lines[26])
-        lines[26] = entry + "\n"
+        lines[26:] = [entry + "\n"]
         note.write_text("".join(lines), encoding="utf-8")
 
     def orders(self):
@@ -201,6 +201,9 @@ class Confirmed(Dead):
         self.fetch(FIRST, (404, "HTTP 404"))
         self.fetch(SOON, (404, "HTTP 404"))
         self.assertEqual(self.orders().status, "fetch_failed")
+        # The hour is counted from the first failure, and that's the time said.
+        self.assertIn(f"answered HTTP 404 when fetched at {FIRST}, and again at {SOON}. If a fetch at or after "
+                      "2026-12-01T10:00:00Z finds the same", self.orders().detail)
 
     def test_a_failure_of_another_kind_between_starts_the_count_again(self):
         self.fetch(FIRST, (404, "HTTP 404"))
@@ -314,6 +317,29 @@ class Archived(Dead):
                 self.fetch(LATER, (404, "HTTP 404"), pages={ARCHIVED: answer})
                 gone = [r for r in research.run(self.ws, self.con) if r.check == "citations" and r.verdict == research.FAIL]
                 self.assertEqual(gone, [])
+
+    def test_an_archived_copy_on_the_entrys_next_line_or_a_line_of_its_own_counts(self):
+        held = (200, None, b"Order book $95.4M, of which $67.5M falls due within a year")
+        plain = '- **S2.** Northbridge Robotics. 2026. "Order book update." ' + ORDERS
+        for written in (f"{plain}\n  Archived copy: {ARCHIVED}", f"{plain}\n    - archived: {ARCHIVED}",
+                        f"{plain}\n- **S2.** archived: {ARCHIVED}"):
+            with self.subTest(written=written):
+                self.write_entry(written)
+                self.fetch(FIRST, (404, "HTTP 404"), pages={ARCHIVED: held})
+                self.fetch(LATER, (404, "HTTP 404"), pages={ARCHIVED: held})
+                found = [r for r in research.run(self.ws, self.con) if r.check == "citations" and r.item == "S2"
+                         and r.status not in ("resolves", "unresolved")]
+                self.assertEqual([(r.line_no, r.status) for r in found], [(27, "fetch_failed")])
+                self.assertIn(ARCHIVED, found[0].detail)
+                # The entry gives an address, on its next line.
+                self.assertFalse([f for f in citations.check(self.ws, self.con) if f.kind == "no_url"])
+
+    def test_a_line_after_the_entry_that_isnt_part_of_it_gives_it_no_address(self):
+        held = (200, None, b"Order book $95.4M")
+        self.write_entry('- **S2.** Northbridge Robotics. 2026. "Order book update." ' + ORDERS + "\n\nSee also " + ARCHIVED)
+        self.fetch(FIRST, (404, "HTTP 404"), pages={ARCHIVED: held})
+        self.fetch(LATER, (404, "HTTP 404"), pages={ARCHIVED: held})
+        self.assertEqual(self.orders().status, "source_gone")
 
     def test_a_key_every_address_of_which_is_gone_fails(self):
         self.fetch(FIRST, (404, "HTTP 404"), pages={ARCHIVED: (404, "HTTP 404", b"")})
@@ -527,6 +553,35 @@ class OldDatabases(Dead):
         # the 404 counts once, from when it was seen.
         self.assertEqual(self.orders().status, "fetch_failed")
         self.assertIn("2026-12-01T13:00:00Z", self.orders().detail)
+
+    def test_a_fetches_table_with_two_more_columns_is_brought_back_to_nine(self):
+        # A build between two releases kept a failure's kind and since when on `fetches` itself, as two more columns,
+        # where a nine-value insert, as an older version or Pyrite's mirror writes, fails.
+        self.con.close()
+        self.ws.database_path.unlink()
+        with sqlite3.connect(self.ws.database_path) as wide:
+            wide.execute("CREATE TABLE fetches (url TEXT PRIMARY KEY, final_url TEXT, http_status INTEGER, content_type TEXT,"
+                         " bytes INTEGER, sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT, error_kind TEXT, failed_since TEXT)")
+            wide.execute("INSERT INTO fetches VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (ORDERS, ORDERS, 404, "", 0, None, None, SOON, "HTTP 404", "gone", FIRST))
+            wide.execute("INSERT INTO fetches VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (ANNUAL, ANNUAL, 200, "text/html", 10, "abc", "data/raw/a.html", FIRST, None, None, None))
+        wide.close()
+        self.con = sourcedb.connect(self.ws)
+        self.addCleanup(self.con.close)
+        self.assertEqual([row[1] for row in self.con.execute("PRAGMA table_info(fetches)")],
+                         ["url", "final_url", "http_status", "content_type", "bytes", "sha256", "raw_path", "fetched_at", "error"])
+        self.assertEqual(self.con.execute("SELECT url, http_status, fetched_at FROM fetches ORDER BY url").fetchall(),
+                         [(ANNUAL, 200, FIRST), (ORDERS, 404, SOON)])
+        # The kind and the time it was recorded with are kept, so the first 404 still counts from FIRST.
+        self.assertEqual(sourcedb.failure(self.con, ORDERS), ("gone", FIRST, SOON))
+        self.con.execute("INSERT OR REPLACE INTO fetches VALUES (?,?,?,?,?,?,?,?,?)",
+                         (ORDERS, ORDERS, 404, "", 0, None, None, SOON, "HTTP 404"))
+        # Opened again, nothing changes.
+        self.con.close()
+        self.con = sourcedb.connect(self.ws)
+        self.addCleanup(self.con.close)
+        self.assertEqual(sourcedb.failure(self.con, ORDERS), ("gone", FIRST, SOON))
 
     def test_an_old_failure_of_unknown_kind_is_never_taken_for_a_missing_host(self):
         self.fetch(FIRST, (None, "URLError: <urlopen error [Errno -2] Name or service not known>"))

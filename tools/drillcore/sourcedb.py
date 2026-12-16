@@ -52,6 +52,13 @@ TIMEOUT = 60
 # What `fetch` returns for one URL: status, content type, final URL, body, error.
 Response = tuple[int | None, str, str, bytes, str | None]
 
+# A fetch, as nine columns: what an older version, and Pyrite's mirror of this one, write a fetch as, by position.
+FETCH_COLUMNS = ("url", "final_url", "http_status", "content_type", "bytes", "sha256", "raw_path", "fetched_at", "error")
+FETCHES = """CREATE TABLE IF NOT EXISTS fetches (
+    url TEXT PRIMARY KEY, final_url TEXT, http_status INTEGER, content_type TEXT, bytes INTEGER,
+    sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT
+);"""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY,
@@ -63,10 +70,7 @@ CREATE TABLE IF NOT EXISTS sources (
     citation TEXT,
     UNIQUE(note_file, source_key, url)
 );
-CREATE TABLE IF NOT EXISTS fetches (
-    url TEXT PRIMARY KEY, final_url TEXT, http_status INTEGER, content_type TEXT, bytes INTEGER,
-    sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT
-);
+{FETCHES}
 -- What an address's last fetch came to when it failed. A table of its own, so `fetches` keeps the nine columns an older
 -- version, or Pyrite's mirror of this one, writes a fetch as. A row stands only for the fetch made at its fetched_at:
 -- once a fetch it didn't see replaces that one, the row says nothing (`failure`).
@@ -122,7 +126,7 @@ CREATE TABLE IF NOT EXISTS xbrl_claims (
     scale REAL, tolerance REAL, status TEXT, found_value REAL,
     found_concept TEXT, found_form TEXT, found_filed TEXT, detail TEXT
 );
-"""
+""".replace("{FETCHES}", FETCHES)
 
 # Columns added to a table after a workspace may have made it, as (table, column). `connect` adds any that's missing.
 ADDED_COLUMNS = (("note_figures", "detail"),)
@@ -182,7 +186,36 @@ def connect(ws: Workspace) -> sqlite3.Connection:
     for table, column in ADDED_COLUMNS:
         if column not in {row[1] for row in con.execute(f"PRAGMA table_info({table})")}:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+    narrow_fetches(con)
     return con
+
+
+def narrow_fetches(con: sqlite3.Connection) -> None:
+    """Bring a `fetches` table with more columns than its nine back to them. A build between releases kept a failure's
+    kind and since when on `fetches` itself, as `error_kind` and `failed_since`, and there a nine-value insert, as an
+    older version or Pyrite's mirror writes a fetch, fails. Each kind they recorded is kept in `fetch_failures`, for the
+    fetch it was recorded with, and the table is made again with its nine columns and every row."""
+    columns = [row[1] for row in con.execute("PRAGMA table_info(fetches)")]
+    extra = set(columns) - set(FETCH_COLUMNS)
+    # Only those two are taken out: a column of any other making is left alone, with what it holds.
+    if not extra or not extra <= {"error_kind", "failed_since"} or not set(FETCH_COLUMNS) <= set(columns):
+        return
+    listed = ", ".join(FETCH_COLUMNS)
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        if "error_kind" in extra:
+            since = "COALESCE(failed_since, fetched_at)" if "failed_since" in extra else "fetched_at"
+            con.execute(f"INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) SELECT url, error_kind, {since},"
+                        " fetched_at FROM fetches WHERE error_kind IS NOT NULL")
+        con.execute("DROP TABLE IF EXISTS fetches_nine")
+        con.execute(FETCHES.replace("fetches (", "fetches_nine (", 1))
+        con.execute(f"INSERT INTO fetches_nine({listed}) SELECT {listed} FROM fetches")
+        con.execute("DROP TABLE fetches")
+        con.execute("ALTER TABLE fetches_nine RENAME TO fetches")
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
 
 
 def clean_url(url: str) -> str:
@@ -245,7 +278,16 @@ def record_sources(ws: Workspace, con: sqlite3.Connection) -> int:
     insert = ("INSERT OR IGNORE INTO sources(note_file, source_key, url, origin, line_no, citation)"
               " VALUES (?,?,?,?,?,?)")
     for path in note_files(ws):
+        # The Sources entry a line goes on with, as (its key, its line number, its indent): a line indented past an entry's
+        # bullet, as "  Archived copy: https://..." under "- **S2.** ...", is part of it, and gives its key an address.
+        entry: tuple[str, int, int] | None = None
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            listed = KEY_LINE.match(line)
+            indent = len(line) - len(line.lstrip())
+            if listed:
+                entry = (listed.group(1), number, indent)
+            elif line.strip() and (entry is None or indent <= entry[2]):
+                entry = None
             web = [(m.start(), m.end(), clean_url(m.group(0))) for m in URL.finditer(line)]
             # A `file:` inside a web address, as in ?doc=file:annual.pdf, is part of that address, not a local file.
             local = [(m.start(), m.end(), clean_url(m.group(0))) for m in FILE_ADDRESS.finditer(line)
@@ -253,12 +295,11 @@ def record_sources(ws: Workspace, con: sqlite3.Connection) -> int:
             spans = sorted(web + local)
             if not spans:
                 continue
-            listed = KEY_LINE.match(line)
-            key = listed.group(1) if listed else None
+            key, at = (entry[0], entry[1]) if entry else (None, number)
             citation = line.strip()[:1200]
             for _, _, url in spans:
                 if not url.endswith("..."):
-                    con.execute(insert, (path.name, key, url, "cited", number, citation))
+                    con.execute(insert, (path.name, key, url, "cited", at, citation))
             # A filing's XBRL note pages, written as "R18" or ".../R18.htm" after the filing's address.
             bases = [(m.start(), m.group(0)) for m in SEC_FOLDER.finditer(line)]
             if not (key and bases):
@@ -268,7 +309,7 @@ def record_sources(ws: Workspace, con: sqlite3.Connection) -> int:
                     continue
                 before = [base for position, base in bases if position < page.start()]
                 base = before[-1] if before else bases[0][1]
-                con.execute(insert, (path.name, key, f"{base}R{page.group(1)}.htm", "r_page", number, citation))
+                con.execute(insert, (path.name, key, f"{base}R{page.group(1)}.htm", "r_page", at, citation))
     con.commit()
     return int(con.execute("SELECT COUNT(DISTINCT url) FROM sources").fetchone()[0])
 

@@ -24,8 +24,10 @@ not judged. A page whose text was gathered by hand is no failure at all.
 
 Only an address read exactly as the note writes it is held to being there (`as_written`): not one this read out of a
 note's words, as a filing's note page from "R18", nor one changed on the way, as a viewer's address read as the file's,
-or cut where a parenthesis it opens can't be closed. And a key is dead only when every address its entry gives is: one
-whose original is gone but whose archived copy, written beside it, has text, or may yet, still stands (`examine`).
+or cut where a parenthesis it opens can't be closed. And a key is dead only when every address its entries give is: one
+whose original is gone but whose archived copy has text, or may yet, still stands (`examine`), whether the copy is
+written beside it, on an indented line that goes on with its entry ("  Archived copy: https://..."), or in another
+entry for the same key.
 """
 import argparse
 import re
@@ -123,7 +125,7 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
             return ("error", "source_gone", f"{gone_said(url, kind, status, since, at)}: nothing is at this address. Correct "
                     "the address or cite another source. If the page opens in a browser, the site is turning this tool "
                     f"away: gather its text by hand and run `{identity.SLUG} import-text`.")
-        return ("error", "fetch_failed", f"{gone_said(url, kind, status, None, at)}. If a fetch at or after "
+        return ("error", "fetch_failed", f"{gone_said(url, kind, status, since, at)}. If a fetch at or after "
                 f"{sourcedb.confirm_by(since, at)} finds the same, nothing is at this address and its citation fails: "
                 f"run `{identity.SLUG} fetch --retry-failed` then.")
     return ("error", "fetch_failed", f"{url} failed when last fetched ({said}). Run `{identity.SLUG} fetch --retry-failed` to "
@@ -131,10 +133,10 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
 
 
 def gone_said(url: str, kind: str | None, status: int | None, since: str | None, at: str | None) -> str:
-    """How an address was found missing, as "... answered HTTP 404 when fetched at A, and again at B", or without the
-    second time when `since` is None."""
+    """How an address was found missing, as "... answered HTTP 404 when fetched at A, and again at B": first when it
+    first failed so, `since`, and then when it last did, `at`, if that was another fetch."""
     answered = "named a host that didn't exist" if kind == "no_such_host" else f"answered HTTP {status}"
-    return f"{url} {answered} when fetched at {since or at}" + (f", and again at {at}" if since else "")
+    return f"{url} {answered} when fetched at {since or at}" + (f", and again at {at}" if since and at and since != at else "")
 
 
 def as_written(con: sqlite3.Connection, url: str) -> bool:
@@ -275,9 +277,10 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
         problems = {url: url_problem(ws, con, url) for url, *_ in given}
         for url, line, key, _ in given:
             problem = problems[url]
-            # A key is dead only when every address its entry gives is: an archived copy beside a gone original, with
-            # text or not yet found gone itself, keeps it standing.
-            entry = {other: origin for other, at, also, origin in given if (at, also) == (line, key) and other != url}
+            # A key is dead only when every address its entries give is: an archived copy beside a gone original, on its
+            # line, the lines that go on with it or another entry for the key, with text or not yet found gone itself,
+            # keeps it standing.
+            entry = {other: origin for other, _, also, origin in given if also == key and other != url}
             instead = [other for other in entry if standing(problems, entry, other)]
             if problem and problem[1] == "source_gone" and instead:
                 held = [other for other in instead if problems[other] is None]
