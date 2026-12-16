@@ -265,6 +265,10 @@ def cmd_claims(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.
     return 1 if con.execute("SELECT 1 FROM xbrl_claims WHERE status = 'MISMATCH'").fetchone() else 0
 
 
+# The most cited sources with no text held that `check` lists; `citations` lists every one.
+UNREAD_SHOWN = 10
+
+
 def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
     results = research.run(ws, con)
     counts = research.tally(results)
@@ -319,9 +323,22 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
     judged = len(against) - sum(unjudged.values())
     # Quotations are judged as well as figures, so a reader who sees only "judged" would call them all figures.
     quoted = sum(r.check == "quotations" and r.verdict != research.NOT_JUDGED for r in against)
+    # And the lines that gave the checks nothing to judge, such as prose, which a reader must hold to its sources. They
+    # count lines, not results, so they stand apart from the results not judged, whose total a run keeps.
+    bare = research.nothing_judged(list(sourcedb.note_lines(ws, con)), results)
     print(f"held to a source: {judged} judged" + (f" ({plural(quoted, 'quotation')}, {plural(judged - quoted, 'check')} of "
                                                    "figures)" if judged else "")
-          + (", not judged: " + ", ".join(f"{n} {said(status)}" for status, n in sorted(unjudged.items())) if unjudged else ""))
+          + (", not judged: " + ", ".join(f"{n} {said(status)}" for status, n in sorted(unjudged.items())) if unjudged else "")
+          + (f"; {plural(bare, 'line')} with nothing the checks judge against a source" if bare else ""))
+    # Each cited source with no text held, and what to do about it: what's waiting on it can't be judged until then.
+    unread = research.unread_sources(ws, con)
+    if unread:
+        print(f"No text is held for {plural(len(unread), 'cited source')}, so nothing that cites only "
+              f"{'it' if len(unread) == 1 else 'them'} was judged:")
+        for _, kind, message in unread[:UNREAD_SHOWN]:
+            print(f"  {said(kind)}: {sourcedb.shown(message)}")
+        if len(unread) > UNREAD_SHOWN:
+            print(f"  and {len(unread) - UNREAD_SHOWN} more: `{identity.SLUG} citations` lists each")
     # Kept for `proof`, which holds a draft's account of this run to it (`record`), with what the counts are made of.
     record.keep(con, ws, "check", record.counts(judged, Counter((r.verdict, r.status) for r in results)) | record.parts(results))
     print(f"{len(failed)} failed" + (f", {waived} waived" if waived else "") + (f", {plural(warned, 'warning')}" if warned else "")
@@ -333,8 +350,24 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
               f"files, or name another folder with [notes] folder in {ws.config_path}.", file=sys.stderr)
         return 1
     if not judged:
-        print(f"Nothing in the notes was judged against a source, so this run shows nothing about them. Cite a source on "
-              f"each row, then run `{identity.SLUG} fetch`.", file=sys.stderr)
+        # What to do follows what kept each line from being judged, as the counts above give it.
+        advice = []
+        if unjudged["source_text_unavailable"] or unjudged["input_not_judged"]:
+            gone = any(r.status == "source_gone" and r.verdict == research.FAIL for r in results)
+            advice.append("What cites a source waits on its text: each cited source with none is listed above, with what to "
+                          "do about it." if unread else "What cites a source waits on its text, and nothing is at the "
+                          "addresses its sources give: each failure above says so." if gone else
+                          f"What cites a source waits on its text: `{identity.SLUG} citations` says what stands between each "
+                          "source and its text.")
+        if unjudged["no_source_key"]:
+            uncited = unjudged["no_source_key"]
+            advice.append(f"{uncited} cite{'s' if uncited == 1 else ''} no source: cite one on each row with a figure and "
+                          "for each quotation.")
+        if not advice:
+            advice.append("The notes hold no figure in a row and no quotation for the checks to judge against a source"
+                          + (", so each line is for a reader to hold to its sources." if bare else "."))
+        print("Nothing in the notes was judged against a source, so this run shows nothing about them. " + " ".join(advice),
+              file=sys.stderr)
         return 1
     if strict and (warned or left_open):
         print(f"Strict: {plural(warned, 'warning')} and {len(left_open)} not judged. Each must pass, or be accepted in "

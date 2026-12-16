@@ -3,7 +3,8 @@ compare the notes with them.
 
 - `record_sources` reads the notes and records every URL they cite, with the source key that cites it.
 - `fetch` downloads each cited URL once, keeps the raw bytes, and extracts the text. A JSON body is kept, and read as
-  text only when the workspace lists its address under `[sources] read_json` (see `json_text`).
+  text only when the workspace lists its address under `[sources] read_json` (see `json_text`). A failure is kept with
+  its kind and since when the address has failed so (`failure_kind`, `confirmed_dead`).
 - `import_file` keeps a local file with no public address, named in a Sources entry as `file:deck.pdf`, the same way.
 - `load_sec` loads the SEC's structured facts and filing lists for the companies the workspace names.
 - `check_figures` looks for each number in the notes in the text of the source its row cites.
@@ -35,7 +36,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -63,7 +64,9 @@ CREATE TABLE IF NOT EXISTS sources (
 );
 CREATE TABLE IF NOT EXISTS fetches (
     url TEXT PRIMARY KEY, final_url TEXT, http_status INTEGER, content_type TEXT, bytes INTEGER,
-    sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT
+    sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT,
+    error_kind TEXT,               -- a failure's kind (`failure_kind`): gone | no_such_host | refused | failed
+    failed_since TEXT              -- when the address first failed so, unbroken by any other answer
 );
 CREATE TABLE IF NOT EXISTS local_files (
     address TEXT PRIMARY KEY,      -- file:deck.pdf, as a Sources entry names it
@@ -114,7 +117,7 @@ CREATE TABLE IF NOT EXISTS xbrl_claims (
 """
 
 # Columns added to a table after a workspace may have made it, as (table, column). `connect` adds any that's missing.
-ADDED_COLUMNS = (("note_figures", "detail"),)
+ADDED_COLUMNS = (("note_figures", "detail"), ("fetches", "error_kind"), ("fetches", "failed_since"))
 URL = re.compile(r"https?://[^\s)>\"`\]]+")
 # A file with no public address, such as a PDF from a data room or an email, named in a Sources entry as `file:deck.pdf`.
 # Its bytes come from `drillcore import-file`, never from a fetch.
@@ -323,7 +326,96 @@ def http_get(url: str) -> Response:
     except urllib.error.HTTPError as refused:
         return refused.code, refused.headers.get("Content-Type", "") if refused.headers else "", url, b"", f"HTTP {refused.code}"
     except (OSError, ValueError) as failed:  # timeouts, DNS, TLS, resets, a malformed address
-        return None, "", url, b"", f"{type(failed).__name__}: {failed}"
+        missing = NO_SUCH_HOST if no_such_host(failed) else ""
+        return None, "", url, b"", f"{missing}{type(failed).__name__}: {failed}"
+
+
+# ---------------------------------------------------------------- what a failed fetch came to
+
+# Answers that say nothing is at an address.
+GONE = (404, 410)
+# How a failed fetch's error starts when the name server said the host doesn't exist, as against a lookup that failed
+# for now, which says nothing about the host.
+NO_SUCH_HOST = "no such host: "
+# The kinds of failure that say an address is dead, once a later fetch confirms it (`confirmed_dead`).
+DEAD = ("gone", "no_such_host")
+# How long after an address first failed so a fetch must fail the same way to confirm it. A page can be missing for a
+# moment while a site is rebuilt, and a name server can be wrong for one.
+CONFIRM_AFTER = timedelta(hours=1)
+
+
+def no_such_host(failed: BaseException) -> bool:
+    """Whether a fetch failed because the name server said its host doesn't exist. A lookup that failed for now, or any
+    other failure, isn't that."""
+    reason = getattr(failed, "reason", failed)
+    nonexistent = getattr(socket, "EAI_NONAME", None)
+    return isinstance(reason, socket.gaierror) and nonexistent is not None and reason.errno == nonexistent
+
+
+def failure_kind(status: int | None, error: str | None) -> str:
+    """What a failed fetch came to: "gone" for a 404 or 410, "refused" when the site refused the client (`REFUSED`),
+    "no_such_host" when `http_get` was told the host doesn't exist, and "failed" for anything else, such as a timeout,
+    a server error, a lookup that failed for now or an empty body."""
+    if status in GONE:
+        return "gone"
+    if status in REFUSED:
+        return "refused"
+    if status is None and (error or "").startswith(NO_SUCH_HOST):
+        return "no_such_host"
+    return "failed"
+
+
+def dns_works(con: sqlite3.Connection, host: str) -> bool:
+    """Whether host names resolve at all just now: whether the host of another address fetched before still does.
+    Offline, some systems answer every lookup as though the name didn't exist, so a host is taken to be missing only
+    while this holds. Only names are looked up; nothing is fetched."""
+    tried: set[str] = set()
+    for (url,) in con.execute("SELECT url FROM fetches WHERE http_status = 200 AND url LIKE 'http%' ORDER BY fetched_at DESC"):
+        other = urllib.parse.urlparse(url).hostname
+        if not other or other == host or other in tried:
+            continue
+        tried.add(other)
+        try:
+            socket.getaddrinfo(other, None)
+            return True
+        except (OSError, UnicodeError):
+            if len(tried) >= 3:
+                break
+    return False
+
+
+def failing_since(con: sqlite3.Connection, url: str, kind: str, at: str) -> str:
+    """Since when an address has failed as `kind`, now that a fetch at `at` failed so: since the first of an unbroken
+    run of failures of that kind, or `at`. A failure recorded before kinds were, a 404 or a refusal, has its kind read
+    from its status."""
+    row = con.execute("SELECT http_status, error, error_kind, failed_since, fetched_at FROM fetches WHERE url=?", (url,)).fetchone()
+    if row is None:
+        return at
+    status, error, before, since, fetched_at = row
+    if before is None and (status in GONE or status in REFUSED):
+        before = failure_kind(status, error)
+    return str(since or fetched_at or at) if before == kind else at
+
+
+def moment(at: str | None) -> datetime | None:
+    """A time as the database writes it, or None when it can't be read."""
+    try:
+        return datetime.strptime(at or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def confirmed_dead(kind: str | None, since: str | None, at: str | None) -> bool:
+    """Whether a failure says its address is dead: a 404 or 410, or no such host, answered again by a fetch at least
+    `CONFIRM_AFTER` after the first. Anything less, a failure of unknown kind included, says nothing."""
+    first, last = moment(since), moment(at)
+    return kind in DEAD and first is not None and last is not None and last - first >= CONFIRM_AFTER
+
+
+def confirm_by(since: str | None, at: str | None) -> str:
+    """When a fetch that fails the same way would confirm a failure first seen at `since` (or `at`)."""
+    first = moment(since) or moment(at)
+    return (first + CONFIRM_AFTER).strftime("%Y-%m-%dT%H:%M:%SZ") if first else "an hour from now"
 
 
 def guess_ext(content_type: str, body: bytes) -> str:
@@ -694,6 +786,8 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
     queue = [row[0] for row in con.execute("SELECT DISTINCT url FROM sources ORDER BY id")]
     seen: set[str] = set()
     counts = {"ok": 0, "failed": 0, "skipped": 0}
+    # Whether host names resolve at all, asked once a run and only when a host is said not to exist.
+    resolving: bool | None = None
     position = 0
     while position < len(queue):
         url = queue[position]
@@ -731,8 +825,16 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                     queue.append(document)
         else:
             counts["failed"] += 1
-        con.execute("INSERT OR REPLACE INTO fetches VALUES (?,?,?,?,?,?,?,?,?)",
-                    (url, final, status, content_type, len(body), digest, raw_path, now(), error))
+        at, kind, since = now(), None, None
+        if not (status == 200 and body):
+            kind = failure_kind(status, error)
+            if kind == "no_such_host":
+                resolving = dns_works(con, urllib.parse.urlparse(url).hostname or "") if resolving is None else resolving
+                kind = kind if resolving else "failed"
+            since = failing_since(con, url, kind, at)
+        con.execute("INSERT OR REPLACE INTO fetches(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error, error_kind,"
+                    " failed_since) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (url, final, status, content_type, len(body), digest, raw_path, at, error, kind, since))
         con.commit()
         if status == 200 and body:
             say(f"fetched {shown(url[:110])} ({len(body):,} bytes)")
@@ -955,7 +1057,8 @@ def import_file(ws: Workspace, con: sqlite3.Connection, path: Path, key: str, no
                         (name, key, address, "imported", None, f"imported from {path.name}"))
     con.execute("INSERT OR REPLACE INTO local_files VALUES (?,?,?,?,?,?,?)",
                 (address, path.name, str(path.resolve()), digest, raw_path, len(body), now()))
-    con.execute("INSERT OR REPLACE INTO fetches VALUES (?,?,?,?,?,?,?,?,?)",
+    con.execute("INSERT OR REPLACE INTO fetches(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
                 (address, address, None, f"local file ({ext.lstrip('.')})", len(body), digest, raw_path, now(), None))
     con.execute("DELETE FROM documents WHERE url=?", (address,))
     pages.record(con, address, None)
