@@ -683,10 +683,14 @@ def filing_documents(index_html: str, index_url: str) -> list[str]:
 def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
           get: Callable[[str], Response] | None = None, say: Callable[[str], None] = print) -> dict[str, int]:
     """Download every recorded URL that hasn't been fetched, once each. A cited filing index also brings in the
-    documents inside the filing. Returns how many were fetched, failed and skipped, and how many JSON sources were
-    read from a copy already kept, or had their text dropped, when any were (see `sync_json`)."""
+    documents inside the filing. Returns how many were fetched, failed and skipped because they're had, and when any
+    were, how many were left because they failed before (`retry_failed` tries those again) and how many JSON sources
+    were read from a copy already kept or had their text dropped (see `sync_json`). An address whose fetch failed but
+    whose text was gathered by hand is had."""
     get = get or http_get
-    done = dict(con.execute("SELECT url, http_status FROM fetches").fetchall())
+    # Whether each address tried before was fetched: answered 200 with something to keep, as the count says below.
+    done = {url: bool(kept) for url, kept in con.execute("SELECT url, http_status = 200 AND bytes > 0 FROM fetches")}
+    texts = {url for (url,) in con.execute("SELECT url FROM documents")}
     queue = [row[0] for row in con.execute("SELECT DISTINCT url FROM sources ORDER BY id")]
     seen: set[str] = set()
     counts = {"ok": 0, "failed": 0, "skipped": 0}
@@ -705,8 +709,9 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                     "SELECT source_key FROM sources WHERE url=? AND source_key IS NOT NULL", (url,))})) or "KEY"
                 say(f"local   {url[:110]} (a file, not a web address: run `{identity.SLUG} import-file PATH --key {keys}`)")
             continue
-        if url in done and (done[url] == 200 or not retry_failed):
-            counts["skipped"] += 1
+        if url in done and (done[url] or not retry_failed):
+            left = "skipped" if done[url] or url in texts else "failed_earlier"
+            counts[left] = counts.get(left, 0) + 1
             continue
         status, content_type, final, body, error = get(url)
         digest = raw_path = None

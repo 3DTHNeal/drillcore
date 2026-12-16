@@ -155,11 +155,16 @@ def cmd_fetch(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
         json_not_read(ws, con)
         return 0
     counts = sourcedb.fetch(ws, con, retry_failed=args.retry_failed)
+    earlier = counts.get("failed_earlier", 0)
     print(f"fetched {counts['ok']}, failed {counts['failed']}, already had {counts['skipped']}"
           + (f", local files to import {counts['local']}" if counts.get("local") else "")
           + (f", read {plural(counts['json_read'], 'JSON source')} from the copy kept" if counts.get("json_read") else "")
-          + dropped(counts.get("json_dropped", 0)))
+          + dropped(counts.get("json_dropped", 0))
+          + (f"; {earlier} failed earlier (--retry-failed tries {'it' if earlier == 1 else 'them'} again)" if earlier else ""))
     json_not_read(ws, con)
+    if (counts["failed"] or earlier) and not (counts["ok"] or counts["skipped"]):
+        print(f"Nothing has been fetched yet. For a site that refuses an automated client, save each page's text by hand "
+              f"and load it with `{identity.SLUG} import-text`.", file=sys.stderr)
     return 0
 
 

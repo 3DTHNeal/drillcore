@@ -114,11 +114,30 @@ class Fetch(Shed):
         self.fetch_example(orders=(403, "text/html", b""))
         self.assertEqual(self.con.execute("SELECT http_status, error FROM fetches WHERE url=?", (ORDERS,)).fetchone(), (403, "HTTP 403"))
         again = self.web({ORDERS: (200, "text/plain", b"95.4 and 67.5")})
-        self.assertEqual(sourcedb.fetch(self.ws, self.con, get=again, say=self.said.append), {"ok": 0, "failed": 0, "skipped": 2})
+        # The failure isn't had: it's told apart from the page kept, and tried again only when asked.
+        self.assertEqual(sourcedb.fetch(self.ws, self.con, get=again, say=self.said.append),
+                         {"ok": 0, "failed": 0, "skipped": 1, "failed_earlier": 1})
         self.assertEqual(self.asked, [])
         self.assertEqual(sourcedb.fetch(self.ws, self.con, retry_failed=True, get=again, say=self.said.append),
                          {"ok": 1, "failed": 0, "skipped": 1})
         self.assertEqual(self.asked, [ORDERS])
+
+    def test_an_empty_answer_is_a_failure_on_every_run(self):
+        # A 200 with no body keeps nothing, so it fails as it's fetched, and isn't had once it was.
+        self.assertEqual(self.fetch_example(orders=(200, "text/html", b"")), {"ok": 1, "failed": 1, "skipped": 0})
+        again = self.web({ORDERS: (200, "text/plain", b"95.4 and 67.5")})
+        self.assertEqual(sourcedb.fetch(self.ws, self.con, get=again, say=self.said.append),
+                         {"ok": 0, "failed": 0, "skipped": 1, "failed_earlier": 1})
+        self.assertEqual(sourcedb.fetch(self.ws, self.con, retry_failed=True, get=again, say=self.said.append),
+                         {"ok": 1, "failed": 0, "skipped": 1})
+
+    def test_a_failure_whose_text_was_gathered_by_hand_is_had(self):
+        self.fetch_example(orders=(403, "text/html", b""))
+        capture = self.ws.data / "raw" / "browser_capture.jsonl"
+        capture.write_text(json.dumps({"url": ORDERS, "text": "Order book 95.4 million"}) + "\n", encoding="utf-8")
+        sourcedb.import_text(self.ws, self.con)
+        self.assertEqual(sourcedb.fetch(self.ws, self.con, get=self.web({}), say=self.said.append),
+                         {"ok": 0, "failed": 0, "skipped": 2})
 
     def test_a_filing_index_brings_in_the_documents_it_lists(self):
         (self.ws.root / "research" / "02_filing.md").write_text(f"- S7. The filing: {INDEX}\n", encoding="utf-8")
@@ -442,6 +461,25 @@ class Commands(Shed):
         out, _, code = self.run_here("search", "551,102")
         self.assertIn(ANNUAL, out)
         self.assertIn("1 document(s) matched", out)
+
+    def test_fetch_says_what_failed_before_and_where_to_turn_when_nothing_came(self):
+        self.run_here("sources")
+        out, err, code = self.run_here("fetch")
+        self.assertEqual((out.splitlines()[-1], code), ("fetched 0, failed 2, already had 0", 0))
+        self.assertIn(f"`{identity.SLUG} import-text`", err)
+        # Run again, nothing is tried, and nothing reads as had.
+        out, err, code = self.run_here("fetch")
+        self.assertEqual((out.strip(), code),
+                         ("fetched 0, failed 0, already had 0; 2 failed earlier (--retry-failed tries them again)", 0))
+        self.assertEqual(self.asked, [])
+        self.assertIn(f"`{identity.SLUG} import-text`", err)
+        # Once one is had, the rest isn't a dead end, so no pointer.
+        out, err, code = self.run_here("fetch", "--retry-failed", pages={ANNUAL: (200, "text/html", ANNUAL_PAGE)})
+        self.assertEqual(out.splitlines()[-1], "fetched 1, failed 1, already had 0")
+        self.assertEqual(err, "")
+        out, err, code = self.run_here("fetch")
+        self.assertEqual(out.strip(), "fetched 0, failed 0, already had 1; 1 failed earlier (--retry-failed tries it again)")
+        self.assertEqual(err, "")
 
     def test_fetch_can_read_kept_pages_again_without_fetching(self):
         # A page kept by an older version still has the text it hid from its reader, until it's read again.
