@@ -220,12 +220,16 @@ class Sources:
             return
         found = assay_numbers.quantities(self.matchable(url), POLICY)
         self._evidence[url, None] = evidence_of(found)
-        index: dict[str, list[tuple[Decimal, int]]] = {"number": [], "percent": []}
+        # Each figure is indexed by the kinds `assay_numbers.readings` looks for: a figure in cents in whole units,
+        # apart from the other numbers, and a bare number among the bare ones as well.
+        index: dict[str, list[tuple[Decimal, int]]] = {kind: [] for kind in assay_numbers.WRITTEN}
         for quantity in found:
-            if quantity.kind in index and quantity.amount is not None:
-                index[quantity.kind].append((quantity.amount, quantity.start))
             if (whole := quantity.whole()) is not None:  # 30 cents stands where a claim's $0.30 is looked for.
-                index["number"].append((whole[1], quantity.start))
+                index["cents"].append((whole[1], quantity.start))
+            elif quantity.kind in index and quantity.amount is not None:
+                index[quantity.kind].append((quantity.amount, quantity.start))
+                if quantity.plain():
+                    index["bare"].append((quantity.amount, quantity.start))
         self._places[url] = {}
         self._at[url] = {quantity.start: quantity for quantity in found}
         for kind, held in index.items():
@@ -234,30 +238,23 @@ class Sources:
 
     def places(self, url: str, claim: assay_numbers.Quantity) -> list[int]:
         """Where in a source's readable text the figure a claim states stands, as the assay would find it: the same
-        value to the claim's precision, at any scale the measured policy allows a figure of its length. A percentage is
-        found as a percentage, or as a bare number, as the policy reads one. A figure in cents is found as written and
-        in whole units, at that scale: 62 cents where the source gives $0.62."""
+        value to the claim's precision, at any scale the measured policy allows a figure of its length, each way
+        `assay_numbers.readings` reads it. A percentage is found as a percentage, or as a bare number, as the policy
+        reads one. A figure in cents is found in whole units and as a bare number, at that scale only: 62 cents where
+        the source gives $0.62, and never where it gives $62."""
         if url not in self._places:
             self._read(url)
-        if claim.amount is None or claim.kind not in ("number", "percent"):
-            return []
-        slack = Decimal(5).scaleb(claim.exponent - 1)
-        if claim.kind == "percent":
-            readings = [("percent", 0, claim.amount, slack), ("number", 0, claim.amount, slack)]
-        else:
-            shifts = POLICY.shifts if claim.figures >= POLICY.figures else (0,)
-            readings = [("number", shift, claim.amount, slack) for shift in shifts]
-            if (whole := claim.whole()) is not None:
-                readings.append(("number", 0, whole[1], Decimal(5).scaleb(whole[2] - 1)))
         starts: list[int] = []
-        for kind, shift, amount, slack in readings:
+        for kind, amount, exponent, shifts in assay_numbers.readings(claim, POLICY):
             amounts, at = self._places[url][kind]
-            low, high = (amount - slack).scaleb(-shift), (amount + slack).scaleb(-shift)
-            i = bisect_left(amounts, low)
-            while i < len(amounts) and amounts[i] <= high:
-                starts.append(at[i])
-                i += 1
-        return starts
+            slack = Decimal(5).scaleb(exponent - 1)
+            for shift in shifts:
+                low, high = (amount - slack).scaleb(-shift), (amount + slack).scaleb(-shift)
+                i = bisect_left(amounts, low)
+                while i < len(amounts) and amounts[i] <= high:
+                    starts.append(at[i])
+                    i += 1
+        return list(dict.fromkeys(starts))
 
     def quantity_at(self, url: str, start: int) -> assay_numbers.Quantity:
         """The quantity a source's readable text states at a place `places` gave."""
@@ -267,18 +264,8 @@ class Sources:
 
 def evidence_of(found: list[assay_numbers.Quantity]) -> assay_numbers.Evidence:
     """What `assay_numbers.evidence(text, policy=POLICY)` gives, from the quantities it would read in that text. The
-    tests hold the two equal, so a change in the assay shows there. A figure in cents is held in whole units too."""
-    wholes = [whole for q in found if (whole := q.whole()) is not None]
-
-    def held(kind: str) -> frozenset[str]:
-        return frozenset({q.value for q in found if q.kind == kind} | {w[0] for w in wholes if kind == "number"})
-
-    def amounts(kind: str) -> tuple[Decimal, ...]:
-        return tuple(sorted({q.amount for q in found if q.kind == kind and q.amount is not None}
-                            | {w[1] for w in wholes if kind == "number"}))
-
-    return assay_numbers.Evidence(held("number"), held("percent"), held("spelled"), held("multiple"),
-                                  amounts("number"), amounts("percent"), frozenset(q.form() for q in found if q.spaced))
+    tests hold the two equal, so a change in the assay shows there."""
+    return assay_numbers.evidence_in(found)
 
 
 def as_assay_reads(text: str) -> str:
@@ -290,11 +277,16 @@ def combined(parts: list[assay_numbers.Evidence]) -> assay_numbers.Evidence:
     """Several sources' evidence as one."""
     if len(parts) == 1:
         return parts[0]
-    return assay_numbers.Evidence(
-        frozenset().union(*(p.numbers for p in parts)), frozenset().union(*(p.percents for p in parts)),
-        frozenset().union(*(p.spelled for p in parts)), frozenset().union(*(p.multiples for p in parts)),
-        tuple(sorted(set().union(*(p.number_amounts for p in parts)))),
-        tuple(sorted(set().union(*(p.percent_amounts for p in parts)))), frozenset().union(*(p.spaced for p in parts)))
+
+    def written(name: str) -> frozenset[str]:
+        return frozenset().union(*(getattr(part, name) for part in parts))
+
+    def amounts(name: str) -> tuple[Decimal, ...]:
+        return tuple(sorted(set().union(*(getattr(part, name) for part in parts))))
+
+    return assay_numbers.Evidence(written("numbers"), written("percents"), written("spelled"), written("multiples"),
+                                  amounts("number_amounts"), amounts("percent_amounts"), written("spaced"),
+                                  written("cents"), amounts("cents_amounts"), written("bare"), amounts("bare_amounts"))
 
 
 def body_of(line: NoteLine, known: dict[str, list[str]]) -> str:
@@ -922,7 +914,8 @@ def other_period(claim: assay_numbers.Quantity, body: str, header: list[str], he
 # (`input_not_judged`). A small whole number (12 or under) and a power of ten are constants of the arithmetic, such as
 # months or a unit, and aren't traced. An input is matched on the number it writes, its sign, currency, scale and
 # percent sign aside, wherever in the notes it's written: 9.6% is the 9.6 of a row, but 0.096 isn't, and the warning
-# says so when a row gives as a percentage what the input writes as a fraction (`as_written`).
+# says so when a row gives as a percentage what the input writes as a fraction (`as_written`). A row's figure in cents
+# is matched in whole units too, as the number check reads it: 0.62 is the 62 cents of a row.
 DIGITS = re.compile(r"\d[\d,]*(?:\.\d+)?")
 POWER_OF_TEN = re.compile(r"10*")
 
@@ -969,6 +962,8 @@ def traced_figures(lines: list[NoteLine], sources: Sources, checked: list[Result
                 value = digits_of(claim.text)
                 if value is not None and value not in failed.get(where, set()):
                     (traced if where in judged else waiting).add(value)
+                    if (whole := claim.whole()) is not None:  # 62 cents is the 0.62 a working writes.
+                        (traced if where in judged else waiting).add(whole[1])
                     if where in judged and "%" in claim.text:
                         percents.add(value)
     worked_out = {(line.note, line.line_no) for line in lines if line.worked_out}

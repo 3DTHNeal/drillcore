@@ -1,6 +1,7 @@
 """The assay's number check gives its verdict as data as well as sentences, and takes a policy for how closely the
 evidence must state a figure. With the default policy nothing about a verdict may change: the first tests here hold the
 new code to the check as it was, line for line."""
+import dataclasses
 import functools
 import re
 import unittest
@@ -582,6 +583,51 @@ class Cents(unittest.TestCase):
         self.assertEqual((found.kind, found.value, found.text), ("number", "63 cents", "63 cents"))
         # A cents figure isn't shifted in scale: 62 cents isn't $620 in a table in thousands.
         self.assertEqual(self.flagged("A fee of 62 cents.", "In thousands. Fees 0.00062"), ["62 cents"])
+
+    def test_a_figure_in_cents_is_matched_at_its_own_scale_only(self):
+        # 62 cents is $0.62, never $620,000, 620 employees or $620 million, on either side; nor is 125 cents $1.25
+        # billion or 125,000 of anything (#78).
+        for body, known in (("A total of $620,000.", "a dividend of 62 cents per share"), ("It has 620 employees.", "62 cents"),
+                            ("Sales of $620 million.", "62 cents"), ("Sales of $1.25 billion.", "125 cents"),
+                            ("It has 125,000 employees.", "125 cents"), ("A dividend of 125 cents.", "125,000 employees"),
+                            ("A dividend of 125 cents.", "$125 million"), ("A dividend of 62 cents.", "In thousands. Fees 620")):
+            with self.subTest(body=body, known=known):
+                self.assertEqual(len(self.flagged(body, known)), 1)
+
+    def test_a_figure_in_cents_is_no_figure_in_whole_units_written_so(self):
+        # $62 is no 62 cents, either way, under any policy that reads cents (#78).
+        notes = dataclasses.replace(EXACT, cents=True)
+        for policy in (MEASURED, notes):
+            for body, known in (("The dividend was $62.", "a dividend of 62 cents"), ("The dividend was 62 cents.", "a dividend of $62"),
+                                ("The interim dividend was $30.", "an interim dividend of 30 cents"), ("A fee of \u20ac45.", "45\u00a2"),
+                                ("Fees of $125.", "125 cents"), ("Fees of 125 cents.", "US$125"), ("A fee of $0.62M.", "62 cents")):
+                with self.subTest(body=body, known=known, policy=policy):
+                    self.assertEqual(len(self.flagged(body, known, policy)), 1)
+
+    def test_a_bare_figure_may_be_in_cents(self):
+        # A bare 62 may be in cents by a unit stated once, as a table headed "cents" gives it, so it holds 62 cents and
+        # 62 cents holds it, at that scale only. Abstaining is the rule where a figure can be read two ways (#78).
+        notes = dataclasses.replace(EXACT, cents=True)
+        for policy in (MEASURED, notes):
+            for body, known in (("Dividend per share, cents: 62.", "a dividend of 62 cents"),
+                                ("The dividend was 62 cents.", "Dividend per share (cents) 62"),
+                                ("The dividend was $0.62.", "62 cents"), ("The dividend was 62 cents.", "62\u00a2"),
+                                ("The dividend was 0.62.", "62 cents")):
+                with self.subTest(body=body, known=known, policy=policy):
+                    self.assertEqual(self.flagged(body, known, policy), [])
+
+    def test_a_rounding_keeps_to_cents_or_whole_units(self):
+        # The figure a claim rounds is one in its own units: $30 rounds no 30.4 cents, where $0.3 and 30 cents do.
+        held = numbers.evidence("an interim dividend of 30.4 cents", policy=MEASURED)
+        [dollars] = numbers.quantities("$30", MEASURED)
+        self.assertIsNone(numbers.rounds(held, dollars))
+        for text in ("30 cents", "$0.3"):
+            with self.subTest(text):
+                [claim] = numbers.quantities(text, MEASURED)
+                self.assertEqual(numbers.rounds(held, claim), Decimal("0.304"))
+        held = numbers.evidence("a dividend of $30.4", policy=MEASURED)
+        [cents] = numbers.quantities("30 cents", MEASURED)
+        self.assertIsNone(numbers.rounds(held, cents))
 
     def test_a_percentage_is_no_cents(self):
         self.assertEqual([q.kind for q in numbers.quantities("12 per cent and 5 percent", MEASURED)], ["percent", "percent"])

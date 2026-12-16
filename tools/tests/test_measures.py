@@ -341,6 +341,29 @@ class Figures(OnAWorkspace):
         # A per cent is no cent.
         self.assertEqual(self.check(note.format("62 per cent"), dollars, "https://example.com/d.html"), {})
 
+    def test_whole_units_are_found_in_cents_at_that_scale_only(self):
+        # The note's $0.30 is the source's 30 cents, and $0.45 its 45¢; but $125 is no 125 cents, 125 cents no $125,
+        # and 62 cents no 620 or $620,000 (#78).
+        note = "## Dividend (S1)\n\n- The interim dividend was {} per share (S1)."
+        cents = "<p>An interim dividend of 30 cents a share, then 45\u00a2, and 125 cents in all.</p>".encode()
+        self.assertEqual(self.check(note.format("$0.30"), cents, "https://example.com/c.html")["0.30"][0], "found")
+        self.assertEqual(self.check(note.format("$0.45"), cents, "https://example.com/c.html")["0.45"][0], "found")
+        self.assertEqual(self.check(note.format("$1.25"), cents, "https://example.com/c.html")["1.25"][0], "found")
+        self.assertEqual(self.check(note.format("$125"), cents, "https://example.com/c.html")["125"][0], "not_found")
+        dollars = b"<p>A payout of $125 a share, from 620 staff and $620,000 in all.</p>"
+        self.assertEqual(self.check(note.format("125 cents"), dollars, "https://example.com/d.html")["125"][0], "not_found")
+        self.assertEqual(self.check(note.format("62 cents"), dollars, "https://example.com/d.html")["62"][0], "not_found")
+        # A per cent is no bare figure that may be in cents.
+        self.assertEqual(self.check(note.format("62 cents"), b"<p>Up 62 per cent.</p>", "https://example.com/p.html")["62"][0],
+                         "not_found")
+        # Nor is a source's 125 cents a bare 125,000 at another scale, though a bare 125 may be it.
+        self.assertEqual(self.check("## Dividend (S1)\n\n- Shares: 125,000 (S1).", cents, "https://example.com/c.html")["125,000"][0],
+                         "not_found")
+        self.assertEqual(self.check("## Dividend (S1)\n\n- In all: 125 (S1).", cents, "https://example.com/c.html")["125"][0], "found")
+        # A bare figure may be in cents by a unit stated elsewhere: a table headed "cents" holds 62 cents.
+        table = b"<table><tr><th>Dividend per share (cents)</th><th>2025</th></tr><tr><td>Interim</td><td>62</td></tr></table>"
+        self.assertEqual(self.check(note.format("62 cents"), table, "https://example.com/t.html")["62"][0], "found")
+
     def test_a_figure_whose_surroundings_cant_be_read_is_found_and_not_judged(self):
         found = self.check("- Something came to 551.1 (S1).", page=b"<p>A total of 551.1 was recorded.</p>")
         self.assertEqual(found["551.1"], ("found", ""))
@@ -443,6 +466,11 @@ FIGURES_ABSTAINS = {
                                   "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
     "a base year under the title": ("# Northbridge: 2025 results\n\n- Revenue: $812.4M (S1).",
                                     "<p>Revenue of $812.4 million was 7% above 2024.</p>"),
+    # A note's $0.30 is a source's 30 cents, and a table headed in cents gives its figures bare (#78).
+    "whole units in cents": ("## Dividend (S1)\n\n- Interim dividend: $0.30 per share (S1).",
+                             "<p>The interim dividend was 30 cents per share (2024: 28 cents).</p>"),
+    "cents in a table": ("## Dividend (S1)\n\n- Interim dividend: 62 cents per share (S1).",
+                         "<table><tr><th>Dividend per share (cents)</th><th>2025</th></tr><tr><td>Interim dividend</td><td>62</td></tr></table>"),
     "cents in the source": ("## Dividend (S1)\n\n- Dividend: 62 cents per share (S1).",
                             "<p>The board proposes a dividend of 62 cents per share (2024: 58 cents).</p>"),
 }

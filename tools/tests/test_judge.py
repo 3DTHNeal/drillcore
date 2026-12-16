@@ -945,6 +945,12 @@ class RoundedAsWritten(Judged):
         self.assertEqual(self.verdicts("The interim dividend was $0.30."), [])
         self.assertEqual(self.verdicts("The proposed dividend is 63 cents per share."), [("fail", "63 cents")])
 
+    def test_a_figure_in_cents_is_no_figure_in_whole_units(self):
+        # The notes' 30 cents is no $30, and their $0.62 no 62 dollars' worth of cents written as $62 (#78).
+        self.assertEqual(self.verdicts("The interim dividend was $30."), [("fail", "$30")])
+        self.assertEqual(self.verdicts("The proposed dividend is $62 per share."), [("fail", "$62")])
+        self.assertEqual(self.verdicts("The payout came to $620,000."), [("fail", "$620,000")])
+
 
 class QuotationsRead(Judged):
     """What looks like a quotation and isn't one, and a quotation the notes hold only as their own words."""
