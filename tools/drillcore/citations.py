@@ -107,7 +107,7 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
             return "warning", "no_text", f"{url} was fetched, and is JSON. {json_advice(ws, url)}"
         if not fetched[2]:
             # `fetch` kept no copy, since the page came back empty, and counts it failed: trying again may bring it.
-            return ("warning", "no_text", f"{url} answered with an empty page when fetched at {at}, so nothing can be "
+            return ("warning", "no_text", f"{url} answered with an empty page, so nothing can be "
                     f"checked against it. Run `{identity.SLUG} fetch --retry-failed` to try again, or gather its text by hand "
                     f"and run `{identity.SLUG} import-text`.")
         return ("warning", "no_text", f"{url} was fetched, but no text was read from it, so nothing can be checked against "
