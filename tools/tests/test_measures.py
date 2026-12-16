@@ -54,24 +54,72 @@ class Periods(unittest.TestCase):
 
     def test_a_year_to_a_month_may_be_the_annual_rate_at_that_month(self):
         to_october = Period(12, "", "", 2025, 10)
-        self.assertEqual(measures.differ(to_october, Period(1, "M10", "", 2025)), "")
-        self.assertEqual(measures.differ(Period(1, "M10", "", 2025), to_october), "")
-        self.assertEqual(measures.differ(Period(12, "", "", 2025, 9), Period(3, "Q3", "", 2025)), "")
-        self.assertEqual(measures.differ(Period(12, "", "", None, 10), Period(1, "M10", "", 2025)), "")
+        self.assertEqual(measures.differ(to_october, Period(1, "M10", "", 2025), rate=True), "")
+        self.assertEqual(measures.differ(Period(1, "M10", "", 2025), to_october, rate=True), "")
+        self.assertEqual(measures.differ(Period(12, "", "", 2025, 9), Period(3, "Q3", "", 2025), rate=True), "")
+        self.assertEqual(measures.differ(Period(12, "", "", None, 10), Period(1, "M10", "", 2025), rate=True), "")
         self.assertEqual(measures.differ(to_october, Period(12, "", "fiscal", 2025)), "")
         # Another month, or a quarter that ends elsewhere, is another period whichever way the figure is read.
-        self.assertEqual(measures.differ(to_october, Period(1, "M9", "", 2025)), "length")
-        self.assertEqual(measures.differ(to_october, Period(3, "Q3", "", 2025)), "length")
-        self.assertEqual(measures.differ(to_october, Period(1, "M10", "", 2024)), "year")
-        self.assertEqual(measures.differ(to_october, Period(9, "", "", 2025)), "length")
+        self.assertEqual(measures.differ(to_october, Period(1, "M9", "", 2025), rate=True), "length")
+        self.assertEqual(measures.differ(to_october, Period(3, "Q3", "", 2025), rate=True), "length")
+        self.assertEqual(measures.differ(to_october, Period(1, "M10", "", 2024), rate=True), "year")
+        self.assertEqual(measures.differ(to_october, Period(9, "", "", 2025), rate=True), "length")
+        # Only a rate: an amount over a year to a month is no amount for that month, quarter or half (#73).
+        self.assertEqual(measures.differ(to_october, Period(1, "M10", "", 2025)), "length")
+        self.assertEqual(measures.differ(Period(12, "", "", 2025, 6), Period(6, "H1", "", 2025)), "length")
+        # Nor a fiscal or financial year, a reporting period whatever the figure.
+        fiscal_to_march = Period(12, "", "fiscal", 2025, 3)
+        self.assertEqual(measures.differ(fiscal_to_march, Period(3, "Q1", "", 2025), rate=True), "length")
+        self.assertEqual(measures.differ(Period(3, "Q1", "", 2025), fiscal_to_march, rate=True), "length")
+
+    def test_a_span_of_years_isnt_a_year(self):
+        self.assertEqual(measures.periods("in the three years to March 2025"), [Period(36, "", "", 2025)])
+        self.assertEqual(measures.periods("the five years through 2025"), [Period(60, "", "", 2025)])
+        self.assertEqual(measures.periods("the 1.5 years to 2025"), [Period(18, "", "", 2025)])
+        # A filing heads three years side by side as "the three years ended": each a year.
+        self.assertEqual(measures.periods("for the three years ended December 31, 2025"), [Period(12, "", "", 2025)])
+        table = "For the three years ended December 31, 2025\n | 2025 | 2024 | 2023\nRevenue | 812.4 | 760.9 | 702.0\n"
+        at = table.index("760.9")
+        self.assertEqual(measures.source_context(table, at, at + 5).periods, (Period(12, "", "", 2024),))
+        # A span heading a table isn't the length of each column.
+        table = "Over the three years to 2025\n | 2025 | 2024 | 2023\nRevenue | 812.4 | 760.9 | 702.0\n"
+        at = table.index("812.4")
+        self.assertEqual(measures.source_context(table, at, at + 5).periods, (Period(None, "", "", 2025),))
+        self.assertEqual(measures.periods("over the 5 years to FY2025"), [Period(60, "", "fiscal", 2025)])
+        self.assertEqual(measures.differ(Period(36, "", "", 2025), Period(12, "", "", 2025, 3), rate=True), "length")
+        # The years a filing reports side by side are each a year.
+        self.assertEqual(measures.periods("for the years ended December 31, 2025"), [Period(12, "", "", 2025)])
+
+    def test_a_split_year_is_named_by_either_of_its_years(self):
+        # "2024/25", as a UK March year-end writes it: a year that a note may call 2024 or 2025, but never 2023 (#73).
+        self.assertEqual(measures.periods("(2024/25: £642.8m)"), [Period(split=2025)])
+        self.assertEqual(measures.periods("in 2024-2025"), [Period(split=2025)])
+        self.assertEqual(measures.periods("FY1999/00"), [Period(None, "", "fiscal", None, split=2000)])
+        self.assertEqual(Period(split=2025).shown(), "2024/25")
+        for year in (2024, 2025):
+            self.assertEqual(measures.differ(Period(None, "", "", year), Period(split=2025)), "")
+        self.assertEqual(measures.differ(Period(None, "", "", 2023), Period(split=2025)), "year")
+        self.assertEqual(measures.differ(Period(split=2026), Period(split=2025)), "year")
+        # Two years that don't follow each other are a range, a date or a citation, not one year.
+        self.assertEqual(measures.periods("2025-10-15"), [Period(None, "", "", 2025)])
+        # A range of years is no one year.
+        self.assertEqual(measures.periods("over 2021-2025"), [])
 
     def test_a_notes_title_names_its_year_only_where_it_cant_be_read_two_ways(self):
         self.assertEqual(measures.title_period("# Northbridge: 2025 results\n\n## 1. Results (S1)\n"), Period(None, "", "", 2025))
-        self.assertEqual(measures.title_period("# Northbridge: FY2025\n\n## FY2025 (S1)\n"), Period(12, "", "fiscal", 2025))
+        self.assertEqual(measures.title_period("# Northbridge: full year 2025\n"), Period(12, "", "", 2025))
+        self.assertEqual(measures.title_period("# Northbridge: preliminary results for 2025\n"), Period(None, "", "", 2025))
         for note in ("# Northbridge: 2024/25 results\n", "# Northbridge: 2024-2025\n", "# Northbridge: 2024 and 2025\n",
                      "# Northbridge: Q3 2025\n", "# Prices: October 2025\n", "# Prices: the year to October 2025\n",
                      "# Northbridge\n\n## 2025\n", "## Northbridge: 2025 results\n",
-                     "# Northbridge: 2025 results\n\n## Outlook for 2026\n", "# Northbridge: 2025 results\n\n## H1 2025\n"):
+                     "# Northbridge: 2025 results\n\n## Outlook for 2026\n", "# Northbridge: 2025 results\n\n## H1 2025\n",
+                     # A title that names a year but not a year's results (#73): a part of it, an event in it, a fiscal
+                     # year that may be named by the year it starts or ends in, or a year the company began.
+                     "# Northbridge: half-year 2025 results\n", "# Northbridge: first-half 2025\n",
+                     "# Northbridge: 2025 interim results\n", "# Northbridge Robotics (founded 2011)\n",
+                     "# Northbridge: 2025 AGM\n", "# Northbridge: 2025 trading update\n", "# Northbridge: FY2025\n",
+                     "# Northbridge: FY2025\n\n## FY2025 (S1)\n", "# Northbridge: 2025\n",
+                     "# Northbridge: 2025 results\n\n## 2025/26 interim\n", "# Northbridge: 2025/26 interim\n"):
             with self.subTest(note):
                 self.assertIsNone(measures.title_period(note))
 
@@ -174,6 +222,23 @@ class Surroundings(unittest.TestCase):
         at = row.index("572.5")
         found = measures.note_context(row, at, at + 5, ["Item", "2025", "2024"], "## Nine months to September")
         self.assertEqual(found, measures.Context("Revenue, $M", (Period(9, "", "", 2024),), True))
+
+    def test_a_title_heading_gives_its_year_only_as_a_title_does(self):
+        # A line directly under the title, with no section heading between, is read as a titled line (#73).
+        title = Period(None, "", "", 2025)
+        row = "- Net debt fell from £139.5m to £122.7m (S1)."
+        at = row.index("139.5")
+        found = measures.note_context(row, at, at + 5, [], "# Northbridge: 2025 results", title)
+        self.assertEqual(found.periods, ())
+        row = "- Net debt at year end: £139.5m (S1)."
+        at = row.index("139.5")
+        found = measures.note_context(row, at, at + 5, [], "# Northbridge: 2025 results", title)
+        self.assertEqual((found.periods, found.titled), ((title,), True))
+        # Nor does a title that names no whole year give its period to the lines under it.
+        self.assertEqual(measures.note_context(row, at, at + 5, [], "# Northbridge: 2025 trading update", None).periods, ())
+        # A section heading that sets its lines at another time keeps the title's year from them.
+        found = measures.note_context(row, at, at + 5, [], "## Prior year comparatives", title)
+        self.assertEqual(found.periods, ())
 
     def test_an_unreadable_surrounding_is_never_a_disagreement(self):
         note = measures.Context("Revenue", (Period(None, "", "", 2025),), True)
@@ -318,9 +383,108 @@ FIGURES_ABSTAINS = {
                                           "<p>Since 2021 we have invested \u00a3450.0m.</p>"),
     "a later year's ambition": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Medium-term margin ambition: 12.5% (S1).",
                                 "<p>Our margin was 11.1% (2028 ambition: 12.5%).</p>"),
+    # A rate over a year to a month is the rate at that month, quarter or half (#54), but an amount isn't (#73).
+    "twelve months to June, a rate": ("## Prices (S1)\n\n- CPI: 2.7% y/y in Q2 2025 (S1).",
+                                      "<p>Consumer prices rose 2.7% in the twelve months to June 2025.</p>"),
+    "a change on the year to a month": ("## Prices (S1)\n\n- CPI y/y, October 2025: 3.4 (S1).",
+                                        "<p>The CPI rose 3.4 per cent in the year to October 2025.</p>"),
+    "the same year to March": ("## Results (S1)\n\n- Revenue for the year to March 2025: \u00a3642.8m (S1).",
+                               "<p>Revenue for the financial year to March 2025 was \u00a3642.8m.</p>"),
+    "three years to March, said so": ("## Results (S1)\n\n- Revenue growth over three years to March 2025: 15.2% (S1).",
+                                      "<p>Revenue grew 15.2% in the three years to March 2025.</p>"),
+    # A split year, "2024/25", is the year a UK March year-end's note may title 2025 (#73).
+    "a split-year comparative": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Revenue: \u00a3642.8m (S1).",
+                                 "<p>Revenue was \u00a3700.0m (2024/25: \u00a3642.8m).</p>"),
+    "a split-year comparative, the start year": ("# Northbridge: 2024 results\n\n## Results (S1)\n\n- Revenue: \u00a3642.8m (S1).",
+                                                 "<p>Revenue was \u00a3700.0m (2024/25: \u00a3642.8m).</p>"),
+    # Words that compare a titled note's figure with another time's (#73).
+    "above": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Revenue finished well above \u00a3642.8m (S1).",
+              "<p>Revenue was \u00a3700.0m (2024: \u00a3642.8m).</p>"),
+    "below": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Net debt is now well below \u00a3139.5m (S1).",
+              "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "higher": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Revenue is 9% higher on a \u00a3642.8m base (S1).",
+               "<p>Revenue was \u00a3700.0m (2024: \u00a3642.8m).</p>"),
+    "lower": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Net debt is now lower: \u00a3139.5m a year on (S1).",
+              "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "beat": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Revenue beat \u00a3642.8m (S1).",
+             "<p>Revenue was \u00a3700.0m (2024: \u00a3642.8m).</p>"),
+    "exceeded": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Revenue exceeded \u00a3642.8m (S1).",
+                 "<p>Revenue was \u00a3700.0m (2024: \u00a3642.8m).</p>"),
+    "when the year began": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Net debt when the year began: \u00a3139.5m (S1).",
+                            "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "base year": ("# Northbridge: 2025 results\n\n## Results (S1)\n\n- Base year revenue: \u00a3642.8m (S1).",
+                  "<p>Revenue was \u00a3700.0m (2024: \u00a3642.8m).</p>"),
+    # A title that names a year but not that year's results (#73).
+    "half-year title": ("# Northbridge: half-year 2025 results\n\n## Results (S1)\n\n- Net debt: \u00a3139.5m (S1).",
+                        "<p>Net debt at 30 June 2025 was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "first-half title": ("# Northbridge: first-half 2025\n\n## Results (S1)\n\n- Net debt: \u00a3139.5m (S1).",
+                         "<p>Net debt at 30 June 2025 was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "interim title": ("# Northbridge: 2025 interim results\n\n## Results (S1)\n\n- Net debt: \u00a3139.5m (S1).",
+                      "<p>Net debt at 30 June 2025 was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "founded title": ("# Northbridge Robotics (founded 2011)\n\n## Results (S1)\n\n- Revenue: \u00a3642.8m (S1).",
+                      "<p>Revenue was \u00a3700.0m (2024: \u00a3642.8m).</p>"),
+    "AGM title": ("# Northbridge: 2025 AGM\n\n## Results (S1)\n\n- Revenue: \u00a3642.8m (S1).",
+                  "<p>Revenue was \u00a3700.0m (2024: \u00a3642.8m).</p>"),
+    "trading update title": ("# Northbridge: 2025 trading update\n\n## Results (S1)\n\n- Revenue: \u00a3642.8m (S1).",
+                             "<p>Revenue was \u00a3700.0m (2024: \u00a3642.8m).</p>"),
+    "fiscal year title": ("# Northbridge: FY2025\n\n## Results (S1)\n\n- Revenue: \u00a3642.8m (S1).",
+                          "<p>Revenue was \u00a3700.0m (2024: \u00a3642.8m).</p>"),
+    "split-year interim heading": ("# Northbridge: 2025 results\n\n## 2025/26 interim (S1)\n\n### Debt\n\n"
+                                   "- Net debt: \u00a3139.5m (S1).",
+                                   "<p>Net debt at 30 September 2025 was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "a heading setting another time": ("# Northbridge: 2025 results\n\n## Prior year (S1)\n\n- Net debt at year end: \u00a3139.5m (S1).",
+                                       "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    # Lines directly under the title, with no section heading, are read as titled lines, not by the title's words (#73).
+    "from and to under the title": ("# Northbridge: 2025 results\n\n- Net debt fell from \u00a3139.5m to \u00a3122.7m (S1).",
+                                    "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "prior year under the title": ("# Northbridge: 2025 results\n\n- Prior year net debt: \u00a3139.5m (S1).",
+                                   "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "last year under the title": ("# Northbridge: 2025 results\n\n- Net debt last year: \u00a3139.5m (S1).",
+                                  "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "a base year under the title": ("# Northbridge: 2025 results\n\n- Revenue: $812.4M (S1).",
+                                    "<p>Revenue of $812.4 million was 7% above 2024.</p>"),
     "cents in the source": ("## Dividend (S1)\n\n- Dividend: 62 cents per share (S1).",
                             "<p>The board proposes a dividend of 62 cents per share (2024: 58 cents).</p>"),
 }
+
+
+# Wrong claims whose period `figures` can read one way only: each must be warned of as another period's. Each is (the
+# note's text under its title, the page).
+FIGURES_MUST_WARN = {
+    # A year to a month is the year ending in it: an amount for it is no amount for a quarter, a half or a month (#73).
+    "financial year to March, an amount": ("## Results (S1)\n\n- Revenue in Q1 2025: \u00a3642.8m (S1).",
+                                           "<p>Revenue for the financial year to March 2025 was \u00a3642.8m.</p>"),
+    "fiscal year ended September, an amount": ("## Results (S1)\n\n- Q3 2025 revenue: $812.4M (S1).",
+                                               "<p>Revenue for the fiscal year ended September 2025 was $812.4 million.</p>"),
+    "fiscal year ended September, a rate": ("## Results (S1)\n\n- Revenue growth in Q3 2025: 4.1% (S1).",
+                                            "<p>Revenue grew 4.1% in the fiscal year ended September 2025.</p>"),
+    "twelve months to June against a half": ("## Results (S1)\n\n- H1 2025 revenue: \u00a31,204.5m (S1).",
+                                             "<p>Revenue in the twelve months to June 2025 was \u00a31,204.5m.</p>"),
+    "twelve months to June against a quarter": ("## Results (S1)\n\n- Q2 2025 revenue: \u00a31,204.5m (S1).",
+                                                "<p>Revenue in the twelve months to June 2025 was \u00a31,204.5m.</p>"),
+    "year to March against March": ("## Results (S1)\n\n- March 2025 sales: \u00a3642.8m (S1).",
+                                    "<p>Sales in the year to March 2025 were \u00a3642.8m.</p>"),
+    # Three years to a month are no year to it.
+    "three years to March": ("## Results (S1)\n\n- Revenue growth in the year to March 2025: 15.2% (S1).",
+                             "<p>Revenue grew 15.2% in the three years to March 2025.</p>"),
+    # A split year is either of its years, but not the year after.
+    "a split-year comparative against the next split year": ("## 2025/26 (S1)\n\n- Revenue: \u00a3642.8m (S1).",
+                                                             "<p>Revenue was \u00a3700.0m (2024/25: \u00a3642.8m).</p>"),
+    # A line directly under a whole year's title, saying nothing of another time, is that year's.
+    "a comparative under the title": ("# Northbridge: 2025 results\n\n- Net debt at year end: \u00a3139.5m (S1).",
+                                      "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+}
+
+
+class FiguresMustWarn(OnAWorkspace):
+    """A wrong claim whose period can be read one way only is warned of by `figures` as another period's."""
+
+    def test_each_reading_that_can_go_one_way_only_is_warned_of(self):
+        for at, (name, (note, page)) in enumerate(FIGURES_MUST_WARN.items()):
+            with self.subTest(name):
+                found = self.check(note, f"<html><body>{page}</body></html>".encode(), f"https://example.com/warn-{at}.html")
+                self.assertTrue(found)
+                self.assertEqual({status for status, _ in found.values()}, {"beside_another_period"})
 
 
 class FiguresAbstain(OnAWorkspace):
