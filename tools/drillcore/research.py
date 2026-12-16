@@ -572,18 +572,23 @@ def label_words(text: str) -> dict[str, str]:
     return {word.lower()[:STEM]: word for word in LABEL_WORD.findall(text) if word.lower() not in NOT_LABELS}
 
 
-# Words that name the same measure, by stem, each read as the first: a draft's "employees" or "headcount" is the notes'
-# "Staff" (#55). Only between a draft and the notes (`describing_words`); a row is still looked for beside its own
-# words in a source (`unlabelled`).
-SAME_MEASURE = {"emplo": "staff", "headc": "staff", "workf": "staff"}
+# Words that name the same measure, each read as the stem given: a draft's "employees" or "headcount" is the notes'
+# "Staff" (#55). Whole words only: "Employment tribunal claims", "Employer contributions" and "Workflow automations"
+# count no staff, and keep their own stems (#77). Only between a draft and the notes (`describing_words`); a row is
+# still looked for beside its own words in a source (`unlabelled`).
+SAME_MEASURE = {word: "staff" for word in (
+    "employee", "employees", "employed", "headcount", "headcounts", "workforce", "workforces")}
+# "Capital employed", as in a return on it, employs no one: its "employed" isn't read as staff.
+CAPITAL_EMPLOYED = re.compile(r"\b(capital)\s+employed\b", re.I)
 
 
 def describing_words(text: str) -> dict[str, str]:
     """The words a draft's sentence or a line of the notes describes its figures by, as {stem: word}: `label_words`,
     and each abbreviation joined by an ampersand, such as R&D (`JOINED`). Words that name the same measure share a stem
     (`SAME_MEASURE`)."""
-    found = {**label_words(text), **{word.lower(): word for word in JOINED.findall(text)}}
-    return {SAME_MEASURE.get(stem, stem): word for stem, word in found.items()}
+    found = {SAME_MEASURE.get(word.lower(), word.lower()[:STEM]): word
+             for word in LABEL_WORD.findall(CAPITAL_EMPLOYED.sub(r"\1 capital", text)) if word.lower() not in NOT_LABELS}
+    return {**found, **{word.lower(): word for word in JOINED.findall(text)}}
 
 
 def unlabelled(claim: assay_numbers.Quantity, labels: dict[str, str], urls: list[str], sources: Sources) -> bool:

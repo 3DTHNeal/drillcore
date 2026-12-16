@@ -16,7 +16,7 @@ The interval in brackets is a 95% Wilson interval. In the summary and by class, 
 | `check` | correct claims | 72 | 0% (0–6) | 11% (5–22) |  | 0% (0–6) |
 | `figures` | planted errors | 170 | 72% (57–84) | 89% (77–96) | 89% (77–96) | 0% (0–8) |
 | `figures` | correct claims | 51 | 0% (0–8) | 0% (0–8) |  | 0% (0–8) |
-| `assay` | planted errors | 134 | 79% (63–89) | 91% (77–97) | 91% (77–97) | 0% (0–10) |
+| `assay` | planted errors | 134 | 80% (64–90) | 92% (78–97) | 92% (78–97) | 0% (0–10) |
 | `assay` | correct claims | 47 | 0% (0–10) | 0% (0–10) |  | 0% (0–10) |
 
 For planted errors, higher is better. For correct claims, caught and flagged are false alarms, and lower is better.
@@ -34,8 +34,8 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | cites a source that doesn't hold it | `figures` | 2 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 | a true figure of another period, line or date | `check` | 36 | 33 | 25% (13–42) | 33% (20–50) | 25% (13–42) |
 | a true figure of another period, line or date | `figures` | 36 | 33 | 0% (0–10) | 72% (55–85) | 72% (55–85) |
-| a true figure of another period, line or date | `assay` | 20 | 20 | 0% (0–16) | 50% (30–70) | 50% (30–70) |
-| a rounding of a figure for another line or period | `assay` | 2 | 2 | 50% (9–91) | 100% (34–100) | 100% (34–100) |
+| a true figure of another period, line or date | `assay` | 20 | 20 | 0% (0–16) | 55% (34–74) | 55% (34–74) |
+| a rounding of a figure for another line or period | `assay` | 2 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 | the right digits at the wrong scale or unit | `check` | 7 | 7 | 100% (65–100) | 100% (65–100) | 100% (65–100) |
 | the right digits at the wrong scale or unit | `figures` | 7 | 7 | 0% (0–35) | 0% (0–35) | 0% (0–35) |
 | the right digits at the wrong scale or unit | `assay` | 5 | 5 | 0% (0–43) | 80% (38–96) | 80% (38–96) |
@@ -100,10 +100,10 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | figure | second digit off by five | error | 33 | 32 | 0 | 0 | 1 | 97% (85–99) | 97% (85–99) | 97% (85–99) |
 | figure | last digit off by one | error | 34 | 33 | 1 | 0 | 0 | 97% (85–99) | 100% (90–100) | 100% (90–100) |
 | figure | figure of another line item | error | 3 | 0 | 1 | 0 | 2 | 0% (0–56) | 33% (6–79) | 33% (6–79) |
-| figure | figure of another period | error | 16 | 0 | 8 | 0 | 8 | 0% (0–19) | 50% (28–72) | 50% (28–72) |
+| figure | figure of another period | error | 16 | 0 | 9 | 0 | 7 | 0% (0–19) | 56% (33–77) | 56% (33–77) |
 | figure | rounded | correct | 9 | 0 | 0 | 0 | 9 | 0% (0–30) | 0% (0–30) |  |
 | figure | rounding of another line item's figure | error | 1 | 1 | 0 | 0 | 0 | 100% (21–100) | 100% (21–100) | 100% (21–100) |
-| figure | rounding of another period's figure | error | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) | 100% (21–100) |
+| figure | rounding of another period's figure | error | 1 | 1 | 0 | 0 | 0 | 100% (21–100) | 100% (21–100) | 100% (21–100) |
 | figure | rounded scale | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | wrong scale | error | 4 | 0 | 4 | 0 | 0 | 0% (0–49) | 100% (51–100) | 100% (51–100) |
 | figure | superseded figure | error | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) | 100% (21–100) |
@@ -117,7 +117,7 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 
 ## Planted errors not told apart
 
-59 of 527: passed, not judged, or flagged no more strongly than the claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold scale. A check that looks only for the figure can't tell such a figure from a right one.
+58 of 527: passed, not judged, or flagged no more strongly than the claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold scale. A check that looks only for the figure can't tell such a figure from a right one.
 
 | Case | Checker | Claim | Variant | Line as changed | In sources | Outcome |
 |---|---|---|---|---|---|---|
@@ -127,7 +127,6 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | annual-prose | `check` | staff | figure of another period | - Staff at year end: 3,980 (S1). | yes | warn |
 | annual-prose | `figures` | staff | figure of another period | - Staff at year end: 3,980 (S1). | yes | pass |
 | annual-prose | `figures` | capex | wrong scale | - Capital expenditure was $43.8bn (S1). | yes | pass |
-| annual-prose | `assay` | d-revenue | figure of another period | Halvard Pumps grew revenue to $760.9M in 2025, up 6.8% on the year before. | yes | pass |
 | annual-prose | `assay` | d-operating-income | figure of another period | Operating income reached $88.1M, an operating margin of 11.9%. | yes | pass |
 | annual-prose | `assay` | d-net-income | figure of another period | Net income was $57.2M, or $2.14 a diluted share. | yes | pass |
 | annual-prose | `assay` | d-eps | figure of another period | Net income was $61.7M, or $1.98 a diluted share. | yes | pass |

@@ -320,9 +320,9 @@
     "period": {
      "n": 16,
      "fail": 0,
-     "warn": 8,
+     "warn": 9,
      "not judged": 0,
-     "pass": 8
+     "pass": 7
     },
     "scale": {
      "n": 4,
@@ -333,8 +333,8 @@
     },
     "rounded_period": {
      "n": 1,
-     "fail": 0,
-     "warn": 1,
+     "fail": 1,
+     "warn": 0,
      "not judged": 0,
      "pass": 0
     },
@@ -1805,9 +1805,11 @@
    "variant": "period",
    "expect": "error",
    "line": "Halvard Pumps grew revenue to $760.9M in 2025, up 6.8% on the year before.",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "warn",
+   "reported": [
+    "warn: numbers: $760.9M: number 760900000: given here for 2025, but the notes give it for 2024, at annual-prose.md:9: check the year"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -1833,9 +1835,9 @@
    "variant": "rounded_period",
    "expect": "error",
    "line": "Halvard Pumps grew revenue to $761M in 2025, up 6.8% on the year before.",
-   "outcome": "warn",
+   "outcome": "fail",
    "reported": [
-    "warn: numbers: $761M: number 761000000: rounds 760900000, which the notes give for 2024 at annual-prose.md:9, not for 2025; a source they cite holds it as written (https://example.com/halvard/annual-2025.html)"
+    "fail: numbers: $761M: number 761000000: rounds 760900000, which the notes give for 2024 at annual-prose.md:9, not for 2025"
    ],
    "told_apart": true,
    "value_in_sources": true
@@ -1906,7 +1908,7 @@
    "line": "Halvard Pumps grew revenue to $812.4M in 2025, up 12% on the year before.",
    "outcome": "fail",
    "reported": [
-    "fail: numbers: 12%: percent 12: rounds 11.9%, which the notes give at annual-prose.md:24, on a line about something else: it shares no describing word with this sentence"
+    "fail: numbers: 12%: percent 12: 12% doesn't round 6.8%, which the notes give at annual-prose.md:23, on a line about what this sentence names"
    ],
    "told_apart": true,
    "value_in_sources": true
