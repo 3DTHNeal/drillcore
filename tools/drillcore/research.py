@@ -224,6 +224,8 @@ class Sources:
         for quantity in found:
             if quantity.kind in index and quantity.amount is not None:
                 index[quantity.kind].append((quantity.amount, quantity.start))
+            if (whole := quantity.whole()) is not None:  # 30 cents stands where a claim's $0.30 is looked for.
+                index["number"].append((whole[1], quantity.start))
         self._places[url] = {}
         self._at[url] = {quantity.start: quantity for quantity in found}
         for kind, held in index.items():
@@ -233,21 +235,24 @@ class Sources:
     def places(self, url: str, claim: assay_numbers.Quantity) -> list[int]:
         """Where in a source's readable text the figure a claim states stands, as the assay would find it: the same
         value to the claim's precision, at any scale the measured policy allows a figure of its length. A percentage is
-        found as a percentage, or as a bare number, as the policy reads one."""
+        found as a percentage, or as a bare number, as the policy reads one. A figure in cents is found as written and
+        in whole units, at that scale: 62 cents where the source gives $0.62."""
         if url not in self._places:
             self._read(url)
         if claim.amount is None or claim.kind not in ("number", "percent"):
             return []
         slack = Decimal(5).scaleb(claim.exponent - 1)
         if claim.kind == "percent":
-            readings = [("percent", 0), ("number", 0)]
+            readings = [("percent", 0, claim.amount, slack), ("number", 0, claim.amount, slack)]
         else:
             shifts = POLICY.shifts if claim.figures >= POLICY.figures else (0,)
-            readings = [("number", shift) for shift in shifts]
+            readings = [("number", shift, claim.amount, slack) for shift in shifts]
+            if (whole := claim.whole()) is not None:
+                readings.append(("number", 0, whole[1], Decimal(5).scaleb(whole[2] - 1)))
         starts: list[int] = []
-        for kind, shift in readings:
+        for kind, shift, amount, slack in readings:
             amounts, at = self._places[url][kind]
-            low, high = (claim.amount - slack).scaleb(-shift), (claim.amount + slack).scaleb(-shift)
+            low, high = (amount - slack).scaleb(-shift), (amount + slack).scaleb(-shift)
             i = bisect_left(amounts, low)
             while i < len(amounts) and amounts[i] <= high:
                 starts.append(at[i])
@@ -262,12 +267,15 @@ class Sources:
 
 def evidence_of(found: list[assay_numbers.Quantity]) -> assay_numbers.Evidence:
     """What `assay_numbers.evidence(text, policy=POLICY)` gives, from the quantities it would read in that text. The
-    tests hold the two equal, so a change in the assay shows there."""
+    tests hold the two equal, so a change in the assay shows there. A figure in cents is held in whole units too."""
+    wholes = [whole for q in found if (whole := q.whole()) is not None]
+
     def held(kind: str) -> frozenset[str]:
-        return frozenset(q.value for q in found if q.kind == kind)
+        return frozenset({q.value for q in found if q.kind == kind} | {w[0] for w in wholes if kind == "number"})
 
     def amounts(kind: str) -> tuple[Decimal, ...]:
-        return tuple(sorted({q.amount for q in found if q.kind == kind and q.amount is not None}))
+        return tuple(sorted({q.amount for q in found if q.kind == kind and q.amount is not None}
+                            | {w[1] for w in wholes if kind == "number"}))
 
     return assay_numbers.Evidence(held("number"), held("percent"), held("spelled"), held("multiple"),
                                   amounts("number"), amounts("percent"), frozenset(q.form() for q in found if q.spaced))
@@ -564,10 +572,18 @@ def label_words(text: str) -> dict[str, str]:
     return {word.lower()[:STEM]: word for word in LABEL_WORD.findall(text) if word.lower() not in NOT_LABELS}
 
 
+# Words that name the same measure, by stem, each read as the first: a draft's "employees" or "headcount" is the notes'
+# "Staff" (#55). Only between a draft and the notes (`describing_words`); a row is still looked for beside its own
+# words in a source (`unlabelled`).
+SAME_MEASURE = {"emplo": "staff", "headc": "staff", "workf": "staff"}
+
+
 def describing_words(text: str) -> dict[str, str]:
     """The words a draft's sentence or a line of the notes describes its figures by, as {stem: word}: `label_words`,
-    and each abbreviation joined by an ampersand, such as R&D (`JOINED`)."""
-    return {**label_words(text), **{word.lower(): word for word in JOINED.findall(text)}}
+    and each abbreviation joined by an ampersand, such as R&D (`JOINED`). Words that name the same measure share a stem
+    (`SAME_MEASURE`)."""
+    found = {**label_words(text), **{word.lower(): word for word in JOINED.findall(text)}}
+    return {SAME_MEASURE.get(stem, stem): word for stem, word in found.items()}
 
 
 def unlabelled(claim: assay_numbers.Quantity, labels: dict[str, str], urls: list[str], sources: Sources) -> bool:
@@ -684,8 +700,9 @@ MOST_PLACES = 60
 
 def written_scale(quantity: assay_numbers.Quantity) -> int | None:
     """The power of ten a figure's own words scale it by: 6 for $43.8M or 43.8 million, 0 for a bare 1,284,617. None
-    for what isn't a plain number, or one written with a letter after a space, such as 212 K, which may be a unit."""
-    if quantity.kind != "number" or quantity.amount is None or quantity.spaced:
+    for what isn't a plain number, or one written with a letter after a space, such as 212 K, which may be a unit, or
+    a number in cents, which is 62 or $0.62 as the other side writes it."""
+    if quantity.kind != "number" or quantity.amount is None or quantity.spaced or quantity.cents:
         return None
     digits = digits_of(quantity.text)
     if digits is None:

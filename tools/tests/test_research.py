@@ -332,6 +332,19 @@ class Numbers(Checked):
         # A worked-out row's figures are the arithmetic check's; only the inputs its working starts from are traced.
         self.assertEqual(worked, {"input_not_traced"})
 
+    def test_a_figure_in_cents_is_the_sources_figure_in_whole_units(self):
+        # 62 cents is the source's $0.62, and the note's $0.30 the source's 30 cents (#74).
+        page = b"<html><body><p>The board proposes a final dividend of $0.62 per share, and $1.25 in all.</p><p>An interim dividend of 30 cents was paid.</p></body></html>"
+        rows = {"- The proposed dividend is 62 cents per share (S1).": "supported", "- In all, 125 cents (S1).": "supported",
+                "- The interim dividend was $0.30 (S1).": "supported", "- The proposed dividend is 63 cents per share (S1).": "not_in_source",
+                "- The interim dividend was $0.31 (S1).": "not_in_source"}
+        note = "# Cents\n\n## 1. Dividends (S1)\n\n" + "\n".join(rows) + f"\n\n## Sources\n\n- **S1.** Northbridge. 2026. *Report.* {ANNUAL}\n"
+        (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+        judged = {r.row_text: r.status for r in self.results("numbers", {ANNUAL: page})}
+        self.assertEqual(judged, rows)
+        missed = next(r for r in self.results("numbers", {ANNUAL: page}) if r.status == "not_in_source")
+        self.assertEqual(missed.item, "63 cents")
+
     def test_a_miss_says_what_the_looser_test_makes_of_it(self):
         sources = research.Sources(self.ws, self.con)
         finding = research.Finding("numbers", "number", "4900000", "$4.9M", 0, 5)
@@ -547,6 +560,9 @@ class Bound(Checked):
 
 # Correct claims an adversarial review found failing the first version of these checks: each must not fail.
 ABSTAINS = {
+    # 62 cents is the source's $0.62 for 2025, not the 62 stores it gives for 2024 (#74).
+    "cents": ("- The dividend for 2025 is 62 cents per share (S1).",
+              "<p>The company had 62 stores in 2024.</p><p>The dividend for 2025 is $0.62 per share.</p>"),
     "respectively": ("- Revenue was $812.4M in 2025 (S1).",
                      "<p>Revenue was $760.9 million and $812.4 million in 2024 and 2025, respectively.</p>"),
     "above a year": ("- Revenue was $812.4M in 2025 (S1).", "<p>Revenue of $812.4 million was 7% above 2024.</p>"),

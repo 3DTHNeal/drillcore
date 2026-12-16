@@ -11,13 +11,16 @@ file, or a Word document or PDF that `drafts.read_draft` reads as text:
   A bare figure is read in the unit a line's label or its table states ("COMPUTED, US$ millions: 418.6", a table under
   "US$ millions" or a column headed "Cost ($M)"), in the notes and in the draft, and passes as written or in that unit.
   In a table that names its currency ("Line (EUR)"), a figure written with a lowercase m, 46.3m, is in millions.
-  Thousands grouped by spaces, as a note quoting a source writes "58 000", are one number.
+  Thousands grouped by spaces, as a note quoting a source writes "58 000", are one number, and a figure in cents is
+  the same amount in whole units: 62 cents is $0.62.
   A figure that rounds one the notes give more exactly, at the same scale and to the precision it's written to (7.4%
   for 7.36%), passes, and says so: it's listed with `--all` and in data/assay.csv as a pass with its reason. So does a
   bare figure that rounds one in the unit its own table states: (8.4) under "US$ millions" for the notes' (8,437)
-  thousand. The notes' line must share a describing word of its own with the draft's sentence and give the figure for
-  the sentence's period, where both say one (`unbinding`); a figure inside a quotation is never a rounding. A rounding
-  refused for either reason says why.
+  thousand. A percentage to one digit, "up 7%" for 6.8%, rounds only on a line sharing a describing word with its
+  sentence, and a whole number's trailing zeros are rounding only after a word of approximation, "some 4,200" for
+  4,215 (`approximate`). The notes' line must share a describing word of its own with the draft's sentence and give
+  the figure for the sentence's period, where both say one (`unbinding`); a figure inside a quotation is never a
+  rounding. A rounding refused for either reason says why.
   A figure the notes hold is held to what they hold it for, too: when every line of the notes that states it shares no
   word with the draft's sentence (its heading and its table's header count as the line's), it's a warning, since the
   figure may be one the notes give for something else, and it names the notes' lines most like the sentence. This is
@@ -113,9 +116,10 @@ from .workspace import Workspace, WorkspaceError
 # The notes are the draft's fact bank, written for this purpose, so a figure must be there at the same value and scale,
 # as under the assay's exact policy. What measures nothing (a date, a year, a period label, an identifier, a unit label)
 # is set aside on both sides, as the measured policy does, and an accounting negative is read as its number. Thousands
-# grouped by spaces, as a note quoting a source may write them ("58 000 or fewer"), are one number, as 58,000 is.
+# grouped by spaces, as a note quoting a source may write them ("58 000 or fewer"), are one number, as 58,000 is. A
+# figure in cents is the same amount in whole units: a draft's 62 cents is the notes' $0.62.
 NOTES_POLICY = dataclasses.replace(assay_numbers.EXACT, set_aside=assay_numbers.MEASURED.set_aside, negatives=True,
-                                   spaced_thousands=True)
+                                   spaced_thousands=True, cents=True)
 
 CHECKS = ("numbers", "quotations", "titles", "links", "names", "claims", "judgments", "plans")
 PASS, WARN, FAIL = "pass", "warn", "fail"
@@ -654,9 +658,34 @@ def in_draft_unit(body: str, found: Finding, bank: FactBank, units: dict[int, re
     return bool(unit) and not assay_numbers.number_findings(f"{found.text} {unit}", bank.numbers, NOTES_POLICY)
 
 
-# A figure written to fewer digits than this is not taken as a rounding of the notes: a lone 2% would round anything
-# from 1.5% to 2.5%.
+# A figure written to fewer digits than this is taken as a rounding of the notes only on a line that shares a describing
+# word of its own with the sentence: a lone 7% rounds anything from 6.5% to 7.5%, so it must be the revenue change the
+# sentence speaks of. Only a percentage, or a figure after a word of approximation (`APPROXIMATE`), is taken so: "7%"
+# for a growth rate of 6.8% is how a sentence gives one, where "3 plants" isn't the notes' 2.7 of anything.
 ROUNDED_FIGURES = 2
+# A word saying a figure is approximate, just before it: "some 4,200", "about $810M". A whole number's trailing zeros
+# after one are read as rounded, so "some 4,200" is 4,200 to the hundred and rounds 4,215. Without one, 4,200 is read
+# as written, to the unit. A word that gives a direction, "nearly", "over" or "almost", says more than a rounding does,
+# so it isn't one.
+APPROXIMATE = re.compile(r"(?:\b(?:about|around|roughly|approximately|approx\.|some|circa|an\s+estimated)|~)\s*[$€£]?\s*$", re.I)
+
+
+def approximate(body: str, claim: assay_numbers.Quantity) -> tuple[assay_numbers.Quantity, int] | None:
+    """A draft's figure as a rounding reads it, with how many digits it's given to, or None when it can't be one. After a
+    word of approximation (`APPROXIMATE`) a whole number's trailing zeros are rounding, so "some 4,200" is to the hundred,
+    two digits. A figure given to fewer than `ROUNDED_FIGURES` digits is one only as a percentage or after such a word."""
+    hedged = bool(APPROXIMATE.search(body, max(0, claim.start - 40), claim.start))
+    digits = re.search(r"\d[\d,]*(?:\.\d+)?", claim.text)
+    written = digits.group(0).replace(",", "") if digits else ""
+    zeros = len(written) - len(written.rstrip("0")) if hedged and claim.kind == "number" and written and "." not in written else 0
+    zeros = min(zeros, claim.figures - 1) if claim.figures else 0
+    read = dataclasses.replace(claim, exponent=claim.exponent + zeros) if zeros else claim
+    figures = claim.figures - zeros
+    if figures < ROUNDED_FIGURES and not (claim.kind == "percent" or hedged):
+        return None
+    return read, figures
+
+
 # How many describing words a line must share with a sentence before a rounding on it outweighs the same figure on a
 # line about something else, or before a figure it gives in another form is taken to be the sentence's.
 BOUND_WORDS = 2
@@ -670,15 +699,20 @@ def rounding(body: str, bank: FactBank, missing: list[Finding], units: dict[int,
     is read again in the unit its own table or label states, as `in_draft_unit` reads one, so a cell (8.4) under "US$
     millions" rounds the notes' (8,437) in thousands ("million"). A figure inside a quotation is never a rounding: a
     quotation gives the words as they were said. Why each rounding that was found and not taken goes in `refused`. A
-    figure only a heading of the notes gives, which no line binds, rounds as written."""
+    figure only a heading of the notes gives, which no line binds, rounds as written. A figure given to one digit, as
+    `approximate` reads it, rounds only on a line that shares a describing word of its own with the sentence, and never
+    a heading's figure alone."""
     claims = {(q.start, q.end): q for q in assay_numbers.quantities(body, NOTES_POLICY)}
     quoted = quoted_spans(body)
     refused = {} if refused is None else refused
     found: dict[Finding, tuple[Decimal, str]] = {}
     for finding in missing:
-        claim = claims.get((finding.start, finding.end))
-        if claim is None or claim.figures < ROUNDED_FIGURES:
+        written = claims.get((finding.start, finding.end))
+        read_as = approximate(body, written) if written is not None else None
+        if read_as is None:
             continue
+        claim, figures = read_as
+        short = figures < ROUNDED_FIGURES
         in_unit, unit = read_in_unit(body, finding, units or {})
         place = Place.at(body, claim.start)
         best: tuple[int, Decimal, str] | None = None
@@ -693,17 +727,20 @@ def rounding(body: str, bank: FactBank, missing: list[Finding], units: dict[int,
                               f"said, so it isn't taken as a rounding")
                 continue
             reason = unbinding(row, place, claim, in_unit)
+            shared = len(set(row.measures or row.labels) & set(place.words))
+            if not reason and short and not shared:
+                reason = (f"at {row.where}, but it shares no describing word with this sentence, and a figure given to "
+                          "one digit rounds only one the notes give for what its sentence names")
             if reason:
                 why = why or f"{shown} {reason}"
                 continue
-            shared = len(set(row.measures or row.labels) & set(place.words))
             if best is None or shared > best[0]:
                 best = shared, given, read
         if best is not None:
             found[finding] = best[1], best[2]
         elif why:
             refused[finding] = why
-        elif not inside(quoted, claim.start) and (given := assay_numbers.rounds(bank.headed, claim)) is not None:
+        elif not short and not inside(quoted, claim.start) and (given := assay_numbers.rounds(bank.headed, claim)) is not None:
             found[finding] = given, ""
     return found
 
