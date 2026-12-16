@@ -652,6 +652,19 @@ ABSTAINS = {
     "count under heading": ("### Plants (US$ millions; S1)\n\n| Plant | Robots |\n|---|---|\n| North | 2,315 |",
                             "<p>(in thousands, except where noted)</p><table><tr><th></th><th>2025</th></tr>"
                             "<tr><td>North robots</td><td>2,315</td></tr></table>"),
+    # A figure before a comparative in brackets is only known not to be a bare year's that the brackets name (#79).
+    "before a comparative": ("| Item, \u00a3m | 2025 | 2024 |\n|---|---|---|\n| Operating profit | 58.4 | 51.7 |",
+                             "<p>Operating profit was \u00a358.4m (2024: \u00a351.7m).</p>"),
+    "before a comparative at a date": ("| Item, \u00a3m | 2025 |\n|---|---|\n| Net debt | 58.4 |",
+                                       "<p>Net debt was \u00a358.4m (30 June 2025: \u00a351.7m).</p>"),
+    "before a fiscal comparative": ("| Item, \u00a3m | 2024 |\n|---|---|\n| Revenue | 58.4 |",
+                                    "<p>Revenue was \u00a358.4m (FY24: \u00a351.7m).</p>"),
+    "before a comparative years back": ("| Item, \u00a3m | 2022 |\n|---|---|\n| Revenue | 58.4 |",
+                                        "<p>Revenue was \u00a358.4m (2019: \u00a351.7m).</p>"),
+    "before the same figure": ("| Item, \u00a3m | 2024 |\n|---|---|\n| Revenue | 58.4 |",
+                               "<p>Revenue was \u00a358.4m (2024: \u00a358.4m).</p>"),
+    "before a comparative, for a half": ("| Item, \u00a3m | 2024 |\n|---|---|\n| Revenue | 58.4 |",
+                                         "<p>In the six months, revenue was \u00a358.4m (2024: \u00a351.7m).</p>"),
 }
 
 
@@ -668,6 +681,22 @@ class BoundAbstains(Checked):
                 judged = self.results("numbers", {url: f"<html><body>{page}</body></html>".encode()})
                 self.assertTrue(judged and all(r.keys == ("S1",) for r in judged))
                 self.assertEqual([(r.item, r.status, r.detail) for r in judged if r.status in ("wrong_scale", "other_period")], [])
+
+
+class BeforeAComparative(Checked):
+    """A figure directly before a comparative for a bare year, "\u00a358.4m (2024: \u00a351.7m)", isn't that year's (#79)."""
+
+    def test_a_swapped_row_fails_in_both_cells(self):
+        url = "https://example.com/northbridge/swapped.html"
+        rows = "| Item, \u00a3m | 2025 | 2024 |\n|---|---|---|\n| Operating profit | 51.7 | 58.4 |"
+        note = f"# Swapped\n\n## 1. Results (S1)\n\n{rows}\n\n## Sources\n\n- **S1.** Northbridge. 2026. *Report.* {url}\n"
+        (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+        page = "<html><body><p>Operating profit was \u00a358.4m (2024: \u00a351.7m).</p></body></html>".encode()
+        found = {r.item: r for r in self.results("numbers", {url: page}) if r.status == "other_period"}
+        self.assertEqual(set(found), {"51.7", "58.4"})
+        self.assertEqual({r.verdict for r in found.values()}, {research.FAIL})
+        self.assertIn("comparative for 2024", found["58.4"].detail)
+        self.assertIn("where the note says 2024", found["58.4"].detail)
 
 
 TRACED = f"""# Traced

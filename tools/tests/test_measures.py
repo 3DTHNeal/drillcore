@@ -93,7 +93,7 @@ class Periods(unittest.TestCase):
     def test_a_split_year_is_named_by_either_of_its_years(self):
         # "2024/25", as a UK March year-end writes it: a year that a note may call 2024 or 2025, but never 2023 (#73).
         self.assertEqual(measures.periods("(2024/25: £642.8m)"), [Period(split=2025)])
-        self.assertEqual(measures.periods("in 2024-2025"), [Period(split=2025)])
+        self.assertEqual(measures.periods("in 2024-25"), [Period(split=2025)])
         self.assertEqual(measures.periods("FY1999/00"), [Period(None, "", "fiscal", None, split=2000)])
         self.assertEqual(Period(split=2025).shown(), "2024/25")
         for year in (2024, 2025):
@@ -102,8 +102,13 @@ class Periods(unittest.TestCase):
         self.assertEqual(measures.differ(Period(split=2026), Period(split=2025)), "year")
         # Two years that don't follow each other are a range, a date or a citation, not one year.
         self.assertEqual(measures.periods("2025-10-15"), [Period(None, "", "", 2025)])
-        # A range of years is no one year.
-        self.assertEqual(measures.periods("over 2021-2025"), [])
+        # A range of years is no one year, and only a second part of two figures makes a split year: "2019-2020" or
+        # "2024/2025" may be a range or a year across two, so it's read as nothing, as is "2024-26" (#79).
+        for written in ("over 2021-2025", "in 2019-2020", "for 2024/2025", "FY2024/2025", "over 2024-26", "1998-01"):
+            with self.subTest(written):
+                self.assertEqual(measures.periods(written), [])
+        self.assertEqual(measures.periods("2019-20"), [Period(split=2020)])
+        self.assertEqual(measures.periods("FY1999/00"), [Period(None, "", "fiscal", None, split=2000)])
 
     def test_a_notes_title_names_its_year_only_where_it_cant_be_read_two_ways(self):
         self.assertEqual(measures.title_period("# Northbridge: 2025 results\n\n## 1. Results (S1)\n"), Period(None, "", "", 2025))
@@ -172,6 +177,9 @@ class Labels(unittest.TestCase):
         self.assertEqual(measures.label_words("Total net sales, $M"), {"net", "revenue"})
         self.assertEqual(measures.label_words("Employees at year end"), measures.label_words("Staff"))
         self.assertEqual(measures.label_words("Backlog"), measures.label_words("Order book"))
+        # A month names when, not which line (#79).
+        self.assertEqual(measures.label_words("October 2025: 3.4"), frozenset())
+        self.assertEqual(measures.label_words("CPI, Sept. 2025"), {"cpi"})
 
     def test_a_qualifier_tells_two_lines_apart(self):
         clash = measures.qualifier_clash(measures.label_words("Gross margin"), measures.label_words("Net margin"))
@@ -217,6 +225,88 @@ class Surroundings(unittest.TestCase):
         at = text.index("551.1")
         self.assertEqual(measures.source_context(text, at, at + 5).periods, (Period(None, "", "", 2025),))
 
+    def test_a_source_tables_column_is_read_by_its_heading_row_not_a_row_of_figures(self):
+        # A row above whose label names a period, "Annual dividend", holds figures: it's no heading (#79).
+        table = " | 2025 | 2024\nAnnual dividend, cents | 62 | 58\nStaff | 1,757 | 1,820\n"
+        at = table.index("1,757")
+        self.assertEqual(measures.source_context(table, at, at + 5).periods, (Period(None, "", "", 2025),))
+        # A row whose own label names its period is read by it, not by the row above's.
+        table = "Item | Value\nRevenue, Q3 2025 | 551.1\nRevenue, Q3 2024 | 572.5\n"
+        at = table.index("572.5")
+        self.assertEqual(measures.source_context(table, at, at + 5).periods, (Period(3, "Q3", "", 2024),))
+        # Years as rows: the row above is 2025's, not this one's.
+        table = "Year | Revenue\n2025 | 812.4\n2024 | 760.9\n"
+        at = table.index("760.9")
+        self.assertNotIn(Period(None, "", "", 2025), measures.source_context(table, at, at + 5).periods)
+        # A heading row of dates is still a heading.
+        table = " | December 31, 2025 | December 31, 2024\nCash | 214.6 | 187.3\n"
+        at = table.index("187.3")
+        self.assertEqual(measures.source_context(table, at, at + 5).periods, (Period(None, "", "", 2024),))
+
+    def test_rate_words_or_a_per_cent_in_a_heading_make_a_figure_a_rate(self):
+        # So a rate over the year to a month may be that month's, without a % written after the figure (#79).
+        for label in ("Wage growth in October 2025", "CPI inflation in October 2025", "CPI 12-month rate, October 2025"):
+            with self.subTest(label):
+                row = f"- {label}: 3.4 (S1)."
+                at = row.index("3.4")
+                self.assertTrue(measures.note_context(row, at, at + 3, [], "## Prices").rate)
+        row = "- CPI, October 2025: 3.4 (S1)."
+        at = row.index("3.4")
+        self.assertFalse(measures.note_context(row, at, at + 3, [], "## Prices").rate)
+        self.assertTrue(measures.note_context(row, at, at + 3, [], "## Prices (%)").rate)
+        row = "| CPI | 3.4 |"
+        at = row.index("3.4")
+        self.assertTrue(measures.note_context(row, at, at + 3, ["Series", "October 2025 (%)"], "## Prices").rate)
+        table = "CPI 12-month rates (%)\n | Year to October 2025\nCPI | 3.4\n"
+        at = table.index("3.4")
+        self.assertTrue(measures.source_context(table, at, at + 3).rate)
+        # Nor does a paragraph above the table that speaks of one.
+        table = ("Revenue grew 4% in the year, helped by new contracts across all three of the group's regions, and margins "
+                 "held up well.\n | Year to March 2025\nRevenue, £m | 642.8\n")
+        at = table.index("642.8")
+        self.assertFalse(measures.source_context(table, at, at + 5).rate)
+        # A per cent over another column says nothing of this one's.
+        table = " | Year to March 2025 | % change\nRevenue, £m | 642.8 | 4.1\n"
+        at = table.index("642.8")
+        self.assertFalse(measures.source_context(table, at, at + 5).rate)
+
+    def test_a_figure_before_a_comparative_in_brackets_isnt_the_comparatives_year(self):
+        # "£58.4m (2024: £51.7m)": whatever 58.4 is, it isn't 2024's (#79).
+        text = "Operating profit was £58.4m (2024: £51.7m)."
+        at = text.index("58.4")
+        found = measures.source_context(text, at, at + 4)
+        self.assertEqual((found.periods, found.before), ((), Period(None, "", "", 2024)))
+        # Only a bare year in brackets, directly after the figure, in a sentence of whole years.
+        for text in ("Net debt was £58.4m (30 June 2025: £51.7m).", "Revenue was £58.4m (FY24: £51.7m).",
+                     "Revenue was £58.4m (2024 restated: £51.7m).", "Revenue was £58.4m, up 13% (2024: £51.7m).",
+                     "In the six months, revenue was £58.4m (2024: £51.7m).", "Revenue for 2025 was £58.4m (2024: £51.7m).",
+                     "Revenue was £58.4m (2024: £58.4m).", "Revenue was £58.4m (2024: £51.7m at constant currency).",
+                     "Revenue was £58.4m (2024: £51.7m; 2023: £45.0m)."):
+            with self.subTest(text):
+                at = text.index("58.4")
+                self.assertIsNone(measures.source_context(text, at, at + 4).before)
+
+    def test_a_base_year_in_a_sources_sentence_isnt_the_figures(self):
+        # "7% above 2024": 2024 is what the figure is measured against, not its year (#79).
+        for text in ("Revenue of $812.4 million was 7% above 2024.", "Revenue was $812.4 million, 7% higher than 2024.",
+                     "Revenue grew 7% on 2024 to $812.4 million."):
+            with self.subTest(text):
+                at = text.index("812.4")
+                self.assertEqual(measures.source_context(text, at, at + 5).periods, ())
+        text = "Since 2021 we have invested £450.0m."
+        at = text.index("450.0")
+        self.assertEqual(measures.source_context(text, at, at + 5).periods, ())
+        # The year that is the figure's own is still read.
+        text = "Revenue was higher in 2025 than in 2024 at $812.4 million."
+        at = text.index("812.4")
+        self.assertEqual(measures.source_context(text, at, at + 5).periods, (Period(None, "", "", 2025),))
+        text = "Over the twelve months to September 2025 prices rose 3.8%."
+        at = text.index("3.8")
+        self.assertEqual(measures.source_context(text, at, at + 3).periods, (Period(12, "", "", 2025, 9),))
+        text = "Net debt on 31 December 2025 was £122.7m."
+        at = text.index("122.7")
+        self.assertEqual(measures.source_context(text, at, at + 5).periods, (Period(None, "", "", 2025),))
+
     def test_a_note_row_is_read_with_its_tables_heading_and_its_sections(self):
         row = "| Revenue, $M | 551.1 | 572.5 |"
         at = row.index("572.5")
@@ -239,6 +329,21 @@ class Surroundings(unittest.TestCase):
         # A section heading that sets its lines at another time keeps the title's year from them.
         found = measures.note_context(row, at, at + 5, [], "## Prior year comparatives", title)
         self.assertEqual(found.periods, ())
+
+    def test_a_section_headings_year_isnt_given_to_a_line_set_at_another_time(self):
+        # "Net debt fell from £139.5m to £122.7m" under "## 2025 results" is no claim that 139.5 is 2025's (#79).
+        for row in ("- Net debt fell from £139.5m to £122.7m (S1).", "- Prior year net debt: £139.5m (S1).",
+                    "- Net debt a year earlier: £139.5m (S1)."):
+            with self.subTest(row):
+                at = row.index("139.5")
+                self.assertEqual(measures.note_context(row, at, at + 5, [], "## 2025 results").periods, ())
+        row = "- Net debt at year end: £139.5m (S1)."
+        at = row.index("139.5")
+        self.assertEqual(measures.note_context(row, at, at + 5, [], "## 2025 results").periods, (Period(None, "", "", 2025),))
+        # A heading naming part of a year still gives it.
+        row = "- Revenue rose to $551.1M (S1)."
+        at = row.index("551.1")
+        self.assertEqual(measures.note_context(row, at, at + 5, [], "## Q3 2025").periods, (Period(3, "Q3", "", 2025),))
 
     def test_an_unreadable_surrounding_is_never_a_disagreement(self):
         note = measures.Context("Revenue", (Period(None, "", "", 2025),), True)
@@ -473,6 +578,56 @@ FIGURES_ABSTAINS = {
                          "<table><tr><th>Dividend per share (cents)</th><th>2025</th></tr><tr><td>Interim dividend</td><td>62</td></tr></table>"),
     "cents in the source": ("## Dividend (S1)\n\n- Dividend: 62 cents per share (S1).",
                             "<p>The board proposes a dividend of 62 cents per share (2024: 58 cents).</p>"),
+    # A rate with no per cent written after it is still a rate when its words or its heading say so (#79).
+    "wage growth, no per cent": ("## Pay (S1)\n\n- Wage growth in October 2025: 3.4 (S1).",
+                                 "<p>Regular pay: 3.4 in the year to October 2025.</p>"),
+    "inflation, no per cent": ("## Prices (S1)\n\n- CPI inflation in October 2025: 3.4 (S1).",
+                               "<p>Consumer prices: 3.4 in the year to October 2025.</p>"),
+    "a 12-month rate in a table": ("## Prices (S1)\n\n| Series | October 2025 |\n|---|---|\n| CPI 12-month rate | 3.4 |",
+                                   "<p>Consumer prices: 3.4 in the year to October 2025.</p>"),
+    "a per cent in the note's heading": ("## Prices (%) (S1)\n\n- CPI, October 2025: 3.4 (S1).",
+                                         "<p>Consumer prices: 3.4 in the year to October 2025.</p>"),
+    "a per cent in the note's table heading": ("## Prices (S1)\n\n| Series | October 2025 (%) |\n|---|---|\n| CPI | 3.4 |",
+                                               "<p>Consumer prices: 3.4 in the year to October 2025.</p>"),
+    "a per cent over the source's table": ("## Prices (S1)\n\n- CPI, October 2025: 3.4 (S1).",
+                                           "<p>CPI 12-month rates (%)</p><table><tr><th></th><th>Year to October 2025</th></tr>"
+                                           "<tr><td>CPI</td><td>3.4</td></tr></table>"),
+    "a rate in the source's words": ("## Prices (S1)\n\n- CPI, October 2025: 3.4 (S1).",
+                                     "<p>The CPI inflation rate was 3.4 in the year to October 2025.</p>"),
+    # A source table's column is read by its heading row, never by a row of figures above (#79).
+    "a row's own period": ("## Q3 (S1)\n\n- Revenue in Q3 2024: 572.5 (S1).",
+                           "<table><tr><th>Item</th><th>Value</th></tr><tr><td>Revenue, Q3 2025</td><td>551.1</td></tr>"
+                           "<tr><td>Revenue, Q3 2024</td><td>572.5</td></tr></table>"),
+    "years as rows": ("## Revenue (S1)\n\n- Revenue in 2024: 760.9 (S1).",
+                      "<table><tr><th>Year</th><th>Revenue</th></tr><tr><td>2025</td><td>812.4</td></tr>"
+                      "<tr><td>2024</td><td>760.9</td></tr></table>"),
+    # A year's results heading gives its year only to a line that says nothing of another time, as a title does (#79).
+    "from and to under a year's heading": ("# Northbridge\n\n## 2025 results (S1)\n\n"
+                                           "- Net debt fell from \u00a3139.5m to \u00a3122.7m (S1).",
+                                           "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "prior year under a year's heading": ("# Northbridge\n\n## 2025 results (S1)\n\n- Prior year net debt: \u00a3139.5m (S1).",
+                                          "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    "a base year under a year's heading": ("# Northbridge\n\n## 2025 results (S1)\n\n- Revenue: $812.4M (S1).",
+                                           "<p>Revenue of $812.4 million was 7% above 2024.</p>"),
+    "a base year beside the note's own": ("## Results (S1)\n\n- 2025 revenue: $812.4M (S1).",
+                                          "<p>Revenue of $812.4 million was 7% above 2024.</p>"),
+    "a base year after on": ("## Results (S1)\n\n- 2025 revenue: \u00a3812.4m (S1).",
+                             "<p>Revenue grew 7% on 2024 to \u00a3812.4m.</p>"),
+    # Only a second part of two figures makes a split year: "2024-26" is a range, not 2024 (#79).
+    "a range with a short end": ("## Investment (S1)\n\n- Investment in 2025-26: \u00a3450.0m (S1).",
+                                 "<p>We invested \u00a3450.0m over 2024-26.</p>"),
+    # A figure before a comparative is only known not to be the comparative's year, and only for a bare year (#79).
+    "the current year before a comparative": ("## Results (S1)\n\n| Item | 2025 | 2024 |\n|---|---|---|\n"
+                                              "| Operating profit, \u00a3m | 58.4 | 51.7 |",
+                                              "<p>Operating profit was \u00a358.4m (2024: \u00a351.7m).</p>"),
+    "a comparative at a date": ("## Results (S1)\n\n| Item | 2025 |\n|---|---|\n| Net debt, \u00a3m | 58.4 |",
+                                "<p>Net debt was \u00a358.4m (30 June 2025: \u00a351.7m).</p>"),
+    "a fiscal comparative": ("## Results (S1)\n\n| Item | 2024 |\n|---|---|\n| Revenue, \u00a3m | 58.4 |",
+                             "<p>Revenue was \u00a358.4m (FY24: \u00a351.7m).</p>"),
+    "a comparative years back": ("## Results (S1)\n\n| Item | 2022 |\n|---|---|\n| Revenue, \u00a3m | 58.4 |",
+                                 "<p>Revenue was \u00a358.4m (2019: \u00a351.7m).</p>"),
+    "the same figure both years": ("## Results (S1)\n\n| Item | 2024 |\n|---|---|\n| Revenue, \u00a3m | 58.4 |",
+                                   "<p>Revenue was \u00a358.4m (2024: \u00a358.4m).</p>"),
 }
 
 
@@ -501,6 +656,29 @@ FIGURES_MUST_WARN = {
     # A line directly under a whole year's title, saying nothing of another time, is that year's.
     "a comparative under the title": ("# Northbridge: 2025 results\n\n- Net debt at year end: \u00a3139.5m (S1).",
                                       "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    # Under a year's results heading, likewise (#79).
+    "a comparative under a year's heading": ("# Northbridge\n\n## 2025 results (S1)\n\n- Net debt at year end: \u00a3139.5m (S1).",
+                                             "<p>Net debt at year end was \u00a3122.7m (2024: \u00a3139.5m).</p>"),
+    # A rate's words make a year to a month that month's rate, but no other month's (#79).
+    "growth, another month": ("## Pay (S1)\n\n- Wage growth in September 2025: 3.4 (S1).",
+                              "<p>Regular pay: 3.4 in the year to October 2025.</p>"),
+    # A per cent over another column of a source's table makes no amount a rate.
+    "a per cent over another column": ("## Results (S1)\n\n- Revenue in Q1 2025: \u00a3642.8m (S1).",
+                                       "<table><tr><th></th><th>Year to March 2025</th><th>% change</th></tr>"
+                                       "<tr><td>Revenue, \u00a3m</td><td>642.8</td><td>4.1</td></tr></table>"),
+    # A row of figures above isn't the heading: its period word, "Annual", gives the row below no period (#79).
+    "a row of figures above": ("## Staff (S1)\n\n- Staff in 2024 numbered 1,757 (S1).",
+                               "<table><tr><th></th><th>2025</th><th>2024</th></tr>"
+                               "<tr><td>Annual dividend, cents</td><td>62</td><td>58</td></tr>"
+                               "<tr><td>Staff</td><td>1,757</td><td>1,820</td></tr></table>"),
+    # A split year with a second part of two figures is still read.
+    "a short split year against another": ("## 2026 (S1)\n\n- Revenue: \u00a3642.8m (S1).",
+                                           "<p>Revenue was \u00a3700.0m (2024-25: \u00a3642.8m).</p>"),
+    # A figure before a comparative for a bare year isn't that year's: a swapped row is warned of in both cells (#79).
+    "a swapped row": ("## Results (S1)\n\n| Item | 2025 | 2024 |\n|---|---|---|\n| Operating profit, \u00a3m | 51.7 | 58.4 |",
+                      "<p>Operating profit was \u00a358.4m (2024: \u00a351.7m).</p>"),
+    "the current year as the prior": ("# Northbridge: 2024 results\n\n## Results (S1)\n\n- Dividend: 13.9p (S1).",
+                                      "<p>The total dividend for the year was 13.9p (2024: 13.2p).</p>"),
 }
 
 
