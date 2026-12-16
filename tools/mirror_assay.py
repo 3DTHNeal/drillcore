@@ -175,13 +175,15 @@ def main(argv: list[str] | None = None) -> int:
                   + "\n  ".join(changes) + "\nCommit them first, or pass --force.", file=sys.stderr)
             return 1
         problems = []
-        for package, target, _ours, theirs, stamped in states:
+        # Each copy is named by its place in the clone, as git names it there, so a message reads the same anywhere.
+        for package, _target, _ours, theirs, stamped in states:
             if theirs is not None and stamped is None:
-                problems.append(f"{target} has never been mirrored, so nothing says whether it was changed in Pyrite. "
-                                f"Compare it with tools/{package.name} here, then pass --force to mirror over it.")
+                problems.append(f"Pyrite's tools/{package.name} has never been mirrored, so nothing says whether it was "
+                                f"changed in Pyrite. Compare it with tools/{package.name} here, then pass --force to "
+                                "mirror over it.")
             elif theirs is not None and theirs != stamped:
-                problems.append(f"{target} was changed in Pyrite since it was last mirrored. Carry that change into "
-                                f"tools/{package.name} here first, or pass --force to overwrite it.")
+                problems.append(f"tools/{package.name} was changed in Pyrite since it was last mirrored. Carry that "
+                                f"change into tools/{package.name} here first, or pass --force to overwrite it.")
         if problems:
             print("\n".join(problems) + "\nNothing was mirrored.", file=sys.stderr)
             return 1

@@ -123,6 +123,8 @@ class Mirror(unittest.TestCase):
         code, said = self.run_mirror()
         self.assertEqual(code, 1)
         self.assertIn(f"tools/{identity.SLUG} was changed in Pyrite", said)
+        # The package is named by its place in the clone, with /, so the message reads the same on every system.
+        self.assertNotIn(self.tmp.name, said)
         # Nothing was written, so the assay's stale stamp is still there to show it.
         self.assertIn("version 0.", stale.read_text(encoding="utf-8"))
         self.assertTrue(edited.read_text(encoding="utf-8").endswith("/* changed in Pyrite */\n"))
@@ -131,7 +133,8 @@ class Mirror(unittest.TestCase):
         shutil.copytree(DRILLCORE.source, self.whole, ignore=shutil.ignore_patterns("__pycache__"))
         code, said = self.run_mirror()
         self.assertEqual(code, 1)
-        self.assertIn("never been mirrored", said)
+        self.assertIn(f"tools/{identity.SLUG} has never been mirrored", said)
+        self.assertNotIn(self.tmp.name, said)
         self.assertFalse(self.target.exists())
         self.assertEqual(self.run_mirror("--force")[0], 0)
         self.assertEqual(self.run_mirror("--check")[0], 0)
