@@ -118,6 +118,31 @@ class Citations(Proofed):
         self.draft("# Draft\n\nRevenue fell (Kestrel 2024).\n\n## Works cited\n\n- Kestrel. 2024. *Report.*\n")
         self.assertEqual(self.found("citations"), [])
 
+    def test_an_entry_with_its_year_in_brackets_is_read(self):
+        # Harvard and APA write the year in brackets after the author: "Harbourline plc (2026) *Title.*"
+        self.settings()
+        self.draft("# Draft\n\nRevenue rose (Harbourline plc 2026). Costs fell (Roe and Poe 2024). Sales held (Kestrel Ltd 2023).\n"
+                   "Margins fell (Lark 2022).\n\n## References\n\n"
+                   "- Harbourline plc (2026) *Annual Report 2025.* https://example.com/northbridge/annual-2025.html\n"
+                   "- Roe, J. and Poe, A. (2024). Arms that learn. *Journal of Robots*, 3(1), 1–9.\n"
+                   "- Kestrel Ltd (2023, March 5). *Results.*\n"
+                   "- Lark, B., 2022. *Hands.*\n")
+        self.assertEqual(self.found("citations"), [])
+        entries = proof.entries_in("01_draft.md", (self.ws.root / "drafts" / "01_draft.md").read_text(encoding="utf-8"), False)
+        self.assertEqual([(entry.author, entry.year) for entry in entries],
+                         [("Harbourline plc", "2026"), ("Roe, J. and Poe, A.", "2024"), ("Kestrel Ltd", "2023"), ("Lark, B.", "2022")])
+
+    def test_a_list_none_of_whose_entries_is_read_says_so(self):
+        self.settings()
+        self.draft("# Draft\n\nRevenue rose (Harbourline 2026).\n\n## References\n\n"
+                   "- Harbourline: *Annual Report 2025*, March 2026, https://example.com/a\n"
+                   "- Kestrel: *Results*, May 2023, https://example.com/b\n")
+        [result] = [r for r in proof.proof(self.ws, self.con) if r.check == "citations"]
+        self.assertEqual((result.verdict, result.line), (proof.WARN, 7))
+        self.assertIn("none of its 2 lines is written as an entry this reads", result.detail)
+        self.assertIn("Author (Year)", result.detail)
+        self.assertNotIn("no reference list was found", result.detail)
+
     def test_no_list_at_all_is_said(self):
         self.settings()
         self.draft("Revenue fell (Kestrel 2024).\n")

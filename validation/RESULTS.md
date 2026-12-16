@@ -2,7 +2,7 @@
 
 Written by `python tools/validate.py --write`; don't edit by hand. [README.md](README.md) explains what was done and how to read these figures.
 
-Tool 0.1.0, assay 1.9.0. 5 fictional cases, 95 claims, 381 variants.
+Tool 0.1.0, assay 1.10.0. 5 fictional cases, 95 claims, 381 variants.
 
 **Caught** counts a failure. **Flagged** counts a failure or a warning. **Told apart** counts a planted error flagged where the claim as written is not flagged, or is flagged less strongly: a warning that the right claim draws as well doesn't tell the error from it.
 
@@ -12,12 +12,12 @@ The interval in brackets is a 95% Wilson interval. In the summary and by class, 
 
 | Checker | Claims | n | Caught | Flagged | Told apart | Not judged |
 |---|---|---|---|---|---|---|
-| `check` | planted errors | 223 | 87% (76–93) | 89% (79–95) | 87% (76–93) | 0% (0–6) |
-| `check` | correct claims | 72 | 0% (0–6) | 11% (5–22) |  | 0% (0–6) |
+| `check` | planted errors | 223 | 87% (76–93) | 89% (78–95) | 87% (76–93) | 0% (0–6) |
+| `check` | correct claims | 72 | 0% (0–6) | 8% (4–18) |  | 0% (0–6) |
 | `figures` | planted errors | 170 | 72% (57–84) | 89% (77–96) | 89% (77–96) | 0% (0–8) |
 | `figures` | correct claims | 51 | 0% (0–8) | 0% (0–8) |  | 0% (0–8) |
-| `assay` | planted errors | 134 | 79% (63–89) | 91% (77–97) | 91% (77–97) | 0% (0–10) |
-| `assay` | correct claims | 47 | 4% (1–16) | 9% (3–22) |  | 0% (0–10) |
+| `assay` | planted errors | 134 | 80% (64–90) | 92% (78–97) | 92% (78–97) | 0% (0–10) |
+| `assay` | correct claims | 47 | 0% (0–10) | 0% (0–10) |  | 0% (0–10) |
 
 For planted errors, higher is better. For correct claims, caught and flagged are false alarms, and lower is better.
 
@@ -32,10 +32,10 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 | a quotation's words changed | `assay` | 7 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 | cites a source that doesn't hold it | `check` | 3 | 3 | 100% (44–100) | 100% (44–100) | 100% (44–100) |
 | cites a source that doesn't hold it | `figures` | 2 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
-| a true figure of another period, line or date | `check` | 36 | 33 | 25% (13–42) | 33% (20–50) | 25% (13–42) |
+| a true figure of another period, line or date | `check` | 36 | 33 | 25% (13–42) | 31% (18–48) | 25% (13–42) |
 | a true figure of another period, line or date | `figures` | 36 | 33 | 0% (0–10) | 72% (55–85) | 72% (55–85) |
-| a true figure of another period, line or date | `assay` | 20 | 20 | 0% (0–16) | 50% (30–70) | 50% (30–70) |
-| a rounding of a figure for another line or period | `assay` | 2 | 2 | 50% (9–91) | 100% (34–100) | 100% (34–100) |
+| a true figure of another period, line or date | `assay` | 20 | 20 | 0% (0–16) | 55% (34–74) | 55% (34–74) |
+| a rounding of a figure for another line or period | `assay` | 2 | 2 | 100% (34–100) | 100% (34–100) | 100% (34–100) |
 | the right digits at the wrong scale or unit | `check` | 7 | 7 | 100% (65–100) | 100% (65–100) | 100% (65–100) |
 | the right digits at the wrong scale or unit | `figures` | 7 | 7 | 0% (0–35) | 0% (0–35) | 0% (0–35) |
 | the right digits at the wrong scale or unit | `assay` | 5 | 5 | 0% (0–43) | 80% (38–96) | 80% (38–96) |
@@ -44,16 +44,16 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 
 | Claim | Variant | Expected | n | Fail | Warn | Not judged | Pass | Caught | Flagged | Told apart |
 |---|---|---|---|---|---|---|---|---|---|---|
-| figure | the claim as written | correct | 42 | 0 | 3 | 0 | 39 | 0% (0–8) | 7% (2–19) |  |
+| figure | the claim as written | correct | 42 | 0 | 2 | 0 | 40 | 0% (0–8) | 5% (1–16) |  |
 | figure | fewer places | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | in cents | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | second digit off by five | error | 41 | 39 | 2 | 0 | 0 | 95% (84–99) | 100% (91–100) | 98% (87–100) |
 | figure | last digit off by one | error | 42 | 41 | 1 | 0 | 0 | 98% (88–100) | 100% (92–100) | 98% (88–100) |
 | figure | figure of another line item | error | 8 | 0 | 0 | 0 | 8 | 0% (0–32) | 0% (0–32) | 0% (0–32) |
 | figure | more places | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
-| figure | no separator | correct | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) |  |
+| figure | no separator | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | per cent | correct | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) |  |
-| figure | figure of another period | error | 27 | 9 | 3 | 0 | 15 | 33% (19–52) | 44% (28–63) | 33% (19–52) |
+| figure | figure of another period | error | 27 | 9 | 2 | 0 | 16 | 33% (19–52) | 41% (25–59) | 33% (19–52) |
 | figure | wrong scale | error | 7 | 7 | 0 | 0 | 0 | 100% (65–100) | 100% (65–100) | 100% (65–100) |
 | figure | spelled unit | correct | 4 | 0 | 0 | 0 | 4 | 0% (0–49) | 0% (0–49) |  |
 | figure | superseded figure | error | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) | 0% (0–79) |
@@ -95,15 +95,15 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 
 | Claim | Variant | Expected | n | Fail | Warn | Not judged | Pass | Caught | Flagged | Told apart |
 |---|---|---|---|---|---|---|---|---|---|---|
-| figure | the claim as written | correct | 34 | 0 | 1 | 0 | 33 | 0% (0–10) | 3% (1–15) |  |
+| figure | the claim as written | correct | 34 | 0 | 0 | 0 | 34 | 0% (0–10) | 0% (0–10) |  |
 | figure | fewer places | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | second digit off by five | error | 33 | 32 | 0 | 0 | 1 | 97% (85–99) | 97% (85–99) | 97% (85–99) |
 | figure | last digit off by one | error | 34 | 33 | 1 | 0 | 0 | 97% (85–99) | 100% (90–100) | 100% (90–100) |
 | figure | figure of another line item | error | 3 | 0 | 1 | 0 | 2 | 0% (0–56) | 33% (6–79) | 33% (6–79) |
-| figure | figure of another period | error | 16 | 0 | 8 | 0 | 8 | 0% (0–19) | 50% (28–72) | 50% (28–72) |
-| figure | rounded | correct | 9 | 2 | 1 | 0 | 6 | 22% (6–55) | 33% (12–65) |  |
+| figure | figure of another period | error | 16 | 0 | 9 | 0 | 7 | 0% (0–19) | 56% (33–77) | 56% (33–77) |
+| figure | rounded | correct | 9 | 0 | 0 | 0 | 9 | 0% (0–30) | 0% (0–30) |  |
 | figure | rounding of another line item's figure | error | 1 | 1 | 0 | 0 | 0 | 100% (21–100) | 100% (21–100) | 100% (21–100) |
-| figure | rounding of another period's figure | error | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) | 100% (21–100) |
+| figure | rounding of another period's figure | error | 1 | 1 | 0 | 0 | 0 | 100% (21–100) | 100% (21–100) | 100% (21–100) |
 | figure | rounded scale | correct | 1 | 0 | 0 | 0 | 1 | 0% (0–79) | 0% (0–79) |  |
 | figure | wrong scale | error | 4 | 0 | 4 | 0 | 0 | 0% (0–49) | 100% (51–100) | 100% (51–100) |
 | figure | superseded figure | error | 1 | 0 | 1 | 0 | 0 | 0% (0–79) | 100% (21–100) | 100% (21–100) |
@@ -117,17 +117,16 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 
 ## Planted errors not told apart
 
-59 of 527: passed, not judged, or flagged no more strongly than the claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold scale. A check that looks only for the figure can't tell such a figure from a right one.
+58 of 527: passed, not judged, or flagged no more strongly than the claim as written. *In sources* says whether the wrong figure is itself written in what the claim is held to (the sources its line cites, for a note; the note, for a draft), at the places it gives, as it is or at a thousandfold scale. A check that looks only for the figure can't tell such a figure from a right one.
 
 | Case | Checker | Claim | Variant | Line as changed | In sources | Outcome |
 |---|---|---|---|---|---|---|
 | annual-prose | `figures` | revenue-2025 | wrong scale | \| Revenue, $M \| 812,400 \| 760.9 \| | yes | pass |
 | annual-prose | `check` | operating-income-2025 | figure of another period | \| Operating income, $M \| 88.1 \| 88.1 \| | yes | pass |
 | annual-prose | `figures` | operating-income-2025 | figure of another period | \| Operating income, $M \| 88.1 \| 88.1 \| | yes | pass |
-| annual-prose | `check` | staff | figure of another period | - Staff at year end: 3,980 (S1). | yes | warn |
+| annual-prose | `check` | staff | figure of another period | - Staff at year end: 3,980 (S1). | yes | pass |
 | annual-prose | `figures` | staff | figure of another period | - Staff at year end: 3,980 (S1). | yes | pass |
 | annual-prose | `figures` | capex | wrong scale | - Capital expenditure was $43.8bn (S1). | yes | pass |
-| annual-prose | `assay` | d-revenue | figure of another period | Halvard Pumps grew revenue to $760.9M in 2025, up 6.8% on the year before. | yes | pass |
 | annual-prose | `assay` | d-operating-income | figure of another period | Operating income reached $88.1M, an operating margin of 11.9%. | yes | pass |
 | annual-prose | `assay` | d-net-income | figure of another period | Net income was $57.2M, or $2.14 a diluted share. | yes | pass |
 | annual-prose | `assay` | d-eps | figure of another period | Net income was $61.7M, or $1.98 a diluted share. | yes | pass |
@@ -183,19 +182,13 @@ For planted errors, higher is better. For correct claims, caught and flagged are
 
 ## Correct claims flagged or not judged
 
-12 of 170.
+6 of 170.
 
 | Case | Checker | Claim | Variant | Line | Outcome | Reported |
 |---|---|---|---|---|---|---|
-| annual-prose | `check` | staff | the claim as written | - Staff at year end: 4,215 (S1). | warn | warn: numbers: 4,215: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else |
-| annual-prose | `check` | staff | no separator | - Staff at year end: 4215 (S1). | warn | warn: numbers: 4215: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else |
-| annual-prose | `assay` | d-growth | rounded | Halvard Pumps grew revenue to $812.4M in 2025, up 7% on the year before. | fail | fail: numbers: 7%: percent 7: not in the notes, nor in the text of a source they cite |
-| annual-prose | `assay` | d-staff | the claim as written | The company ended the year with 4,215 employees. | warn | warn: numbers: 4,215: number 4215: in the notes, but only on lines about other things, none of whose words this sentence uses, so it may be a figure for something else. Nearest: annual-prose.md:14 '- Staff at year end: 4,215 (S1).' |
-| annual-prose | `assay` | d-staff | rounded | The company ended the year with some 4,200 employees. | fail | fail: numbers: 4,200: number 4200: not in the notes, nor in the text of a source they cite |
 | price-release | `check` | headline-october | the claim as written | - Headline CPI: 3.4% y/y in October 2025 (S1). | warn | warn: numbers: 3.4%: the source holds it, but none of the row's words (Headline) is within 250 characters of it there, so it may be a figure for something else |
 | price-release | `check` | headline-october | per cent | - Headline CPI: 3.4 per cent y/y in October 2025 (S1). | warn | warn: numbers: 3.4 per cent: the source holds it, but none of the row's words (cent, Headline) is within 250 characters of it there, so it may be a figure for something else |
 | price-release | `check` | headline-september | the claim as written | - Headline CPI: 3.1% y/y in September 2025 (S1). | warn | warn: numbers: 3.1%: the source holds it, but none of the row's words (Headline) is within 250 characters of it there, so it may be a figure for something else |
-| quarterly-release | `assay` | d-growth | rounded | Orrin Medical's third-quarter revenue rose about 9% to $214.3M. | warn | warn: numbers: 9%: percent 9: supported by a source, not by the notes (https://example.com/orrin/q3-2025-release.html) |
 | thousands-table | `check` | operating-income-sum | the claim as written | - Operating income FY2025: $168.7M (= 381.5 - 212.8). | warn | warn: numbers: 212.8: an input of $168.7M (= 381.5 - 212.8), but not in any row of the notes the number check judged, and the line cites no source with text to hold it |
 | uk-comparatives | `check` | revenue-growth | the claim as written | - Revenue growth, reported: +4.0% (642.8 against 618.3). | warn | warn: numbers: 618.3: an input of +4.0% (642.8 against 618.3), but not in any row of the notes the number check judged, and the line cites no source with text to hold it |
 | uk-comparatives | `check` | statutory-change | the claim as written | - Statutory operating profit change: -3.6% (58.2 against 60.4). | warn | warn: numbers: 60.4: an input of -3.6% (58.2 against 60.4), but not in any row of the notes the number check judged, and the line cites no source with text to hold it |

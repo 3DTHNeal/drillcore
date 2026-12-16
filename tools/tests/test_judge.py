@@ -303,9 +303,11 @@ class HowAFigureIsWritten(Judged):
     def test_a_rounding_of_the_notes_figure_passes_and_says_so(self):
         self.draft("# Draft\n\nThe arm business returned 7.4%, or about 7%.\n")
         found = [(r.verdict, r.item, r.detail) for r in self.results("numbers") if r.line]
-        self.assertEqual(found, [("pass", "7.4%", "percent 7.4: rounds 7.36%, which the notes give"), ("fail", "7%", found[1][2])])
+        # About 7% is the same figure to a whole percent, on a line about the arm business's return (#55).
+        self.assertEqual(found, [("pass", "7.4%", "percent 7.4: rounds 7.36%, which the notes give at 03_units.md:8"),
+                                 ("pass", "7%", "percent 7: rounds 7.36%, which the notes give at 03_units.md:8")])
         out, _, _ = self.run_judge()
-        self.assertIn("1 passed with a reason given", out)
+        self.assertIn("2 passed with a reason given", out)
 
     def test_a_rounding_on_a_line_about_this_beats_the_same_figure_on_a_line_about_something_else(self):
         # The notes give 7.4% only for staff turnover, and 7.36% for the arm business's return.
@@ -424,7 +426,8 @@ class AsTheNotesWriteIt(Judged):
                    "| Gripper spending, again | (18.9) |\n")
         found = [(r.line, r.verdict, r.item, r.detail) for r in self.results("numbers") if r.line]
         self.assertEqual([(line, verdict, item) for line, verdict, item, _ in found], [(7, "pass", "(18.4)"), (8, "fail", "(18.9)")])
-        self.assertEqual(found[0][3], "number 18.4: read in millions, as its table or label states, it rounds 18437000, which the notes give")
+        self.assertEqual(found[0][3], "number 18.4: read in millions, as its table or label states, it rounds 18437000, which the notes "
+                                      "give at 03_written.md:12")
         # The notes give 18.4 as written too, for something else: the rounding on the line about this still settles it.
         note = self.ws.root / "research" / "03_written.md"
         note.write_text(WRITTEN.replace("\n## Sources", "- Canteen seats per hundred staff: 18.4 (S1).\n\n## Sources"), encoding="utf-8")
@@ -870,6 +873,85 @@ class RoundingPeriodRead(Judged):
         self.assertEqual(self.verdicts("Larkspur Printing's operating margin was 12%."), [("pass", "12%")])
 
 
+ROUNDED = """# Rounded
+
+Fictional, for the tests.
+
+## 1. Results (S1)
+
+- Revenue change: +6.8% (812.4 against 760.9).
+- Licence fee change: +6.4% (S1).
+- Order intake grew 9.2% on the year (S1).
+- Staff at year end: 4,215 (S1).
+- The proposed dividend is $0.62 per share, after an interim dividend of 30 cents (S1).
+"""
+
+
+class RoundedAsWritten(Judged):
+    """A correct rounding of a figure the notes give passes with its reason: one digit of a percentage, "7%" for 6.8%,
+    on a line about what the sentence says, and a whole number's trailing zeros after "some" or "about", "some 4,200"
+    for 4,215 (#55). Neither is taken for a figure it doesn't round, or for a line about something else."""
+
+    def setUp(self):
+        super().setUp()
+        (self.ws.root / "research" / "03_rounded.md").write_text(ROUNDED, encoding="utf-8")
+        sourcedb.record_sources(self.ws, self.con)
+
+    def verdicts(self, text):
+        self.draft("# Draft\n\n" + text + "\n")
+        return [(r.verdict, r.item) for r in self.results("numbers") if r.line]
+
+    def detail(self, text):
+        self.draft("# Draft\n\n" + text + "\n")
+        [found] = [r for r in self.results("numbers") if r.line]
+        return found.detail
+
+    def test_a_percentage_to_one_digit_rounds_the_notes_figure(self):
+        self.assertEqual(self.verdicts("Revenue grew in 2025, up 7% on the year before."), [("pass", "7%")])
+        self.assertIn("rounds 6.8%, which the notes give", self.detail("Revenue rose 7% on the year before."))
+        self.assertEqual(self.verdicts("Order intake rose about 9%."), [("pass", "9%")])
+
+    def test_a_percentage_to_one_digit_rounds_nothing_it_doesnt_round(self):
+        # 6.4% is 6% to a whole percent, not 7%.
+        self.assertEqual(self.verdicts("Licence fees rose 7%."), [("fail", "7%")])
+        self.assertEqual(self.verdicts("Revenue rose 8% on the year before."), [("fail", "8%")])
+
+    def test_a_percentage_to_one_digit_needs_a_line_about_what_its_sentence_says(self):
+        # 6.8% is the revenue change: a sentence about turnover, or about nothing it names, isn't held to it.
+        self.assertEqual(self.verdicts("Staff turnover rose 7%."), [("fail", "7%")])
+        self.assertEqual(self.verdicts("It rose 7%."), [("fail", "7%")])
+        self.assertIn("shares no describing word", self.detail("Staff turnover rose 7%."))
+
+    def test_trailing_zeros_after_a_word_of_approximation_round(self):
+        for text in ("The company ended the year with some 4,200 employees.", "Staff numbered about 4,200 at year end.",
+                     "The workforce numbered roughly 4,200 at year end."):
+            with self.subTest(text):
+                self.assertEqual([verdict for verdict, _ in self.verdicts(text)], ["pass"])
+        self.assertIn("rounds 4215, which the notes give", self.detail("The company had some 4,200 employees."))
+
+    def test_trailing_zeros_round_only_what_they_round_and_only_when_approximate(self):
+        self.assertEqual(self.verdicts("The company ended the year with some 4,300 employees."), [("fail", "4,300")])
+        # Written without a word of approximation, 4,200 is read as written, to the unit.
+        self.assertEqual(self.verdicts("The company ended the year with 4,200 employees."), [("fail", "4,200")])
+        # A word that gives a direction says more than a rounding: 4,215 isn't nearly 4,200.
+        self.assertEqual(self.verdicts("The company ended the year with nearly 4,200 employees."), [("fail", "4,200")])
+        self.assertEqual(self.verdicts("Licence fees came to some 4,200."), [("fail", "4,200")])
+        # Given to one figure after a word of approximation, 4,000 rounds 4,215 and stands within a tenth of it (#77).
+        self.assertEqual(self.verdicts("Staff numbered roughly 4,000 at year end."), [("pass", "4,000")])
+
+    def test_a_figure_in_cents_is_the_notes_figure_in_whole_units(self):
+        # A figure the notes hold passes with nothing to say.
+        self.assertEqual(self.verdicts("The proposed dividend is 62 cents per share."), [])
+        self.assertEqual(self.verdicts("The interim dividend was $0.30."), [])
+        self.assertEqual(self.verdicts("The proposed dividend is 63 cents per share."), [("fail", "63 cents")])
+
+    def test_a_figure_in_cents_is_no_figure_in_whole_units(self):
+        # The notes' 30 cents is no $30, and their $0.62 no 62 dollars' worth of cents written as $62 (#78).
+        self.assertEqual(self.verdicts("The interim dividend was $30."), [("fail", "$30")])
+        self.assertEqual(self.verdicts("The proposed dividend is $62 per share."), [("fail", "$62")])
+        self.assertEqual(self.verdicts("The payout came to $620,000."), [("fail", "$620,000")])
+
+
 class QuotationsRead(Judged):
     """What looks like a quotation and isn't one, and a quotation the notes hold only as their own words."""
 
@@ -911,3 +993,349 @@ class QuotationsRead(Judged):
         self.draft('# Draft\n\nHe said "we chose to protect the margin rather than chase sales".\n')
         [found] = [r for r in self.results("quotations") if r.line]
         self.assertIn("the first 9 of 10 words are in the notes", found.detail)
+
+
+class HeldNotes(Judged):
+    """A test that writes the notes it reads, and reads what the numbers check says of a draft's sentence."""
+
+    def notes(self, text, source=None):
+        (self.ws.root / "research" / "03_held.md").write_text(
+            "# Held\n\nFictional, for the tests.\n\n## 1. Results (S1)\n\n" + text
+            + "\n\n## Sources\n\n- **S1.** Northbridge Robotics. Annual report. " + ANNUAL + "\n", encoding="utf-8")
+        sourcedb.record_sources(self.ws, self.con)
+        if source is not None:
+            self.source(ANNUAL, source)
+
+    def verdicts(self, text):
+        self.draft("# Draft\n\n" + text + "\n")
+        return [(r.verdict, r.item) for r in self.results("numbers") if r.line]
+
+    def detail(self, text):
+        self.draft("# Draft\n\n" + text + "\n")
+        [found] = [r for r in self.results("numbers") if r.line]
+        return found.detail
+
+
+class RoundingHeldToItsLine(HeldNotes):
+    """A rounding is held to what the line it rounds says of its figure: which way it moved, what it measures, the
+    year it's for and how far from it the draft's figure stands (#77). Each test writes the notes it reads."""
+
+    def test_a_rounding_keeps_the_direction_the_notes_give(self):
+        self.notes("- Licence revenue fell 6.8% on the year (S1).")
+        self.assertEqual(self.verdicts("Licence revenue rose 7%."), [("fail", "7%")])
+        self.assertIn("a fall", self.detail("Licence revenue rose 7%."))
+        self.assertEqual(self.verdicts("Licence revenue fell 7%."), [("pass", "7%")])
+        self.assertEqual(self.verdicts("Licence revenue came to 7% less than the year before."), [("pass", "7%")])
+        self.notes("- Licence revenue change: +6.8% (S1).")
+        self.assertEqual(self.verdicts("Licence revenue fell 7%."), [("fail", "7%")])
+        self.assertEqual(self.verdicts("Licence revenue was down 7% on the year."), [("fail", "7%")])
+        self.assertEqual(self.verdicts("Licence revenue was up 7% on the year."), [("pass", "7%")])
+        self.notes("- Licence revenue change: -7.36% (S1).")
+        self.assertEqual(self.verdicts("Licence revenue rose 7.4%."), [("fail", "7.4%")])
+        self.assertEqual(self.verdicts("Licence revenue fell 7.4%."), [("pass", "7.4%")])
+
+    def test_only_the_whole_words_for_staff_name_staff(self):
+        from drillcore import research
+        for text in ("Employment tribunal claims", "Workflow automations", "Employer pension contributions",
+                     "Return on capital employed"):
+            with self.subTest(text):
+                self.assertNotIn("staff", research.describing_words(text))
+        for text in ("employees", "Headcount", "the workforce", "employed", "Staff"):
+            with self.subTest(text):
+                self.assertIn("staff", research.describing_words(text))
+        self.notes("- Employment tribunal claims: 4,215 (S1).\n- Workflow automations: 3,180 (S1).")
+        self.assertEqual(self.verdicts("Staff numbered some 4,200."), [("fail", "4,200")])
+        self.assertEqual(self.verdicts("Staff numbered some 3,200."), [("fail", "3,200")])
+
+    def test_a_word_of_approximation_rounds_to_no_more_than_a_tenth_and_never_from_halfway(self):
+        self.notes("- Licences sold: 550 (S1).\n- Seats sold: 1,450 (S1).\n- Kiosks installed: 1,040 (S1).")
+        for text in ("Licences sold came to about 1,000.", "Licences sold came to around 500.",
+                     "Licences sold came to ~600.", "Seats sold came to about 1,000."):
+            with self.subTest(text):
+                self.assertEqual([v for v, _ in self.verdicts(text)], ["fail"])
+        self.assertEqual(self.verdicts("Kiosks installed came to about 1,000."), [("pass", "1,000")])
+        self.assertIn("rounds 550, which the notes give at 03_held.md:7, but 550 stands halfway between two figures given "
+                      "to one significant figure", self.detail("Licences sold came to around 500."))
+        self.assertIn("rounds 1450, which the notes give at 03_held.md:8, but a figure given to one significant figure is "
+                      "taken for one no more than 10% from it", self.detail("Seats sold came to about 1,000."))
+        self.assertEqual(self.verdicts("Licences sold came to about 550."), [])
+
+    def test_a_whole_percent_rounds_a_rate_of_1pct_or_more_and_stays_within_a_tenth_of_a_smaller_one(self):
+        self.notes("- Licence revenue rose 0.6% (S1).\n- Seat revenue rose 2.6% (S1).\n- Kiosk revenue rose 6.6% (S1).\n"
+                   "- Order revenue rose 0.96% (S1).")
+        self.assertEqual(self.verdicts("Licence revenue rose 1%."), [("fail", "1%")])
+        self.assertIn("for a rate under 1%", self.detail("Licence revenue rose 1%."))
+        self.assertEqual(self.verdicts("Order revenue rose 1%."), [("pass", "1%")])
+        # 3% is 2.6% to a whole percent, as 7% is 6.6%: a rate is given so (#77).
+        self.assertEqual(self.verdicts("Seat revenue rose 3%."), [("pass", "3%")])
+        self.assertEqual(self.verdicts("Kiosk revenue rose 7%."), [("pass", "7%")])
+
+    def test_a_rounded_count_is_held_to_its_columns_year(self):
+        self.notes("| Measure | 2025 | 2024 |\n|---|---|---|\n| Average employees | 4,215 | 3,980 |")
+        self.assertEqual(self.verdicts("There were some 4,200 employees in 2025."), [("pass", "4,200")])
+        self.assertEqual(self.verdicts("There were some 4,000 employees in 2024."), [("pass", "4,000")])
+        self.assertEqual(self.verdicts("There were some 4,200 employees in 2024."), [("fail", "4,200")])
+        # 4,000 rounds 4,215 too, to the thousand, and within a tenth of it.
+        self.assertEqual(self.verdicts("There were some 4,000 employees in 2025."), [("pass", "4,000")])
+        self.assertEqual(self.verdicts("There were some 3,900 employees in 2025."), [("fail", "3,900")])
+        self.assertIn("for 2025", self.detail("There were some 4,200 employees in 2024."))
+
+    def test_a_rounding_of_another_years_figure_fails_though_a_source_gives_it_more_exactly(self):
+        self.notes("- Operating profit was £48.2m (2024: £51.7m) (S1).\n- Operating margin 11.1% (2024: 13.3%) (S1).",
+                   "Operating profit was £48.2m (2024: £51.7m). Operating margin 11.1% (2024: 13.3%).")
+        self.assertEqual(self.verdicts("Operating profit was about £52m in 2025."), [("fail", "£52m")])
+        self.assertEqual(self.verdicts("The operating margin was about 13% in 2025."), [("fail", "13%")])
+        self.assertEqual(self.verdicts("Operating profit was about £52m in 2024."), [("pass", "£52m")])
+        # Of two comparatives in one bracket, each figure is the year named just before it.
+        self.notes("- Sites open: 1,240 (2025: 1,180; 2024: 1,090) (S1).")
+        self.assertEqual(self.verdicts("Some 1,100 sites were open in 2024."), [("pass", "1,100")])
+        self.assertEqual(self.verdicts("Some 1,100 sites were open in 2025."), [("fail", "1,100")])
+
+    def test_a_rounding_of_another_years_figure_a_source_gives_as_written_is_a_warning(self):
+        self.notes("- Operating profit was £48.2m (2024: £51.7m) (S1).",
+                   "Operating profit was £48.2m (2024: £51.7m). Guidance for 2025 was £52m.")
+        [(verdict, item)] = self.verdicts("Operating profit was about £52m in 2025.")
+        self.assertEqual((verdict, item), ("warn", "£52m"))
+
+    def test_a_figure_the_notes_give_for_another_year_is_a_warning(self):
+        self.notes("| Measure | 2025 | 2024 |\n|---|---|---|\n| Average employees | 4,215 | 3,980 |")
+        self.assertEqual(self.verdicts("Average employees were 4,215 in 2024."), [("warn", "4,215")])
+        self.assertIn("for 2025", self.detail("Average employees were 4,215 in 2024."))
+        self.assertEqual(self.verdicts("Average employees were 4,215 in 2025."), [])
+        self.assertEqual(self.verdicts("Average employees were 4,215."), [])
+        # The example notes give the gross margin as 41.2% for 2025 and 44.9% for 2024.
+        self.assertEqual(self.verdicts("The gross margin was 44.9% in 2025."), [("warn", "44.9%")])
+        self.assertEqual(self.verdicts("The gross margin was 41.2% in 2025, down from 44.9%."), [])
+
+    def test_a_rounding_names_its_line_and_prefers_one_about_the_same_thing(self):
+        self.notes("- Revenue change: +6.8% (S1).\n- Order intake grew 8.9%, ahead of revenue (S1).\n"
+                   "- Licence revenue change: +9.4% (S1).")
+        self.assertIn("03_held.md:7", self.detail("Revenue rose 7% on the year."))
+        # Two lines round 9%: the one whose figure is the licence revenue's is the sentence's.
+        found = self.detail("Licence revenue rose about 9%.")
+        self.assertIn("rounds 9.4%", found)
+        self.assertIn("03_held.md:9", found)
+
+    def test_a_figure_to_one_digit_doesnt_round_one_the_notes_give_for_something_else(self):
+        # The line names revenue, but gives 8.9% for order intake; the notes give revenue's change as 10.3%.
+        self.notes("- Revenue change: +10.3% (S1).\n- Order intake grew 8.9%, ahead of revenue (S1).")
+        self.assertEqual(self.verdicts("Revenue rose about 9%."), [("fail", "9%")])
+        self.assertIn("doesn't round 10.3%, which the notes give at 03_held.md:7", self.detail("Revenue rose about 9%."))
+        self.notes("- Order intake grew 8.9%, ahead of subscriptions (S1).")
+        self.assertIn("but for Order intake", self.detail("Subscriptions rose about 9%."))
+        # Given to two figures, it's a rounding as before, and names the line it rounds.
+        self.notes("- Order intake grew 8.94%, ahead of revenue (S1).")
+        self.assertIn("which the notes give at 03_held.md:7", self.detail("Revenue rose about 8.9%."))
+
+    def test_a_refused_rounding_says_the_figure_it_doesnt_round(self):
+        self.notes("- Cost change: +6.4% (S1).\n- Revenue change: +6.8% (S1).")
+        found = self.detail("Cost was up 7%.")
+        self.assertIn("6.4%", found)
+        self.assertNotIn("about something else", found)
+
+    def test_a_figure_in_cents_rounds_as_a_figure_in_dollars_does(self):
+        self.notes("- The proposed dividend is $0.62 per share (S1).")
+        self.assertEqual(self.verdicts("The proposed dividend is about $0.6 per share."), [("pass", "$0.6")])
+        self.assertEqual(self.verdicts("The proposed dividend is about 60 cents per share."), [("pass", "60 cents")])
+        self.assertEqual(self.verdicts("The proposed dividend is about 70 cents per share."), [("fail", "70 cents")])
+
+    def test_where_nothing_tells_a_rounding_from_the_notes_figure_it_still_passes(self):
+        # Neither a sign nor a word gives the notes' figure a direction.
+        self.notes("- Licence revenue change: 6.8% (S1).")
+        self.assertEqual(self.verdicts("Licence revenue fell 7%."), [("pass", "7%")])
+        # A line giving two figures that round: the one for the sentence's year is the one taken.
+        self.notes("| Measure | 2025 | 2024 |\n|---|---|---|\n| Average employees | 4,215 | 4,180 |")
+        self.assertEqual(self.verdicts("There were some 4,200 employees in 2024."), [("pass", "4,200")])
+        self.assertEqual(self.verdicts("There were some 4,200 employees in 2025."), [("pass", "4,200")])
+        # The figure before a bracketed comparative isn't the comparative's year.
+        self.notes("- Operating margin 11.1% (FY24: 13.3%) (S1).")
+        self.assertEqual(self.verdicts("The operating margin was about 11% in 2025."), [("pass", "11%")])
+        self.notes("- Staff at year end: 4,215 (S1).")
+        self.assertEqual(self.verdicts("The company employed some 4,200 people."), [("pass", "4,200")])
+
+    def test_a_figure_for_a_year_is_left_alone_where_the_notes_dont_say_its_year(self):
+        self.notes("- Average employees were 4,215 (S1).")
+        self.assertEqual(self.verdicts("Average employees were 4,215 in 2024."), [])
+        self.notes("| Measure | 2025 | 2024 |\n|---|---|---|\n| Average employees | 4,215 | 3,980 |")
+        self.assertEqual(self.verdicts("Average employees were 4,215 next year."), [])
+        self.assertEqual(self.verdicts("Average employees rose to 4,215 in 2025 from 3,980 in 2024."), [])
+        self.assertEqual(self.verdicts("Average employees were 4,215, more than in 2024."), [])
+        # A heading's year is too loose a reading to warn of every figure under it.
+        self.notes("### Results for 2025\n\n- Average employees were 4,215 (S1).")
+        self.assertEqual(self.verdicts("Average employees were 4,215 in 2024."), [])
+
+    def test_a_figure_held_for_something_else_doesnt_round_one_moving_the_other_way(self):
+        self.notes("- Staff turnover was 7.4% (S1).\n- Arm business return fell 7.36% (S1).")
+        self.assertEqual(self.verdicts("The arm business return fell 7.4%."), [("pass", "7.4%")])
+        self.assertEqual(self.verdicts("The arm business return rose 7.4%."), [("warn", "7.4%")])
+
+
+# Correct draft claims a rounding check must pass: each as (the notes' lines, the draft's sentence). The notes stand under
+# "## 1. Results (S1)" with a source cited; every figure the draft writes must pass, whether held as written or rounded.
+# Add a case to this table for every correct claim a change to the rounding rules was found to fail (#77, round 3).
+ROUNDINGS_THAT_PASS = {
+    "a comparative after a sentence opening on its year, from": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", "In 2025, revenue rose to about £413m from about £380m."),
+    "a comparative after a sentence opening on its year, against": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", "In 2025, revenue was about £413m, against about £380m."),
+    "a comparative after a sentence opening on its year, compared with": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", "In 2025, revenue was about £413m, compared with about £380m."),
+    "a comparative after a sentence opening on its year, up from": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", "In 2025, revenue was about £413m, up from about £380m."),
+    "a comparative after a sentence opening on its year, as written": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", "In 2025, revenue rose to £412.6m from £380.1m."),
+    "a comparative after a sentence opening on its year, in a table": (
+        "| Measure | 2025 | 2024 |\n|---|---|---|\n| Average employees | 4,215 | 3,980 |",
+        "In 2025, average employees numbered 4,215, up from about 4,000."),
+    "a comparative with its own year after a sentence opening on another": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", "In 2025, revenue was about £413m, up from about £380m in 2024."),
+    "cents in the notes, rounded in cents": (
+        "- The final dividend is 62.4 cents per share (S1).", "The final dividend is 62 cents per share."),
+    "cents in the notes, rounded in dollars": (
+        "- The final dividend is 62.4 cents per share (S1).", "The final dividend is $0.62 per share."),
+    "cents in the notes, about a rounding in cents": (
+        "- The final dividend is 62 cents per share (S1).", "The final dividend is about 60 cents per share."),
+    "cents in the notes, about a rounding in dollars": (
+        "- The final dividend is 62 cents per share (S1).", "The final dividend is about $0.6 per share."),
+    "a small rate to a whole percent, 2.3%": ("- Licence revenue rose 2.3% (S1).", "Licence revenue rose 2%."),
+    "a small rate to a whole percent, 1.4%": ("- Licence revenue rose 1.4% (S1).", "Licence revenue rose 1%."),
+    "a small rate to a whole percent, 3.4%": ("- Licence revenue rose 3.4% (S1).", "Licence revenue rose 3%."),
+    "a small rate to a whole percent, 3.6%": ("- Licence revenue rose 3.6% (S1).", "Licence revenue rose about 4%."),
+    "a small rate to a whole percent, 2.6%": ("- Licence revenue rose 2.6% (S1).", "Licence revenue rose about 3%."),
+    "a small rate to a whole percent, 1.6%": ("- Licence revenue rose 1.6% (S1).", "Licence revenue rose about 2%."),
+    "a hedged count to the hundred": ("- Licences sold: 320 (S1).", "Licences sold came to about 300."),
+    "a hedged count to the thousand": ("- Staff at year end: 4,215 (S1).", "Staff numbered about 4,000 at year end."),
+    "a hedged count to the thousand, near": ("- Kiosks installed: 1,040 (S1).", "Kiosks installed came to about 1,000."),
+    "a smaller loss as an improvement": ("- Net loss fell 6.8% (S1).", "The net loss improved by about 7%."),
+    "less churn as an improvement": ("- Customer churn dropped 6.8% (S1).", "Customer churn improved about 7%."),
+    "lower costs as a saving": ("- Costs fell 6.8% (S1).", "The plan saved about 7% of costs."),
+    "a comparative at a dated year end under a heading's year": (
+        "### Results for 2025\n\n- Net debt £122.7m (31 December 2024: £139.5m) (S1).",
+        "Net debt was about £140m at the end of 2024."),
+    "a restated comparative under a heading's year": (
+        "### Results for 2025\n\n- Revenue was £412.6m (2024 restated: £380.1m) (S1).", "Revenue was about £380m in 2024."),
+    "a split year in the draft, a year to a date in the notes": (
+        "| Measure | Year to 31 March 2025 |\n|---|---|\n| Average employees | 4,215 |",
+        "Average employees were about 4,200 in 2024/25."),
+    "a fiscal year in the draft, a split year in the notes": (
+        "| Measure | 2024/25 |\n|---|---|\n| Average employees | 4,215 |", "Average employees were about 4,200 in FY25."),
+    "a fiscal year in words in the draft, a split year in the notes": (
+        "| Measure | 2024/25 |\n|---|---|\n| Average employees | 4,215 |",
+        "Average employees were about 4,200 in fiscal 2025."),
+    "a split year on both sides": (
+        "| Measure | 2024/25 | 2023/24 |\n|---|---|---|\n| Average employees | 4,215 | 3,980 |",
+        "Average employees were about 4,200 in 2024/25."),
+    "a calendar year in the draft, a split year in the notes": (
+        "| Measure | 2024-25 |\n|---|---|\n| Average employees | 4,215 |", "Average employees were about 4,200 in 2024."),
+    "a clause naming another year after a sentence opening on its year": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", "In 2025, revenue was about £413m; the 2024 figure was about £380m."),
+    "a line for the sentence's year beside one sharing more words by chance, for another": (
+        "- Revenue growth in 2024 was 6.8%, driven by licence revenue (S1).\n\n| Measure | 2025 |\n|---|---|\n"
+        "| Revenue growth | 7.1% |", "Revenue growth was about 7% in 2025, driven by licences."),
+    "a judging word in the notes gives no direction": ("- Margin improved 6.8% (S1).", "The margin fell 7%."),
+    "two comparatives each with its year": (
+        "- Operating margin 11.1% (2024: 13.3%) (S1).",
+        "The operating margin fell to about 11% in 2025 from about 13% in 2024."),
+    "a comparative a year earlier after a sentence opening on its year": (
+        "- Operating margin 11.1% (2024: 13.3%) (S1).",
+        "In 2025 the operating margin was about 11%, against 13% a year earlier."),
+    "a looser line where the line about something narrower refuses": (
+        "- Licence revenue grew 6.8% in 2024 (S1).\n\n| Measure | 2025 |\n|---|---|\n| Revenue growth | 7.1% |",
+        "Revenue grew 7% in 2025."),
+    "a working's result, rounded": (
+        "- Net debt £122.7m (2024: £139.5m) (S1).\n\nCOMPUTED from the line above:\n\n"
+        "- Net debt reduction: £16.8m (= £139.5m - £122.7m).", "Net debt fell by about £17m in 2025."),
+}
+
+# Wrong draft claims a rounding check must flag: each as (the notes' lines, a source's text or None, the draft's
+# sentence, the figure, the verdict it must get). A wrong year whose figure the notes hold as written is a warning.
+ROUNDINGS_THAT_FAIL = {
+    "a comparative's figure given for the sentence's opening year": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", None, "In 2025, revenue was about £380m.", "£380m", "fail"),
+    "a rounding of the comparative given for the sentence's year in its own clause": (
+        "- Revenue was £412.6m (2024: £380.1m) (S1).", None, "In 2025, revenue was about £413m, from about £380m in 2025.",
+        "£380m", "fail"),
+    "cents in the notes, a figure in cents that doesn't round": (
+        "- The final dividend is 62.4 cents per share (S1).", None, "The final dividend is 63 cents per share.", "63 cents",
+        "fail"),
+    "cents in the notes, the figure in whole units": (
+        "- The final dividend is 62.4 cents per share (S1).", None, "The final dividend is $62 per share.", "$62", "fail"),
+    "cents in the notes, about a rounding too far": (
+        "- The final dividend is 62 cents per share (S1).", None, "The final dividend is about 70 cents per share.",
+        "70 cents", "fail"),
+    "a rate below a whole percent, rounded up to one": (
+        "- Licence revenue rose 0.6% (S1).", None, "Licence revenue rose 1%.", "1%", "fail"),
+    "a small rate to the wrong whole percent": ("- Licence revenue rose 2.3% (S1).", None, "Licence revenue rose 3%.", "3%", "fail"),
+    "a hedged count halfway, rounded down": ("- Licences sold: 550 (S1).", None, "Licences sold came to around 500.", "500", "fail"),
+    "a hedged count halfway, rounded up": ("- Licences sold: 550 (S1).", None, "Licences sold came to ~600.", "600", "fail"),
+    "a hedged count to a thousand, from 550": ("- Licences sold: 550 (S1).", None, "Licences sold came to about 1,000.", "1,000", "fail"),
+    "a hedged count to a thousand, from 1,450": ("- Seats sold: 1,450 (S1).", None, "Seats sold came to about 1,000.", "1,000", "fail"),
+    "a fall given as a rise": ("- Licence revenue fell 6.8% (S1).", None, "Licence revenue rose 7%.", "7%", "fail"),
+    "a smaller loss given as a larger one": ("- Net loss fell 6.8% (S1).", None, "The net loss rose about 7%.", "7%", "fail"),
+    "a comparative at a dated year end given for the heading's year": (
+        "### Results for 2025\n\n- Net debt £122.7m (31 December 2024: £139.5m) (S1).", None,
+        "Net debt was about £140m at the end of 2025.", "£140m", "fail"),
+    "a restated comparative given for the heading's year": (
+        "### Results for 2025\n\n- Revenue was £412.6m (2024 restated: £380.1m) (S1).", None,
+        "Revenue was about £380m in 2025.", "£380m", "fail"),
+    "a split year's figure that doesn't round": (
+        "| Measure | 2024/25 |\n|---|---|\n| Average employees | 4,215 |", None,
+        "Average employees were about 4,300 in 2024/25.", "4,300", "fail"),
+    "a rounding of another line's figure where a source gives the sentence's line": (
+        "- Cost change: +6.4% (S1).\n- Revenue change: +6.8% (S1).", "Costs rose 6.4%. Revenue rose 6.8%.",
+        "Cost was up 7%.", "7%", "fail"),
+    "a rounding of a looser line where the line about it moves the other way": (
+        "- Licence revenue fell 6.8% (S1).\n\n| Measure | 2025 |\n|---|---|\n| Group revenue growth | 7.1% |", None,
+        "Licence revenue rose 7% in 2025.", "7%", "fail"),
+    "a rounding of a working's input given for another year": (
+        "- Net debt £122.7m (2024: £139.5m) (S1).\n\nCOMPUTED from the line above:\n\n| Measure | Value | Working |\n"
+        "|---|---|---|\n| Net debt reduction, £m | 16.8 | 139.5 - 122.7 |", None,
+        "Net debt was about £140m in 2025.", "£140m", "fail"),
+    "a working's input given as written for another year": (
+        "- Net debt £122.7m (2024: £139.5m) (S1).\n\nCOMPUTED from the line above:\n\n| Measure | Value | Working |\n"
+        "|---|---|---|\n| Net debt reduction, £m | 16.8 | 139.5 - 122.7 |", None,
+        "Net debt stood at £139.5m at the end of 2025.", "£139.5m", "warn"),
+    "a working's input in prose given as written for another year": (
+        "- Net debt £122.7m (2024: £139.5m) (S1).\n\nCOMPUTED from the line above:\n\n"
+        "- Net debt reduction: £16.8m (= £139.5m - £122.7m).", None,
+        "Net debt stood at £139.5m at the end of 2025.", "£139.5m", "warn"),
+    "a narrower line's figure for another year, rounded on a looser line that gives no year": (
+        "- Licence revenue grew 6.8% in 2024 (S1).\n- Revenue growth: 7.1% (S1).", None,
+        "Licence revenue grew 7% in 2025.", "7%", "fail"),
+}
+
+
+class RoundingsTable(HeldNotes):
+    """Every correct claim in `ROUNDINGS_THAT_PASS` passes, and every wrong one in `ROUNDINGS_THAT_FAIL` is flagged:
+    the rounding rules are held to both tables at once, so a fix for one shape can't quietly break another."""
+
+    def test_each_correct_claim_passes(self):
+        for name, (notes, text) in ROUNDINGS_THAT_PASS.items():
+            with self.subTest(name):
+                self.notes(notes)
+                self.assertEqual([found for found in self.verdicts(text) if found[0] != "pass"], [])
+
+    def test_each_wrong_claim_is_flagged(self):
+        for name, (notes, source, text, item, verdict) in ROUNDINGS_THAT_FAIL.items():
+            with self.subTest(name):
+                self.notes(notes, source)
+                self.assertIn((verdict, item), self.verdicts(text))
+
+    def test_a_refused_rounding_says_no_source_holds_what_one_only_rounds(self):
+        self.notes("- Cost change: +6.4% (S1).\n- Revenue change: +6.8% (S1).", "Costs rose 6.4%. Revenue rose 6.8%.")
+        found = self.detail("Cost was up 7%.")
+        self.assertIn("doesn't round 6.4%", found)
+        self.assertNotIn("as written", found)
+
+    def test_a_source_giving_only_a_rounding_isnt_said_to_hold_the_figure_as_written(self):
+        # 7% rounds only the revenue change, on a line about something else, and so does the source's 6.8%: a warning
+        # that says the source gives a figure it may round, not the 7% as written.
+        self.notes("- Orders taken: 4,215 (S1).\n- Revenue change: +6.8% (S1).", "Revenue rose 6.8% in the year.")
+        self.assertEqual(self.verdicts("Orders rose 7%."), [("warn", "7%")])
+        found = self.detail("Orders rose 7%.")
+        self.assertIn("a source they cite gives a figure it may round", found)
+        self.assertNotIn("as written", found)
+
+    def test_a_hedged_count_halfway_between_two_roundings_says_so(self):
+        self.notes("- Licences sold: 550 (S1).")
+        self.assertIn("halfway", self.detail("Licences sold came to around 500."))

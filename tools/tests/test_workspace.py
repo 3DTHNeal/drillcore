@@ -147,10 +147,29 @@ class Commands(Temp):
         self.assertEqual(workspace.find({}).config()["name"], "Mine")
 
     def test_init_on_a_used_folder_fails_and_says_why(self):
-        target = self.made("mine")
+        target = self.dir / "taken"
+        target.mkdir()
+        (target / "notes.txt").write_text("mine", encoding="utf-8")
         out, err, code = run_cli("init", str(target))
         self.assertEqual((out, code), ("", 1))
         self.assertIn("already has something", err)
+
+    def test_init_on_a_workspace_says_how_to_use_it_and_changes_nothing(self):
+        target = self.made("mine")
+        settings = (target / identity.CONFIG).read_text(encoding="utf-8")
+        out, err, code = run_cli("init", str(target))
+        self.assertEqual((out, code), ("", 1))
+        self.assertIn("is already a workspace", err)
+        self.assertIn(identity.HOME_VARIABLE, err)
+        self.assertIn(identity.HOME_POINTER, err)
+        self.assertIn(f"{identity.SLUG} init {target} --use", err)
+        self.assertFalse(self.pointer.exists())
+        # With --use, the clone is pointed at it, and nothing in it is written over.
+        out, err, code = run_cli("init", str(target), "--use", "--name", "Other")
+        self.assertEqual(code, 0, err)
+        self.assertIn("already a workspace", out)
+        self.assertEqual(workspace.find({}).root, target)
+        self.assertEqual((target / identity.CONFIG).read_text(encoding="utf-8"), settings)
 
     def test_no_command_prints_help(self):
         out, _, code = run_cli()

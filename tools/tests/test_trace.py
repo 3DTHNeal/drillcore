@@ -84,6 +84,18 @@ class Trace(Traced):
         worked = [chain for chain in tracer.trace(trace.asked_figure("572.5")).chains if chain.missing]
         self.assertIn("worked out", worked[0].missing)
 
+    def test_an_imported_local_file_is_had_not_tried(self):
+        note = self.ws.root / "research" / "01_northbridge.md"
+        note.write_text(note.read_text(encoding="utf-8").replace(ORDERS, "file:orders.txt"), encoding="utf-8")
+        self.fetch(orders=False)
+        held = Path(self.tmp.name) / "orders.txt"
+        held.write_text("Order book 95.4 million, 67.5 million due.", encoding="utf-8")
+        sourcedb.import_file(self.ws, self.con, held, "S2")
+        out, _, _ = self.run_here("trace", "95.4")
+        self.assertNotIn("failed", out)
+        self.assertIn("file:orders.txt", out)
+        self.assertIn("sha256 ", out)
+
     def test_a_row_that_cites_nothing_says_so(self):
         note = self.ws.root / "research" / "01_northbridge.md"
         note.write_text(note.read_text(encoding="utf-8").replace("## 1. Results (S1)", "## 1. Results"), encoding="utf-8")

@@ -332,6 +332,23 @@ class Numbers(Checked):
         # A worked-out row's figures are the arithmetic check's; only the inputs its working starts from are traced.
         self.assertEqual(worked, {"input_not_traced"})
 
+    def test_a_figure_in_cents_is_the_sources_figure_in_whole_units(self):
+        # 62 cents is the source's $0.62, and the note's $0.30 the source's 30 cents (#74).
+        page = b"<html><body><p>The board proposes a final dividend of $0.62 per share, and $1.25 in all.</p><p>An interim dividend of 30 cents was paid.</p></body></html>"
+        rows = {"- The proposed dividend is 62 cents per share (S1).": "supported", "- In all, 125 cents (S1).": "supported",
+                "- The interim dividend was $0.30 (S1).": "supported", "- The proposed dividend is 63 cents per share (S1).": "not_in_source",
+                "- The interim dividend was $0.31 (S1).": "not_in_source",
+                # A figure in cents is matched at its own scale only, and never as whole units written so (#78).
+                "- The interim dividend was $30 (S1).": "not_in_source", "- In all, $300,000 (S1).": "not_in_source",
+                "- Staff: 300 (S1).": "not_in_source",
+                "- In all, 125,000 cents (S1).": "not_in_source"}
+        note = "# Cents\n\n## 1. Dividends (S1)\n\n" + "\n".join(rows) + f"\n\n## Sources\n\n- **S1.** Northbridge. 2026. *Report.* {ANNUAL}\n"
+        (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+        judged = {r.row_text: r.status for r in self.results("numbers", {ANNUAL: page})}
+        self.assertEqual(judged, rows)
+        missed = next(r for r in self.results("numbers", {ANNUAL: page}) if r.status == "not_in_source")
+        self.assertEqual(missed.item, "63 cents")
+
     def test_a_miss_says_what_the_looser_test_makes_of_it(self):
         sources = research.Sources(self.ws, self.con)
         finding = research.Finding("numbers", "number", "4900000", "$4.9M", 0, 5)
@@ -403,6 +420,29 @@ class Labelled(Checked):
             LABELLED.replace("- Revenue was $551.1M (S1).", "- R&D, net: $64.2M (S1)."), encoding="utf-8")
         warned = {r.row_text for r in self.results("numbers", {ANNUAL: page}) if r.status == "not_near_label"}
         self.assertNotIn("- R&D, net: $64.2M (S1).", warned)
+
+    def test_headcount_is_near_employees_as_whole_words(self):
+        # "Headcount" and "employees" name one measure, so a row's headcount beside a source's employees isn't warned of.
+        filler = "Nothing else of note happened here. " * 12
+
+        def warned_of(row, said):
+            # Each page is fetched afresh.
+            self.con.execute("DELETE FROM fetches")
+            self.con.execute("DELETE FROM documents")
+            self.con.commit()
+            page = f"<html><body><p>{said}</p><p>{filler}</p></body></html>".encode()
+            (self.ws.root / "research" / "02_checks.md").write_text(LABELLED.replace("- Revenue was $551.1M (S1).", row), encoding="utf-8")
+            return row in {r.row_text for r in self.results("numbers", {ANNUAL: page}) if r.status == "not_near_label"}
+        rows = {"- Headcount at year end: 2,310 (S1).": "headcount", "- Employees at year end: 2,310 (S1).": "staff",
+                "- Staff at year end: 2,310 (S1).": "workforce"}
+        for row, word in rows.items():
+            for said in ("The group had 2,310 employees.", f"Its {word} was 2,310."):
+                with self.subTest(row=row, said=said):
+                    self.assertFalse(warned_of(row, said))
+        # Only whole words count: "employment" and "employer" are other measures.
+        for said in ("Employment costs were 2,310.", "The employer paid 2,310."):
+            with self.subTest(said=said):
+                self.assertTrue(warned_of("- Headcount at year end: 2,310 (S1).", said))
 
     def test_a_source_is_read_once_and_holds_what_the_assay_says_it_holds(self):
         text = LABELLED_PAGE.decode() + RELEASE_PAGE.decode() + LAKESIDE_PAGE.decode() + " 9M 2025, (12,400) and 3x."
@@ -547,6 +587,14 @@ class Bound(Checked):
 
 # Correct claims an adversarial review found failing the first version of these checks: each must not fail.
 ABSTAINS = {
+    # A table headed in cents gives its figures bare: 62 there is the note's 62 cents (#78).
+    "cents table": ("- The interim dividend for 2025 was 62 cents per share (S1).",
+                    "<table><tr><th>Dividend per share (cents)</th><th>2025</th></tr><tr><td>Interim dividend</td><td>62</td></tr></table>"),
+    "whole units in cents": ("- The interim dividend for 2025 was $0.30 per share (S1).",
+                             "<p>The interim dividend for 2025 was 30 cents per share.</p>"),
+    # 62 cents is the source's $0.62 for 2025, not the 62 stores it gives for 2024 (#74).
+    "cents": ("- The dividend for 2025 is 62 cents per share (S1).",
+              "<p>The company had 62 stores in 2024.</p><p>The dividend for 2025 is $0.62 per share.</p>"),
     "respectively": ("- Revenue was $812.4M in 2025 (S1).",
                      "<p>Revenue was $760.9 million and $812.4 million in 2024 and 2025, respectively.</p>"),
     "above a year": ("- Revenue was $812.4M in 2025 (S1).", "<p>Revenue of $812.4 million was 7% above 2024.</p>"),
@@ -575,6 +623,9 @@ ABSTAINS = {
     "split year": ("| Item, £m | 2024/25 |\n|---|---|\n| Revenue | 812.4 |",
                    "<p>Year ended 31 March</p><table><tr><th>£m</th><th>2025</th><th>2024</th></tr>"
                    "<tr><td>Revenue</td><td>812.4</td><td>760.9</td></tr></table>"),
+    # Under a split year, "2024/25", a year in the line may be the year it starts or the year it ends (#73).
+    "split-year heading": ("### Revenue 2024/25\n\n- Revenue in 2025 was \u00a3812.4m (S1).",
+                           "<p>Revenue was \u00a3812.4m in 2024.</p>"),
     "52 weeks": ("| Item, $M | 2025 |\n|---|---|\n| Cash | 214.6 |",
                  "<table><tr><th></th><th>January 3, 2026</th><th>December 28, 2024</th></tr>"
                  "<tr><td>Cash</td><td>214.6</td><td>187.3</td></tr></table>"),
@@ -601,6 +652,19 @@ ABSTAINS = {
     "count under heading": ("### Plants (US$ millions; S1)\n\n| Plant | Robots |\n|---|---|\n| North | 2,315 |",
                             "<p>(in thousands, except where noted)</p><table><tr><th></th><th>2025</th></tr>"
                             "<tr><td>North robots</td><td>2,315</td></tr></table>"),
+    # A figure before a comparative in brackets is only known not to be a bare year's that the brackets name (#79).
+    "before a comparative": ("| Item, \u00a3m | 2025 | 2024 |\n|---|---|---|\n| Operating profit | 58.4 | 51.7 |",
+                             "<p>Operating profit was \u00a358.4m (2024: \u00a351.7m).</p>"),
+    "before a comparative at a date": ("| Item, \u00a3m | 2025 |\n|---|---|\n| Net debt | 58.4 |",
+                                       "<p>Net debt was \u00a358.4m (30 June 2025: \u00a351.7m).</p>"),
+    "before a fiscal comparative": ("| Item, \u00a3m | 2024 |\n|---|---|\n| Revenue | 58.4 |",
+                                    "<p>Revenue was \u00a358.4m (FY24: \u00a351.7m).</p>"),
+    "before a comparative years back": ("| Item, \u00a3m | 2022 |\n|---|---|\n| Revenue | 58.4 |",
+                                        "<p>Revenue was \u00a358.4m (2019: \u00a351.7m).</p>"),
+    "before the same figure": ("| Item, \u00a3m | 2024 |\n|---|---|\n| Revenue | 58.4 |",
+                               "<p>Revenue was \u00a358.4m (2024: \u00a358.4m).</p>"),
+    "before a comparative, for a half": ("| Item, \u00a3m | 2024 |\n|---|---|\n| Revenue | 58.4 |",
+                                         "<p>In the six months, revenue was \u00a358.4m (2024: \u00a351.7m).</p>"),
 }
 
 
@@ -617,6 +681,22 @@ class BoundAbstains(Checked):
                 judged = self.results("numbers", {url: f"<html><body>{page}</body></html>".encode()})
                 self.assertTrue(judged and all(r.keys == ("S1",) for r in judged))
                 self.assertEqual([(r.item, r.status, r.detail) for r in judged if r.status in ("wrong_scale", "other_period")], [])
+
+
+class BeforeAComparative(Checked):
+    """A figure directly before a comparative for a bare year, "\u00a358.4m (2024: \u00a351.7m)", isn't that year's (#79)."""
+
+    def test_a_swapped_row_fails_in_both_cells(self):
+        url = "https://example.com/northbridge/swapped.html"
+        rows = "| Item, \u00a3m | 2025 | 2024 |\n|---|---|---|\n| Operating profit | 51.7 | 58.4 |"
+        note = f"# Swapped\n\n## 1. Results (S1)\n\n{rows}\n\n## Sources\n\n- **S1.** Northbridge. 2026. *Report.* {url}\n"
+        (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+        page = "<html><body><p>Operating profit was \u00a358.4m (2024: \u00a351.7m).</p></body></html>".encode()
+        found = {r.item: r for r in self.results("numbers", {url: page}) if r.status == "other_period"}
+        self.assertEqual(set(found), {"51.7", "58.4"})
+        self.assertEqual({r.verdict for r in found.values()}, {research.FAIL})
+        self.assertIn("comparative for 2024", found["58.4"].detail)
+        self.assertIn("where the note says 2024", found["58.4"].detail)
 
 
 TRACED = f"""# Traced
@@ -667,6 +747,37 @@ class Inputs(Checked):
         self.assertIn(("- Invented", "input_not_traced", "571.6"), traced)
         arithmetic = {r.item: r.status for r in self.results("arithmetic")}
         self.assertEqual(arithmetic["+12.0% (640.2 against 571.6)"], "recomputes")
+
+    def test_an_input_written_as_a_fraction_of_a_traced_percentage_says_so(self):
+        # #76: an input is matched on the number it writes, its sign, currency, scale and percent sign aside: 0.096
+        # isn't the 9.6% a row traced, and the warning says how the notes write it.
+        note = (f"# Rate\n\n## 1. Results (S1)\n\n- Revenue was 551.1, and the rate 9.6% (S1).\n\n## 2. Worked out\n\n"
+                f"COMPUTED from the rows above:\n\n- Interest: 52.9 (= 551.1 * 0.096).\n\n## Sources\n\n- **S1.** Report. {ANNUAL}\n")
+        (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+        found = [r for r in self.results("numbers", {ANNUAL: b"<p>Revenue was 551.1. The rate was 9.6%.</p>"})
+                 if r.status == "input_not_traced"]
+        self.assertEqual([r.item for r in found], ["0.096"])
+        self.assertIn("gives 9.6%", found[0].detail)
+        self.assertIn("write it as 9.6% here", found[0].detail)
+
+    def test_a_fraction_isnt_said_to_be_a_figure_the_notes_give_bare(self):
+        # 9.6 in a row is $9.6M here, not a rate, so 0.096 isn't said to be it.
+        note = (f"# Rate\n\n## 1. Results (S1)\n\n- Revenue was 551.1, and costs $9.6M (S1).\n\n## 2. Worked out\n\n"
+                f"COMPUTED from the rows above:\n\n- Interest: 52.9 (= 551.1 * 0.096).\n\n## Sources\n\n- **S1.** Report. {ANNUAL}\n")
+        (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+        found = [r for r in self.results("numbers", {ANNUAL: b"<p>Revenue was 551.1. Costs were $9.6 million.</p>"})
+                 if r.status == "input_not_traced"]
+        self.assertEqual([r.item for r in found], ["0.096"])
+        self.assertNotIn("9.6", found[0].detail.split("but not")[1])
+
+    def test_an_input_in_whole_units_of_a_row_in_cents_is_traced(self):
+        # 0.62 is the 62 cents a row the number check found, in whole units (#78).
+        note = (f"# Dividend\n\n## 1. Results (S1)\n\n- The quarterly dividend is 62 cents per share (S1).\n\n## 2. Worked out\n\n"
+                f"COMPUTED from the rows above:\n\n- Annual dividend: $2.48 (= 0.62 * 4).\n\n## Sources\n\n- **S1.** Report. {ANNUAL}\n")
+        (self.ws.root / "research" / "02_checks.md").write_text(note, encoding="utf-8")
+        found = [(r.status, r.item) for r in self.results("numbers", {ANNUAL: b"<p>The quarterly dividend is 62 cents a share.</p>"})
+                 if r.status.startswith("input")]
+        self.assertEqual(found, [("inputs_traced", "$2.48 (= 0.62 * 4)")])
 
     def test_an_input_from_a_row_that_couldnt_be_judged_isnt_judged(self):
         traced = self.traced(pages={})

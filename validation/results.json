@@ -1,7 +1,7 @@
 {
  "versions": {
   "tool": "0.1.0",
-  "assay": "1.9.0"
+  "assay": "1.10.0"
  },
  "corpus": {
   "cases": 5,
@@ -14,16 +14,16 @@
     "clean": {
      "n": 42,
      "fail": 0,
-     "warn": 3,
+     "warn": 2,
      "not judged": 0,
-     "pass": 39
+     "pass": 40
     },
     "period": {
      "n": 27,
      "fail": 9,
-     "warn": 3,
+     "warn": 2,
      "not judged": 0,
-     "pass": 15
+     "pass": 16
     },
     "scale": {
      "n": 7,
@@ -56,9 +56,9 @@
     "no_separator": {
      "n": 1,
      "fail": 0,
-     "warn": 1,
+     "warn": 0,
      "not judged": 0,
-     "pass": 0
+     "pass": 1
     },
     "spelled_unit": {
      "n": 4,
@@ -313,16 +313,16 @@
     "clean": {
      "n": 34,
      "fail": 0,
-     "warn": 1,
+     "warn": 0,
      "not judged": 0,
-     "pass": 33
+     "pass": 34
     },
     "period": {
      "n": 16,
      "fail": 0,
-     "warn": 8,
+     "warn": 9,
      "not judged": 0,
-     "pass": 8
+     "pass": 7
     },
     "scale": {
      "n": 4,
@@ -333,8 +333,8 @@
     },
     "rounded_period": {
      "n": 1,
-     "fail": 0,
-     "warn": 1,
+     "fail": 1,
+     "warn": 0,
      "not judged": 0,
      "pass": 0
     },
@@ -368,10 +368,10 @@
     },
     "rounded": {
      "n": 9,
-     "fail": 2,
-     "warn": 1,
+     "fail": 0,
+     "warn": 0,
      "not judged": 0,
-     "pass": 6
+     "pass": 9
     },
     "line": {
      "n": 3,
@@ -1162,10 +1162,8 @@
    "variant": "clean",
    "expect": "correct",
    "line": "- Staff at year end: 4,215 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: numbers: 4,215: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "annual-prose",
@@ -1175,10 +1173,8 @@
    "variant": "period",
    "expect": "error",
    "line": "- Staff at year end: 3,980 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: numbers: 3,980: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else"
-   ],
+   "outcome": "pass",
+   "reported": [],
    "told_apart": false,
    "value_in_sources": true
   },
@@ -1235,10 +1231,8 @@
    "variant": "no_separator",
    "expect": "correct",
    "line": "- Staff at year end: 4215 (S1).",
-   "outcome": "warn",
-   "reported": [
-    "warn: numbers: 4215: the source holds it, but none of the row's words (Staff) is within 250 characters of it there, so it may be a figure for something else"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "annual-prose",
@@ -1805,9 +1799,11 @@
    "variant": "period",
    "expect": "error",
    "line": "Halvard Pumps grew revenue to $760.9M in 2025, up 6.8% on the year before.",
-   "outcome": "pass",
-   "reported": [],
-   "told_apart": false,
+   "outcome": "warn",
+   "reported": [
+    "warn: numbers: $760.9M: number 760900000: given here for 2025, but the notes give it for 2024, at annual-prose.md:9: check the year"
+   ],
+   "told_apart": true,
    "value_in_sources": true
   },
   {
@@ -1833,9 +1829,9 @@
    "variant": "rounded_period",
    "expect": "error",
    "line": "Halvard Pumps grew revenue to $761M in 2025, up 6.8% on the year before.",
-   "outcome": "warn",
+   "outcome": "fail",
    "reported": [
-    "warn: numbers: $761M: number 761000000: rounds 760900000, which the notes give for 2024 at annual-prose.md:9, not for 2025; a source they cite holds it as written (https://example.com/halvard/annual-2025.html)"
+    "fail: numbers: $761M: number 761000000: rounds 760900000, which the notes give for 2024 at annual-prose.md:9, not for 2025"
    ],
    "told_apart": true,
    "value_in_sources": true
@@ -1906,7 +1902,7 @@
    "line": "Halvard Pumps grew revenue to $812.4M in 2025, up 12% on the year before.",
    "outcome": "fail",
    "reported": [
-    "fail: numbers: 12%: percent 12: rounds 11.9%, which the notes give at annual-prose.md:24, on a line about something else: it shares no describing word with this sentence"
+    "fail: numbers: 12%: percent 12: 12% doesn't round 6.8%, which the notes give at annual-prose.md:23, on a line about what this sentence names"
    ],
    "told_apart": true,
    "value_in_sources": true
@@ -1964,10 +1960,8 @@
    "variant": "rounded",
    "expect": "correct",
    "line": "Halvard Pumps grew revenue to $812.4M in 2025, up 7% on the year before.",
-   "outcome": "fail",
-   "reported": [
-    "fail: numbers: 7%: percent 7: not in the notes, nor in the text of a source they cite"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "annual-prose",
@@ -2251,10 +2245,8 @@
    "variant": "clean",
    "expect": "correct",
    "line": "The company ended the year with 4,215 employees.",
-   "outcome": "warn",
-   "reported": [
-    "warn: numbers: 4,215: number 4215: in the notes, but only on lines about other things, none of whose words this sentence uses, so it may be a figure for something else. Nearest: annual-prose.md:14 '- Staff at year end: 4,215 (S1).'"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "annual-prose",
@@ -2309,10 +2301,8 @@
    "variant": "rounded",
    "expect": "correct",
    "line": "The company ended the year with some 4,200 employees.",
-   "outcome": "fail",
-   "reported": [
-    "fail: numbers: 4,200: number 4200: not in the notes, nor in the text of a source they cite"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "annual-prose",
@@ -5855,10 +5845,8 @@
    "variant": "rounded",
    "expect": "correct",
    "line": "Orrin Medical's third-quarter revenue rose about 9% to $214.3M.",
-   "outcome": "warn",
-   "reported": [
-    "warn: numbers: 9%: percent 9: supported by a source, not by the notes (https://example.com/orrin/q3-2025-release.html)"
-   ]
+   "outcome": "pass",
+   "reported": []
   },
   {
    "case": "quarterly-release",

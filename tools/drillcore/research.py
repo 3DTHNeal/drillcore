@@ -220,10 +220,16 @@ class Sources:
             return
         found = assay_numbers.quantities(self.matchable(url), POLICY)
         self._evidence[url, None] = evidence_of(found)
-        index: dict[str, list[tuple[Decimal, int]]] = {"number": [], "percent": []}
+        # Each figure is indexed by the kinds `assay_numbers.readings` looks for: a figure in cents in whole units,
+        # apart from the other numbers, and a bare number among the bare ones as well.
+        index: dict[str, list[tuple[Decimal, int]]] = {kind: [] for kind in assay_numbers.WRITTEN}
         for quantity in found:
-            if quantity.kind in index and quantity.amount is not None:
+            if (whole := quantity.whole()) is not None:  # 30 cents stands where a claim's $0.30 is looked for.
+                index["cents"].append((whole[1], quantity.start))
+            elif quantity.kind in index and quantity.amount is not None:
                 index[quantity.kind].append((quantity.amount, quantity.start))
+                if quantity.plain():
+                    index["bare"].append((quantity.amount, quantity.start))
         self._places[url] = {}
         self._at[url] = {quantity.start: quantity for quantity in found}
         for kind, held in index.items():
@@ -232,27 +238,23 @@ class Sources:
 
     def places(self, url: str, claim: assay_numbers.Quantity) -> list[int]:
         """Where in a source's readable text the figure a claim states stands, as the assay would find it: the same
-        value to the claim's precision, at any scale the measured policy allows a figure of its length. A percentage is
-        found as a percentage, or as a bare number, as the policy reads one."""
+        value to the claim's precision, at any scale the measured policy allows a figure of its length, each way
+        `assay_numbers.readings` reads it. A percentage is found as a percentage, or as a bare number, as the policy
+        reads one. A figure in cents is found in whole units and as a bare number, at that scale only: 62 cents where
+        the source gives $0.62, and never where it gives $62."""
         if url not in self._places:
             self._read(url)
-        if claim.amount is None or claim.kind not in ("number", "percent"):
-            return []
-        slack = Decimal(5).scaleb(claim.exponent - 1)
-        if claim.kind == "percent":
-            readings = [("percent", 0), ("number", 0)]
-        else:
-            shifts = POLICY.shifts if claim.figures >= POLICY.figures else (0,)
-            readings = [("number", shift) for shift in shifts]
         starts: list[int] = []
-        for kind, shift in readings:
+        for kind, amount, exponent, shifts in assay_numbers.readings(claim, POLICY):
             amounts, at = self._places[url][kind]
-            low, high = (claim.amount - slack).scaleb(-shift), (claim.amount + slack).scaleb(-shift)
-            i = bisect_left(amounts, low)
-            while i < len(amounts) and amounts[i] <= high:
-                starts.append(at[i])
-                i += 1
-        return starts
+            slack = Decimal(5).scaleb(exponent - 1)
+            for shift in shifts:
+                low, high = (amount - slack).scaleb(-shift), (amount + slack).scaleb(-shift)
+                i = bisect_left(amounts, low)
+                while i < len(amounts) and amounts[i] <= high:
+                    starts.append(at[i])
+                    i += 1
+        return list(dict.fromkeys(starts))
 
     def quantity_at(self, url: str, start: int) -> assay_numbers.Quantity:
         """The quantity a source's readable text states at a place `places` gave."""
@@ -263,14 +265,7 @@ class Sources:
 def evidence_of(found: list[assay_numbers.Quantity]) -> assay_numbers.Evidence:
     """What `assay_numbers.evidence(text, policy=POLICY)` gives, from the quantities it would read in that text. The
     tests hold the two equal, so a change in the assay shows there."""
-    def held(kind: str) -> frozenset[str]:
-        return frozenset(q.value for q in found if q.kind == kind)
-
-    def amounts(kind: str) -> tuple[Decimal, ...]:
-        return tuple(sorted({q.amount for q in found if q.kind == kind and q.amount is not None}))
-
-    return assay_numbers.Evidence(held("number"), held("percent"), held("spelled"), held("multiple"),
-                                  amounts("number"), amounts("percent"), frozenset(q.form() for q in found if q.spaced))
+    return assay_numbers.evidence_in(found)
 
 
 def as_assay_reads(text: str) -> str:
@@ -282,11 +277,16 @@ def combined(parts: list[assay_numbers.Evidence]) -> assay_numbers.Evidence:
     """Several sources' evidence as one."""
     if len(parts) == 1:
         return parts[0]
-    return assay_numbers.Evidence(
-        frozenset().union(*(p.numbers for p in parts)), frozenset().union(*(p.percents for p in parts)),
-        frozenset().union(*(p.spelled for p in parts)), frozenset().union(*(p.multiples for p in parts)),
-        tuple(sorted(set().union(*(p.number_amounts for p in parts)))),
-        tuple(sorted(set().union(*(p.percent_amounts for p in parts)))), frozenset().union(*(p.spaced for p in parts)))
+
+    def written(name: str) -> frozenset[str]:
+        return frozenset().union(*(getattr(part, name) for part in parts))
+
+    def amounts(name: str) -> tuple[Decimal, ...]:
+        return tuple(sorted(set().union(*(getattr(part, name) for part in parts))))
+
+    return assay_numbers.Evidence(written("numbers"), written("percents"), written("spelled"), written("multiples"),
+                                  amounts("number_amounts"), amounts("percent_amounts"), written("spaced"),
+                                  written("cents"), amounts("cents_amounts"), written("bare"), amounts("bare_amounts"))
 
 
 def body_of(line: NoteLine, known: dict[str, list[str]]) -> str:
@@ -564,10 +564,28 @@ def label_words(text: str) -> dict[str, str]:
     return {word.lower()[:STEM]: word for word in LABEL_WORD.findall(text) if word.lower() not in NOT_LABELS}
 
 
+# Words that name the same measure, each read as the stem given: a draft's "employees" or "headcount" is the notes'
+# "Staff" (#55). Whole words only: "Employment tribunal claims", "Employer contributions" and "Workflow automations"
+# count no staff, and keep their own stems (#77). Only between a draft and the notes (`describing_words`); a row is
+# looked for beside a source's words by `STAFF_WORDS`, whole words only.
+SAME_MEASURE = {word: "staff" for word in (
+    "employee", "employees", "employed", "headcount", "headcounts", "workforce", "workforces")}
+# "Capital employed", as in a return on it, employs no one: its "employed" isn't read as staff.
+CAPITAL_EMPLOYED = re.compile(r"\b(capital)\s+employed\b", re.I)
+# Whole words that name a company's people, any of which stands for the others beside a figure in a source: a row's
+# "Headcount ... 2,310" is the source's "2,310 employees" (`unlabelled`). Whole words, since "employment" and "employer"
+# are other measures, and "staffing" may be a cost.
+STAFF_WORDS = frozenset({"staff", "employee", "employees", "headcount", "headcounts", "workforce", "workforces",
+                         "personnel", "people"})
+
+
 def describing_words(text: str) -> dict[str, str]:
     """The words a draft's sentence or a line of the notes describes its figures by, as {stem: word}: `label_words`,
-    and each abbreviation joined by an ampersand, such as R&D (`JOINED`)."""
-    return {**label_words(text), **{word.lower(): word for word in JOINED.findall(text)}}
+    and each abbreviation joined by an ampersand, such as R&D (`JOINED`). Words that name the same measure share a stem
+    (`SAME_MEASURE`)."""
+    found = {SAME_MEASURE.get(word.lower(), word.lower()[:STEM]): word
+             for word in LABEL_WORD.findall(CAPITAL_EMPLOYED.sub(r"\1 capital", text)) if word.lower() not in NOT_LABELS}
+    return {**found, **{word.lower(): word for word in JOINED.findall(text)}}
 
 
 def unlabelled(claim: assay_numbers.Quantity, labels: dict[str, str], urls: list[str], sources: Sources) -> bool:
@@ -575,13 +593,15 @@ def unlabelled(claim: assay_numbers.Quantity, labels: dict[str, str], urls: list
     is nothing to judge: a figure too short to place, or one the locator can't find (it was matched in a table's unit)."""
     if claim.figures < (PERCENT_FIGURES if claim.kind == "percent" else 3) or not labels:
         return False
+    # A row naming the company's people is near any word that names them (`STAFF_WORDS`).
+    staff = STAFF_WORDS if any(word.lower() in STAFF_WORDS for word in labels.values()) else frozenset()
     located = False
     for url in urls:
         text = sources.matchable(url)
         for start in sources.places(url, claim):
             located = True
             near = text[max(0, start - NEAR):start + NEAR].lower()
-            if any(word.lower()[:STEM] in labels for word in LABEL_WORD.findall(near)):
+            if any(word[:STEM] in labels or word in staff for word in LABEL_WORD.findall(near)):
                 return False
     return located
 
@@ -684,8 +704,9 @@ MOST_PLACES = 60
 
 def written_scale(quantity: assay_numbers.Quantity) -> int | None:
     """The power of ten a figure's own words scale it by: 6 for $43.8M or 43.8 million, 0 for a bare 1,284,617. None
-    for what isn't a plain number, or one written with a letter after a space, such as 212 K, which may be a unit."""
-    if quantity.kind != "number" or quantity.amount is None or quantity.spaced:
+    for what isn't a plain number, or one written with a letter after a space, such as 212 K, which may be a unit, or
+    a number in cents, which is 62 or $0.62 as the other side writes it."""
+    if quantity.kind != "number" or quantity.amount is None or quantity.spaced or quantity.cents:
         return None
     digits = digits_of(quantity.text)
     if digits is None:
@@ -786,7 +807,8 @@ def wrong_scale(claim: assay_numbers.Quantity, body: str, header: list[str], url
 # than December in it. On the source's side, every place the figure stands must be a table cell whose column's
 # heading names one year and nothing else, as `measures.table_year` reads it, of the same basis (fiscal or neither),
 # and not the note's; or a sentence whose clause names one year that is the figure's own, not a base or a bound ("7%
-# above 2024", "in 2024 and 2025, respectively", "since 2021"), as `prose_year` reads it.
+# above 2024", "in 2024 and 2025, respectively", "since 2021"), as `prose_year` reads it; or a figure directly before a
+# comparative in brackets for the note's year, "£58.4m (2024: £51.7m)", as `measures.before_comparative` reads it.
 BOUNDARY = re.compile(r"\b(?:beginning|start|opening|brought forward|brought fwd|b/f|bfwd|commencement|going into)\b"
                       r"|\bJan(?:uary)?\.?\s+1\b|\b1(?:st)?\s+Jan(?:uary)?\b|\b0?1[/.]0?1[/.]|prior[\s-]year\s+clos", re.I)
 # What makes a note's clause about more than one period, or less than one year, so the year it names may not be the
@@ -842,7 +864,7 @@ def note_period(claim: assay_numbers.Quantity, body: str, header: list[str], hea
     table column headed by a year and nothing else (`measures.year_cell`), or a clause naming one year and nothing of
     comparison or of a part of a year (`NOT_ONE_YEAR`). None otherwise, or when its section's heading names a part of a
     year."""
-    if any(not full_year(period) for period in measures.periods(heading) if period.year or period.months):
+    if any(not full_year(period) for period in measures.periods(heading) if period.year or period.months or period.split):
         return None
     if body.startswith("|"):
         column = body.count("|", 0, claim.start) - 1
@@ -871,16 +893,24 @@ def other_period(claim: assay_numbers.Quantity, body: str, header: list[str], he
     found = places_of(claim, urls, sources)
     if not found or len(found) > MOST_PLACES:
         return ""
-    given: list[measures.Period] = []
+    given: list[str] = []
     for url, there in found:
         text = sources.matchable(url)
-        period = measures.table_year(text, there.start) or prose_year(text, there.start, there.end)
-        if (period is None or BOUNDARY.search(measures.source_context(text, there.start, there.end).label)
-                or period.basis != said.basis or measures.differ(said, period) != "year"):
+        if BOUNDARY.search(measures.source_context(text, there.start, there.end).label):
             return ""
-        given.append(period)
-    shown = ", ".join(dict.fromkeys(period.shown() for period in given))
-    return f"the source gives it for {shown}, where the note says {said.shown()}"
+        period = measures.table_year(text, there.start) or prose_year(text, there.start, there.end)
+        if period is None:
+            # "£58.4m (2024: £51.7m)": whatever 58.4 is, the source gives 2024 another figure (#79).
+            before = measures.before_comparative(text, there.start, there.end)
+            if before is None or said.basis or before.year != said.year:
+                return ""
+            given.append(f"before a comparative for {before.shown()}, so for another year")
+        elif period.basis != said.basis or measures.differ(said, period) != "year":
+            return ""
+        else:
+            given.append(f"for {period.shown()}")
+    shown = ", ".join(dict.fromkeys(given))
+    return f"the source gives it {shown}, where the note says {said.shown()}"
 
 
 # ---------------------------------------------------------------- the inputs of a worked-out figure
@@ -891,7 +921,10 @@ def other_period(claim: assay_numbers.Quantity, body: str, header: list[str], he
 # by a source the worked-out row cites itself. An input that is none of these is a warning (`input_not_traced`), and one
 # written only in a row the number check couldn't judge, for want of a source or its text, isn't judged either
 # (`input_not_judged`). A small whole number (12 or under) and a power of ten are constants of the arithmetic, such as
-# months or a unit, and aren't traced. An input is matched by its digits alone, wherever in the notes they're written.
+# months or a unit, and aren't traced. An input is matched on the number it writes, its sign, currency, scale and
+# percent sign aside, wherever in the notes it's written: 9.6% is the 9.6 of a row, but 0.096 isn't, and the warning
+# says so when a row gives as a percentage what the input writes as a fraction (`as_written`). A row's figure in cents
+# is matched in whole units too, as the number check reads it: 0.62 is the 62 cents of a row.
 DIGITS = re.compile(r"\d[\d,]*(?:\.\d+)?")
 POWER_OF_TEN = re.compile(r"10*")
 
@@ -916,10 +949,11 @@ def constant(written: str) -> bool:
 
 
 def traced_figures(lines: list[NoteLine], sources: Sources, checked: list[Result],
-                   workings: list[arithmetic_check.Result]) -> tuple[set[Decimal], set[Decimal]]:
+                   workings: list[arithmetic_check.Result]) -> tuple[set[Decimal], set[Decimal], set[Decimal]]:
     """The figures the notes have traced: each figure of a row the number check judged, but those it didn't find, and
     the result of each worked-out row that recomputes. Then the figures of rows it couldn't judge, for want of a source
-    or its text: an input taken from one of those isn't judged either."""
+    or its text: an input taken from one of those isn't judged either. Then those of the first that a row writes as a
+    percentage, for the warning of an input that writes one as a fraction (`as_written`)."""
     # A row the check judged gave a pass, or a failure for each figure it didn't find (in the source, or at its pinpoint).
     judged = {(r.note, r.line_no) for r in checked if r.status == "supported" or r.verdict == FAIL}
     unjudged = {(r.note, r.line_no) for r in checked if r.verdict == NOT_JUDGED}
@@ -929,6 +963,7 @@ def traced_figures(lines: list[NoteLine], sources: Sources, checked: list[Result
             failed.setdefault((r.note, r.line_no), set()).add(digits_of(r.item))
     traced: set[Decimal] = set()
     waiting: set[Decimal] = set()
+    percents: set[Decimal] = set()
     for line in lines:
         where = (line.note, line.line_no)
         if where in judged or where in unjudged:
@@ -936,19 +971,23 @@ def traced_figures(lines: list[NoteLine], sources: Sources, checked: list[Result
                 value = digits_of(claim.text)
                 if value is not None and value not in failed.get(where, set()):
                     (traced if where in judged else waiting).add(value)
+                    if (whole := claim.whole()) is not None:  # 62 cents is the 0.62 a working writes.
+                        (traced if where in judged else waiting).add(whole[1])
+                    if where in judged and "%" in claim.text:
+                        percents.add(value)
     worked_out = {(line.note, line.line_no) for line in lines if line.worked_out}
     for working in workings:
         value = digits_of(working.stated)
         if working.status == "ok" and (working.note, working.line) in worked_out and value is not None:
             traced.add(value)
-    return traced, waiting - traced
+    return traced, waiting - traced, percents
 
 
 def inputs(lines: list[NoteLine], sources: Sources, checked: list[Result],
            workings: list[arithmetic_check.Result]) -> Iterator[Result]:
     """Each worked-out row's working, with its inputs traced: one pass when every input is, and a warning for each one
     that isn't. `checked` are the number check's results, which say which rows' figures were found in their sources."""
-    traced, waiting = traced_figures(lines, sources, checked, workings)
+    traced, waiting, percents = traced_figures(lines, sources, checked, workings)
     by_line = {(line.note, line.line_no): line for line in lines if line.worked_out and line.section == "notes"}
     for working in workings:
         line = by_line.get((working.note, working.line))
@@ -968,8 +1007,20 @@ def inputs(lines: list[NoteLine], sources: Sources, checked: list[Result],
                 continue
             cited = "nor in a source the line cites" if urls else "and the line cites no source with text to hold it"
             yield Result("numbers", line.note, line.line_no, "input_not_traced", line.keys, written,
-                         f"an input of {working.item}, but not in any row of the notes the number check judged, {cited}",
-                         line.text)
+                         f"an input of {working.item}, but not in any row of the notes the number check judged, {cited}"
+                         + as_written(written, percents), line.text)
+
+
+def as_written(written: str, percents: set[Decimal]) -> str:
+    """What to add to the warning of an input written as a fraction, 0.096, when a row the number check judged writes
+    a hundred times it as a percentage, 9.6%: an input is matched on the number it writes, so the two aren't matched.
+    The row's figure may be another rate, so the warning says what to do only if it's this one."""
+    value = digits_of(written)
+    if value is None or "%" in written or not 0 < value < 1 or value * 100 not in percents:
+        return ""
+    shown = format((value * 100).normalize(), "f")
+    return (f"; a row the number check judged gives {shown}%, and an input is matched on the number it writes: if "
+            f"{written} is that rate, write it as {shown}% here")
 
 
 # ---------------------------------------------------------------- all four
@@ -977,9 +1028,10 @@ def inputs(lines: list[NoteLine], sources: Sources, checked: list[Result],
 # ---------------------------------------------------------------- sections
 
 # What a line of the notes came to, from the results of the checks that read the sources, best first: held to a
-# source (judged against its text, whether it passed or not), waiting on a source whose text isn't held, or citing no
-# source. A line with none of these was given nothing to judge against a source.
-HELD, WAITING, UNSOURCED = "held", "waiting", "unsourced"
+# source (judged against its text, whether it passed or not), waiting on a source whose text isn't held, citing no
+# source, or a working with an input traced to nothing, which was looked for and not found. A line with none of these
+# was given nothing to judge against a source.
+HELD, WAITING, UNSOURCED, UNTRACED = "held", "waiting", "unsourced", "untraced"
 WAITING_ON = frozenset({"source_text_unavailable", "input_not_judged"})
 # A worked-out row counts once its inputs are traced. One whose inputs aren't rests on nothing a source holds.
 NOT_HELD = frozenset({"input_not_traced"})
@@ -987,12 +1039,14 @@ NOT_HELD = frozenset({"input_not_traced"})
 
 def line_states(results: list[Result]) -> dict[tuple[str, int], str]:
     """What each line of the notes came to against its sources, by note and line number."""
-    rank = {HELD: 0, WAITING: 1, UNSOURCED: 2}
+    rank = {HELD: 0, WAITING: 1, UNSOURCED: 2, UNTRACED: 3}
     states: dict[tuple[str, int], str] = {}
     for r in results:
-        if r.check not in AGAINST_SOURCES or r.status in DECLARED or r.status in NOT_HELD:
+        if r.check not in AGAINST_SOURCES or r.status in DECLARED:
             continue
-        if r.status in WAITING_ON:
+        if r.status in NOT_HELD:
+            state = UNTRACED
+        elif r.status in WAITING_ON:
             state = WAITING
         elif r.status == "no_source_key":
             state = UNSOURCED
@@ -1006,28 +1060,72 @@ def line_states(results: list[Result]) -> dict[tuple[str, int], str]:
     return states
 
 
+def against_sources(r: Result) -> bool:
+    """Whether a result is one of those that hold a line to a source's text, judged or not. What the workspace says
+    isn't judged (`DECLARED`) isn't, and nor is an input traced to nothing (`NOT_HELD`): it's a warning that nothing
+    holds the input, so a run whose only results are those judged nothing."""
+    return r.check in AGAINST_SOURCES and r.status not in DECLARED and r.status not in NOT_HELD
+
+
 def judgeable(line: NoteLine) -> bool:
     """Whether a line is one a check could judge: a row or prose, not a heading, in the notes rather than a Sources list."""
     return line.kind in ("row", "prose") and line.section == "notes"
 
 
-def nothing_judged(lines: list[NoteLine], results: list[Result]) -> int:
+def header_rows(text: str) -> set[int]:
+    """The line numbers of each table's header row in a note's text: a row with a divider under it."""
+    lines = text.splitlines()
+    return {number for number, line in enumerate(lines, 1) if line.strip().startswith("|") and number < len(lines)
+            and re.fullmatch(r"\|[\s\-:|]+\|", lines[number].strip())}
+
+
+def passages(lines: list[NoteLine], headers: set[tuple[str, int]]) -> list[list[NoteLine]]:
+    """The lines a check could judge, as a reader reads them: a row or a bullet, or a paragraph, whose wrapped lines
+    are one. A line of prose straight after one of prose or a bullet, with no blank between, goes on with it, as
+    Markdown reads it. A table's header row names what's below it, and is none."""
+    found: list[list[NoteLine]] = []
+    for line in lines:
+        if not judgeable(line) or (line.note, line.line_no) in headers:
+            continue
+        last = found[-1][-1] if found else None
+        if (line.kind == "prose" and last is not None and last.note == line.note and last.line_no == line.line_no - 1
+                and not last.text.startswith("|")):
+            found[-1].append(line)
+        else:
+            found.append([line])
+    return found
+
+
+def nothing_judged(ws: Workspace, lines: list[NoteLine], results: list[Result]) -> int:
     """How many lines of the notes hold nothing the checks judge against a source: no quotation, and no figure in a row,
-    or one only of a kind they don't hold to a source. Prose that paraphrases a source, or claims more than it says, is
-    among them, and only a reader can hold it to its source."""
+    or one only of a kind they don't hold to a source. A working whose input was looked for and traced to nothing was
+    judged, and isn't among them. Prose that paraphrases a source, or claims more than it says, is
+    among them, and only a reader can hold it to its source. A paragraph wrapped across lines of the file is one line,
+    as a reader sees it, and neither a table's header row nor a line leading into the rows below it, as "COMPUTED from
+    the table above:" does, is one: what they say is in the rows."""
     states = line_states(results)
-    return sum(judgeable(line) and (line.note, line.line_no) not in states for line in lines)
+    headers = {(path.name, number) for path in note_files(ws) for number in header_rows(path.read_text(encoding="utf-8"))}
+    after = {(line.note, line.line_no): following for line, following in zip(lines, lines[1:], strict=False)
+             if following.note == line.note}
+
+    def leads_in(passage: list[NoteLine]) -> bool:
+        last = passage[-1]
+        following = after.get((last.note, last.line_no))
+        return last.kind == "prose" and last.text.endswith(":") and following is not None and following.kind == "row"
+    return sum(not leads_in(passage) and not any((line.note, line.line_no) in states for line in passage)
+               for passage in passages(lines, headers))
 
 
-def unread_sources(ws: Workspace, con: sqlite3.Connection) -> list[tuple[str, str, str]]:
+def unread_sources(ws: Workspace, con: sqlite3.Connection, failing: bool = False) -> list[tuple[str, str, str]]:
     """Each address the notes cite whose text isn't held, with what stands between it and its text, as (address, kind,
     what to do) in the order the notes cite them (`citations.url_problem`). An address whose citation fails, as one
-    with nothing at it, is left to its failure, which says as much."""
+    with nothing at it, is left to its failure, which says as much, unless `failing`: a command that doesn't list the
+    failures, as `figures` doesn't, names those too."""
     found: list[tuple[str, str, str]] = []
     for url in dict.fromkeys(url for (url,) in con.execute(
             "SELECT url FROM sources WHERE origin IN ('cited', 'r_page') AND source_key IS NOT NULL ORDER BY id")):
         problem = citation_check.url_problem(ws, con, url)
-        if problem is not None and VERDICT[problem[1]] == NOT_JUDGED:
+        if problem is not None and (VERDICT[problem[1]] == NOT_JUDGED or failing):
             found.append((url, problem[1], problem[2]))
     return found
 
@@ -1042,6 +1140,7 @@ def said_under(counts: Counter[str]) -> str:
     parts = [f"{counts[HELD]} held to a source" if counts[HELD] else "",
              f"{counts[WAITING]} waiting on a source with no text held" if counts[WAITING] else "",
              f"{counts[UNSOURCED]} citing no source" if counts[UNSOURCED] else "",
+             f"{counts[UNTRACED]} worked out from an input traced to nothing" if counts[UNTRACED] else "",
              f"{counts['']} with nothing the checks judge against a source" if counts[""] else ""]
     return f"Under it: {total} line{'' if total == 1 else 's'}" + (": " + ", ".join(p for p in parts if p) if total else "")
 

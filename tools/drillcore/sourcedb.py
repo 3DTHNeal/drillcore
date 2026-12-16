@@ -4,7 +4,7 @@ compare the notes with them.
 - `record_sources` reads the notes and records every URL they cite, with the source key that cites it.
 - `fetch` downloads each cited URL once, keeps the raw bytes, and extracts the text. A JSON body is kept, and read as
   text only when the workspace lists its address under `[sources] read_json` (see `json_text`). A failure is kept with
-  its kind and since when the address has failed so (`failure_kind`, `confirmed_dead`).
+  its kind and since when the address has failed so (`failure_kind`, `confirmed_dead`, `failure`).
 - `import_file` keeps a local file with no public address, named in a Sources entry as `file:deck.pdf`, the same way.
 - `load_sec` loads the SEC's structured facts and filing lists for the companies the workspace names.
 - `check_figures` looks for each number in the notes in the text of the source its row cites.
@@ -30,6 +30,7 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -51,6 +52,13 @@ TIMEOUT = 60
 # What `fetch` returns for one URL: status, content type, final URL, body, error.
 Response = tuple[int | None, str, str, bytes, str | None]
 
+# A fetch, as nine columns: what an older version, and Pyrite's mirror of this one, write a fetch as, by position.
+FETCH_COLUMNS = ("url", "final_url", "http_status", "content_type", "bytes", "sha256", "raw_path", "fetched_at", "error")
+FETCHES = """CREATE TABLE IF NOT EXISTS fetches (
+    url TEXT PRIMARY KEY, final_url TEXT, http_status INTEGER, content_type TEXT, bytes INTEGER,
+    sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT
+);"""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY,
@@ -62,11 +70,15 @@ CREATE TABLE IF NOT EXISTS sources (
     citation TEXT,
     UNIQUE(note_file, source_key, url)
 );
-CREATE TABLE IF NOT EXISTS fetches (
-    url TEXT PRIMARY KEY, final_url TEXT, http_status INTEGER, content_type TEXT, bytes INTEGER,
-    sha256 TEXT, raw_path TEXT, fetched_at TEXT, error TEXT,
-    error_kind TEXT,               -- a failure's kind (`failure_kind`): gone | no_such_host | refused | failed
-    failed_since TEXT              -- when the address first failed so, unbroken by any other answer
+{FETCHES}
+-- What an address's last fetch came to when it failed. A table of its own, so `fetches` keeps the nine columns an older
+-- version, or Pyrite's mirror of this one, writes a fetch as. A row stands only for the fetch made at its fetched_at:
+-- once a fetch it didn't see replaces that one, the row says nothing (`failure`).
+CREATE TABLE IF NOT EXISTS fetch_failures (
+    url TEXT PRIMARY KEY,
+    kind TEXT,                     -- `failure_kind`: gone | no_such_host | refused | failed
+    since TEXT,                    -- when the address first failed so, unbroken by any other answer
+    fetched_at TEXT                -- the fetch this is about, as `fetches` records it
 );
 CREATE TABLE IF NOT EXISTS local_files (
     address TEXT PRIMARY KEY,      -- file:deck.pdf, as a Sources entry names it
@@ -114,11 +126,14 @@ CREATE TABLE IF NOT EXISTS xbrl_claims (
     scale REAL, tolerance REAL, status TEXT, found_value REAL,
     found_concept TEXT, found_form TEXT, found_filed TEXT, detail TEXT
 );
-"""
+""".replace("{FETCHES}", FETCHES)
 
 # Columns added to a table after a workspace may have made it, as (table, column). `connect` adds any that's missing.
-ADDED_COLUMNS = (("note_figures", "detail"), ("fetches", "error_kind"), ("fetches", "failed_since"))
-URL = re.compile(r"https?://[^\s)>\"`\]]+")
+ADDED_COLUMNS = (("note_figures", "detail"),)
+# A web address as a note writes it. It ends at a space or a closing mark, but keeps parentheses it opens and closes, as
+# in https://en.wikipedia.org/wiki/Northbridge_(company), so one written inside parentheses or a Markdown link still ends
+# before the parenthesis that closes them.
+URL = re.compile(r"https?://(?:[^\s()>\"`\]]|\([^\s()>\"`\]]*\)|\()+")
 # A file with no public address, such as a PDF from a data room or an email, named in a Sources entry as `file:deck.pdf`.
 # Its bytes come from `drillcore import-file`, never from a fetch.
 LOCAL = "file:"
@@ -136,6 +151,25 @@ DOC_NUMBER = re.compile(r"(?<![0-9.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)
 UNIT = re.compile(r"^\s?(%|bn\b|billion\b|million\b|thousand\b|M\b|B\b|k\b|cents?\b|¢)")
 # A figure in cents, "62 cents" or "62¢": a source may write it so, or in whole units, as "$0.62".
 CENTS = ("cent", "cents", "¢")
+# A currency sign or code just before a number, as in "$0.30" or "USD 125", and a percentage's words just after it.
+MONEY_BEFORE = re.compile(rf"{measures.MONEY}\s?$")
+PER_CENT = re.compile(r"\s?(?i:per\s?cent|percent|pct)\b")
+# How a text writes a number, for matching a figure in cents: in cents ("62 cents", "62¢"), bare (no currency sign or
+# unit of its own, so that its unit, if any, is stated elsewhere), or otherwise ("$62", "62M", "62%"). A figure in cents
+# is matched only as a figure in cents, or a bare one, and a figure in whole units only as one written otherwise, or
+# a bare one: 62 cents is no $62.
+IN_CENTS, BARE, OTHERWISE = "cents", "bare", "otherwise"
+ANY_FORM = frozenset({IN_CENTS, BARE, OTHERWISE})
+
+
+def written_as(text: str, start: int, end: int) -> str:
+    """How a text writes the number at text[start:end]: `IN_CENTS`, `BARE` or `OTHERWISE`."""
+    unit = UNIT.match(text[end:end + 10])
+    if unit and unit.group(1) in CENTS:
+        return IN_CENTS
+    if unit or PER_CENT.match(text, end) or MONEY_BEFORE.search(text, max(0, start - 6), start):
+        return OTHERWISE
+    return BARE
 CJK = re.compile(r"[一-鿿]")
 # The columns checks/xbrl_claims.csv must have.
 CLAIM_COLUMNS = ("claim_id", "note_file", "description", "cik", "concepts", "period_start", "period_end", "expected", "scale",
@@ -171,7 +205,38 @@ def connect(ws: Workspace) -> sqlite3.Connection:
     for table, column in ADDED_COLUMNS:
         if column not in {row[1] for row in con.execute(f"PRAGMA table_info({table})")}:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+    narrow_fetches(con)
     return con
+
+
+def narrow_fetches(con: sqlite3.Connection) -> None:
+    """Bring a `fetches` table with more columns than its nine back to them. A build between releases kept a failure's
+    kind and since when on `fetches` itself, as `error_kind` and `failed_since`, and there a nine-value insert, as an
+    older version or Pyrite's mirror writes a fetch, fails. Each kind they recorded is kept in `fetch_failures`, for the
+    fetch it was recorded with, and the table is made again with its nine columns and every row."""
+    columns = [row[1] for row in con.execute("PRAGMA table_info(fetches)")]
+    extra = set(columns) - set(FETCH_COLUMNS)
+    # Only those two are taken out: a column of any other making is left alone, with what it holds.
+    if not extra or not extra <= {"error_kind", "failed_since"} or not set(FETCH_COLUMNS) <= set(columns):
+        return
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        if extra == {"error_kind", "failed_since"}:
+            con.execute("INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) SELECT url, error_kind,"
+                        " COALESCE(failed_since, fetched_at), fetched_at FROM fetches WHERE error_kind IS NOT NULL")
+        elif "error_kind" in extra:
+            con.execute("INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) SELECT url, error_kind,"
+                        " fetched_at, fetched_at FROM fetches WHERE error_kind IS NOT NULL")
+        con.execute("DROP TABLE IF EXISTS fetches_nine")
+        con.execute(FETCHES.replace("fetches (", "fetches_nine (", 1))
+        con.execute("INSERT INTO fetches_nine(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error)"
+                    " SELECT url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error FROM fetches")
+        con.execute("DROP TABLE fetches")
+        con.execute("ALTER TABLE fetches_nine RENAME TO fetches")
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
 
 
 def clean_url(url: str) -> str:
@@ -234,7 +299,16 @@ def record_sources(ws: Workspace, con: sqlite3.Connection) -> int:
     insert = ("INSERT OR IGNORE INTO sources(note_file, source_key, url, origin, line_no, citation)"
               " VALUES (?,?,?,?,?,?)")
     for path in note_files(ws):
+        # The Sources entry a line goes on with, as (its key, its line number, its indent): a line indented past an entry's
+        # bullet, as "  Archived copy: https://..." under "- **S2.** ...", is part of it, and gives its key an address.
+        entry: tuple[str, int, int] | None = None
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            listed = KEY_LINE.match(line)
+            indent = len(line) - len(line.lstrip())
+            if listed:
+                entry = (listed.group(1), number, indent)
+            elif line.strip() and (entry is None or indent <= entry[2]):
+                entry = None
             web = [(m.start(), m.end(), clean_url(m.group(0))) for m in URL.finditer(line)]
             # A `file:` inside a web address, as in ?doc=file:annual.pdf, is part of that address, not a local file.
             local = [(m.start(), m.end(), clean_url(m.group(0))) for m in FILE_ADDRESS.finditer(line)
@@ -242,12 +316,11 @@ def record_sources(ws: Workspace, con: sqlite3.Connection) -> int:
             spans = sorted(web + local)
             if not spans:
                 continue
-            listed = KEY_LINE.match(line)
-            key = listed.group(1) if listed else None
+            key, at = (entry[0], entry[1]) if entry else (None, number)
             citation = line.strip()[:1200]
             for _, _, url in spans:
                 if not url.endswith("..."):
-                    con.execute(insert, (path.name, key, url, "cited", number, citation))
+                    con.execute(insert, (path.name, key, url, "cited", at, citation))
             # A filing's XBRL note pages, written as "R18" or ".../R18.htm" after the filing's address.
             bases = [(m.start(), m.group(0)) for m in SEC_FOLDER.finditer(line)]
             if not (key and bases):
@@ -257,7 +330,7 @@ def record_sources(ws: Workspace, con: sqlite3.Connection) -> int:
                     continue
                 before = [base for position, base in bases if position < page.start()]
                 base = before[-1] if before else bases[0][1]
-                con.execute(insert, (path.name, key, f"{base}R{page.group(1)}.htm", "r_page", number, citation))
+                con.execute(insert, (path.name, key, f"{base}R{page.group(1)}.htm", "r_page", at, citation))
     con.commit()
     return int(con.execute("SELECT COUNT(DISTINCT url) FROM sources").fetchone()[0])
 
@@ -328,7 +401,7 @@ def http_get(url: str) -> Response:
     except urllib.error.HTTPError as refused:
         return refused.code, refused.headers.get("Content-Type", "") if refused.headers else "", url, b"", f"HTTP {refused.code}"
     except (OSError, ValueError) as failed:  # timeouts, DNS, TLS, resets, a malformed address
-        missing = NO_SUCH_HOST if no_such_host(failed) else ""
+        missing = NO_SUCH_HOST if no_such_host(failed) and host_missing(url) else ""
         return None, "", url, b"", f"{missing}{type(failed).__name__}: {failed}"
 
 
@@ -347,11 +420,67 @@ CONFIRM_AFTER = timedelta(hours=1)
 
 
 def no_such_host(failed: BaseException) -> bool:
-    """Whether a fetch failed because the name server said its host doesn't exist. A lookup that failed for now, or any
-    other failure, isn't that."""
+    """Whether a fetch failed because a name server said a host doesn't exist. A lookup that failed for now, or any
+    other failure, isn't that. Which host it was, the address's own, a redirect's or a proxy's, is `host_missing`'s
+    question."""
     reason = getattr(failed, "reason", failed)
     nonexistent = getattr(socket, "EAI_NONAME", None)
     return isinstance(reason, socket.gaierror) and nonexistent is not None and reason.errno == nonexistent
+
+
+# How long a lookup of a host name may take, in seconds, before it's taken to have told nothing.
+LOOKUP_TIMEOUT = 5.0
+
+
+def lookup(host: str, timeout: float | None = None) -> bool | None:
+    """Whether a host name resolves: True when it does, False when the name server says it doesn't exist, and None when
+    the lookup failed some other way or took longer than `timeout` seconds (`LOOKUP_TIMEOUT`). The system's resolver
+    takes no timeout, so the lookup runs on a thread of its own, and one that hangs is left to end by itself. Only the
+    name is looked up; nothing is fetched."""
+    answer: list[bool | None] = []
+    nonexistent = getattr(socket, "EAI_NONAME", None)
+
+    def ask() -> None:
+        try:
+            socket.getaddrinfo(host, None)
+            answer.append(True)
+        except socket.gaierror as failed:
+            answer.append(False if nonexistent is not None and failed.errno == nonexistent else None)
+        except (OSError, UnicodeError, ValueError):
+            answer.append(None)
+
+    asking = threading.Thread(target=ask, name=f"lookup {host}", daemon=True)
+    asking.start()
+    asking.join(LOOKUP_TIMEOUT if timeout is None else timeout)
+    return answer[0] if answer else None
+
+
+def opener_proxies() -> dict[str, str]:
+    """The proxies `OPENER` was made with, by scheme, as the system named them then."""
+    found: dict[str, str] = {}
+    for handler in getattr(OPENER, "handlers", []):
+        if isinstance(handler, urllib.request.ProxyHandler):
+            found.update(getattr(handler, "proxies", {}))
+    return found
+
+
+def proxied(url: str) -> bool:
+    """Whether a fetch of a web address goes through a proxy, as the system names one for its scheme, now or when this
+    started. Through a proxy, a name that doesn't resolve may be the proxy's own, as off the network it serves."""
+    parts = urllib.parse.urlparse(url)
+    proxies = {**opener_proxies(), **urllib.request.getproxies()}
+    if not any(proxies.get(scheme) for scheme in (parts.scheme, "all")):
+        return False
+    return not urllib.request.proxy_bypass(parts.hostname or "")
+
+
+def host_missing(url: str) -> bool:
+    """Whether an address's own host doesn't exist, now that a fetch of it failed for a name that didn't resolve. That
+    name may be a redirect's or a proxy's, or the name server may have failed for a moment, so only a lookup of the
+    address's host by itself saying it doesn't exist will do. Never through a proxy, whose name may be the one missing,
+    and where a lookup of the host from here says nothing of what the proxy would find."""
+    host = urllib.parse.urlparse(url).hostname
+    return bool(host) and not proxied(url) and lookup(host or "") is False
 
 
 def failure_kind(status: int | None, error: str | None) -> str:
@@ -367,36 +496,48 @@ def failure_kind(status: int | None, error: str | None) -> str:
     return "failed"
 
 
-def dns_works(con: sqlite3.Connection, host: str) -> bool:
-    """Whether host names resolve at all just now: whether the host of another address fetched before still does.
-    Offline, some systems answer every lookup as though the name didn't exist, so a host is taken to be missing only
-    while this holds. Only names are looked up; nothing is fetched."""
-    tried: set[str] = set()
-    for (url,) in con.execute("SELECT url FROM fetches WHERE http_status = 200 AND url LIKE 'http%' ORDER BY fetched_at DESC"):
-        other = urllib.parse.urlparse(url).hostname
-        if not other or other == host or other in tried:
-            continue
-        tried.add(other)
-        try:
-            socket.getaddrinfo(other, None)
-            return True
-        except (OSError, UnicodeError):
-            if len(tried) >= 3:
-                break
-    return False
+# How many hosts `dns_works` looks up before it takes names not to resolve.
+HOSTS_ASKED = 3
+
+
+def dns_works(con: sqlite3.Connection, host: str, answered: frozenset[str] | set[str] = frozenset(),
+              look: bool = True) -> bool:
+    """Whether host names resolve at all just now, for a fetch that found `host` missing. Offline, some systems answer
+    every lookup as though the name didn't exist, so a host is taken to be missing only while this holds. It holds when
+    another host has answered a fetch this run (`answered`), or, with `look`, when another host the notes cite resolves:
+    first those fetched before, then the rest in the order the notes cite them, up to `HOSTS_ASKED`, each lookup given
+    `LOOKUP_TIMEOUT`. Only names are looked up; nothing is fetched."""
+    if any(other != host for other in answered):
+        return True
+    if not look:
+        return False
+    hosts = [urllib.parse.urlparse(url).hostname for (url,) in con.execute(
+        "SELECT url FROM fetches WHERE http_status = 200 AND url LIKE 'http%' ORDER BY fetched_at DESC")]
+    hosts += [urllib.parse.urlparse(url).hostname for (url,) in con.execute(
+        "SELECT url FROM sources WHERE url LIKE 'http%' ORDER BY id")]
+    others = [other for other in dict.fromkeys(hosts) if other and other != host]
+    return any(lookup(other) for other in others[:HOSTS_ASKED])
+
+
+def failure(con: sqlite3.Connection, url: str) -> tuple[str | None, str | None, str | None]:
+    """What an address's last fetch came to, as (its kind, since when the address has failed so, when it was made). The
+    kind is None for a fetch that worked, or failed in a way this version didn't record: one an older version recorded,
+    which says only its status, gives a 404 or 410 as "gone" and a refusal as "refused", seen first when it was made."""
+    row = con.execute("SELECT f.http_status, f.error, f.fetched_at, x.kind, x.since FROM fetches f LEFT JOIN fetch_failures x"
+                      " ON x.url = f.url AND x.fetched_at = f.fetched_at WHERE f.url=?", (url,)).fetchone()
+    if row is None:
+        return None, None, None
+    status, error, at, kind, since = row
+    if kind is None and (status in GONE or status in REFUSED):
+        kind, since = failure_kind(status, error), at
+    return kind, since, at
 
 
 def failing_since(con: sqlite3.Connection, url: str, kind: str, at: str) -> str:
     """Since when an address has failed as `kind`, now that a fetch at `at` failed so: since the first of an unbroken
-    run of failures of that kind, or `at`. A failure recorded before kinds were, a 404 or a refusal, has its kind read
-    from its status."""
-    row = con.execute("SELECT http_status, error, error_kind, failed_since, fetched_at FROM fetches WHERE url=?", (url,)).fetchone()
-    if row is None:
-        return at
-    status, error, before, since, fetched_at = row
-    if before is None and (status in GONE or status in REFUSED):
-        before = failure_kind(status, error)
-    return str(since or fetched_at or at) if before == kind else at
+    run of failures of that kind, or `at` (`failure`)."""
+    before, since, _ = failure(con, url)
+    return since or at if before == kind else at
 
 
 def moment(at: str | None) -> datetime | None:
@@ -777,19 +918,24 @@ def filing_documents(index_html: str, index_url: str) -> list[str]:
 def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
           get: Callable[[str], Response] | None = None, say: Callable[[str], None] = print) -> dict[str, int]:
     """Download every recorded URL that hasn't been fetched, once each. A cited filing index also brings in the
-    documents inside the filing. Returns how many were fetched, failed and skipped because they're had, and when any
-    were, how many were left because they failed before (`retry_failed` tries those again) and how many JSON sources
-    were read from a copy already kept or had their text dropped (see `sync_json`). An address whose fetch failed but
-    whose text was gathered by hand is had."""
+    documents inside the filing. Returns how many were fetched, failed, refused and skipped because they're had, and
+    when any were, how many were left because they failed before (`retry_failed` tries those again) or were refused
+    before, and how many JSON sources were read from a copy already kept or had their text dropped (see `sync_json`).
+
+    An address whose text is held, whether fetched or gathered by hand, is had, and isn't asked for again. Nor is one
+    that refused this client: the refusal stands, and its text is for gathering by hand (`import_text`)."""
     get = get or http_get
     # Whether each address tried before was fetched: answered 200 with something to keep, as the count says below.
     done = {url: bool(kept) for url, kept in con.execute("SELECT url, http_status = 200 AND bytes > 0 FROM fetches")}
     texts = {url for (url,) in con.execute("SELECT url FROM documents")}
+    refused = {url for url, status in con.execute("SELECT url, http_status FROM fetches") if status in REFUSED}
     queue = [row[0] for row in con.execute("SELECT DISTINCT url FROM sources ORDER BY id")]
     seen: set[str] = set()
     counts = {"ok": 0, "failed": 0, "skipped": 0}
-    # Whether host names resolve at all, asked once a run and only when a host is said not to exist.
+    # Whether host names resolve at all: true once any host has answered, and looked up once a run, the first time a
+    # host is said not to exist (`dns_works`).
     resolving: bool | None = None
+    answered: set[str] = set()
     position = 0
     while position < len(queue):
         url = queue[position]
@@ -805,11 +951,15 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                     "SELECT source_key FROM sources WHERE url=? AND source_key IS NOT NULL", (url,))})) or "KEY"
                 say(f"local   {url[:110]} (a file, not a web address: run `{identity.SLUG} import-file PATH --key {keys}`)")
             continue
-        if url in done and (done[url] or not retry_failed):
-            left = "skipped" if done[url] or url in texts else "failed_earlier"
+        had = done.get(url, False) or url in texts
+        if had or (url in done and (url in refused or not retry_failed)):
+            left = "skipped" if had else "refused_earlier" if url in refused else "failed_earlier"
             counts[left] = counts.get(left, 0) + 1
             continue
         status, content_type, final, body, error = get(url)
+        host = urllib.parse.urlparse(url).hostname or ""
+        if status is not None:
+            answered.add(host)
         digest = raw_path = None
         if status == 200 and body:
             ext = guess_ext(content_type, body)
@@ -826,20 +976,27 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                                     " VALUES (?,?,?,?,?,?)", (note_file, key, document, "filing_document", line_no, citation))
                     queue.append(document)
         else:
-            counts["failed"] += 1
-        at, kind, since = now(), None, None
+            left = "refused" if status in REFUSED else "failed"
+            counts[left] = counts.get(left, 0) + 1
+        at, kind = now(), None
         if not (status == 200 and body):
             kind = failure_kind(status, error)
             if kind == "no_such_host":
-                resolving = dns_works(con, urllib.parse.urlparse(url).hostname or "") if resolving is None else resolving
+                if not resolving:
+                    resolving = dns_works(con, host, answered, look=resolving is None)
                 kind = kind if resolving else "failed"
-            since = failing_since(con, url, kind, at)
-        con.execute("INSERT OR REPLACE INTO fetches(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error, error_kind,"
-                    " failed_since) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (url, final, status, content_type, len(body), digest, raw_path, at, error, kind, since))
+            con.execute("INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) VALUES (?,?,?,?)",
+                        (url, kind, failing_since(con, url, kind, at), at))
+        else:
+            con.execute("DELETE FROM fetch_failures WHERE url=?", (url,))
+        con.execute("INSERT OR REPLACE INTO fetches(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error)"
+                    " VALUES (?,?,?,?,?,?,?,?,?)", (url, final, status, content_type, len(body), digest, raw_path, at, error))
         con.commit()
         if status == 200 and body:
             say(f"fetched {shown(url[:110])} ({len(body):,} bytes)")
+        elif status in REFUSED:
+            say(f"refused {shown(url[:110])} ({shown(error or f'HTTP {status}')}: recorded, and not asked again; gather its "
+                f"text by hand and run `{identity.SLUG} import-text`)")
         else:
             say(f"failed  {shown(url[:110])} ({shown(error or f'HTTP {status} with an empty body')})")
     # A JSON source listed to be read after it was fetched is read from the copy kept, and one taken off the list
@@ -905,6 +1062,35 @@ def gathered_note(status: int | None, method: str, captured_at: str) -> str | No
     outcome = ("refused the automated fetch" if status in REFUSED else
                f"the fetch failed (HTTP {status})" if status else "the fetch failed")
     return f"{outcome}; text gathered {method}" + (f" at {captured_at}" if captured_at else "")
+
+
+# When a fetch's record says the text was gathered, as `gathered_note` writes it.
+GATHERED_AT = re.compile(r"; text gathered .*? at (?P<at>[^;]+)$")
+
+
+def gathered_by_hand(ws: Workspace, con: sqlite3.Connection) -> dict[str, tuple[str, str]]:
+    """Each address whose text was gathered by hand and loaded by `import_text`, with how and when it was gathered, as
+    {address: (method, captured_at)}. When is the fetch's record of it, or, for a fetch that worked and so carries no
+    note, the last line of data/raw/browser_capture.jsonl for the address; "" when neither says."""
+    hand = {url: how for url, how in con.execute("SELECT url, extractor FROM documents") if how is not None and how not in EXTRACTORS}
+    if not hand:
+        return {}
+    when: dict[str, str] = {}
+    capture = ws.data / "raw" / "browser_capture.jsonl"
+    if capture.is_file():
+        for line in capture.read_text(encoding="utf-8").splitlines():
+            try:
+                record = json.loads(line)
+                url = clean_url(str(record["url"]))
+            except (ValueError, KeyError, TypeError):
+                continue
+            if url in hand:
+                when[url] = str(record.get("captured_at") or "")
+    for url, error in con.execute("SELECT url, error FROM fetches WHERE error IS NOT NULL"):
+        noted = GATHERED_AT.search(error) if url in hand else None
+        if noted:
+            when[url] = noted.group("at").strip()
+    return {url: (how, when.get(url, "")) for url, how in hand.items()}
 
 
 def import_text(ws: Workspace, con: sqlite3.Connection) -> int:
@@ -1164,18 +1350,23 @@ def numbers_in(text: str) -> Iterator[tuple[str, float, int, str]]:
         yield raw, value, decimals, unit
 
 
-def doc_numbers(text: str) -> list[float]:
-    """Every number a source's text holds, in order of size."""
-    return sorted({float(match.group(1).replace(",", "")) for match in DOC_NUMBER.finditer(text)})
+def doc_numbers(text: str, forms: frozenset[str] = ANY_FORM) -> list[float]:
+    """Every number a source's text holds, in order of size, or only those it writes in one of `forms` (`written_as`)."""
+    return sorted({float(match.group(1).replace(",", "")) for match in DOC_NUMBER.finditer(text)
+                   if forms == ANY_FORM or written_as(text, match.start(1), match.end(1)) in forms})
 
 
-def find_number(sorted_values: list[float], value: float, decimals: int, cjk: bool = False) -> tuple[str | None, float | None]:
+def find_number(sorted_values: list[float], value: float, decimals: int, cjk: bool = False,
+                shifted: bool = True) -> tuple[str | None, float | None]:
     """How a source holds a figure, and the number that matched: "exact", at another scale (thousands, millions,
     billions), or "rounded" when the source writes it with more decimal places. Pages in Chinese count in ten-thousands
-    and hundred-millions, so for those a shift of ten or a hundred is tried as well. (None, None) when it's absent."""
+    and hundred-millions, so for those a shift of ten or a hundred is tried as well. Without `shifted`, as for a figure
+    in cents, only "exact" and "rounded" are. (None, None) when it's absent."""
     tolerance = 0.5 * 10 ** (-decimals) + 1e-9
-    scales = [("exact", 1.0), ("x1000", 1e3), ("x1e6", 1e6), ("x1e9", 1e9), ("/1000", 1e-3)]
-    if cjk:
+    scales = [("exact", 1.0)]
+    if shifted:
+        scales += [("x1000", 1e3), ("x1e6", 1e6), ("x1e9", 1e9), ("/1000", 1e-3)]
+    if cjk and shifted:
         scales += [("cjk x10", 10.0), ("cjk x100", 100.0), ("cjk /10", 0.1), ("cjk /100", 0.01), ("cjk x1e4", 1e4)]
     scales.append(("rounded", 1.0))
     for kind, scale in scales:
@@ -1325,8 +1516,8 @@ class Held:
     def __init__(self, con: sqlite3.Connection) -> None:
         self.con = con
         self._text: dict[str, str | None] = {}
-        self._numbers: dict[str, list[float]] = {}
-        self._places: dict[str, dict[float, list[tuple[int, int]]]] = {}
+        self._numbers: dict[tuple[str, frozenset[str]], list[float]] = {}
+        self._places: dict[str, dict[float, list[tuple[int, int, str]]]] = {}
 
     def text(self, url: str) -> str | None:
         if url not in self._text:
@@ -1334,22 +1525,31 @@ class Held:
             self._text[url] = row[0] if row and row[0] else None
         return self._text[url]
 
-    def numbers(self, url: str) -> list[float]:
-        if url not in self._numbers:
-            self._numbers[url] = doc_numbers(self.text(url) or "")
-        return self._numbers[url]
+    def numbers(self, url: str, forms: frozenset[str] = ANY_FORM) -> list[float]:
+        """Every number a source's text holds, in order of size, or only those it writes in one of `forms`."""
+        if (url, forms) not in self._numbers:
+            self._numbers[url, forms] = (doc_numbers(self.text(url) or "") if forms == ANY_FORM else
+                                         sorted(value for value, spans in self._spans(url).items()
+                                                if any(form in forms for _, _, form in spans)))
+        return self._numbers[url, forms]
 
     def chinese(self, url: str) -> bool:
         return len(CJK.findall((self.text(url) or "")[:20000])) > 50
 
-    def places(self, url: str, value: float) -> list[tuple[int, int]]:
-        """Where a source's text writes a number."""
+    def _spans(self, url: str) -> dict[float, list[tuple[int, int, str]]]:
+        """Each number a source's text writes, with where and how it writes it (`written_as`) each time."""
         if url not in self._places:
-            found: dict[float, list[tuple[int, int]]] = {}
-            for match in DOC_NUMBER.finditer(self.text(url) or ""):
-                found.setdefault(float(match.group(1).replace(",", "")), []).append(match.span(1))
+            found: dict[float, list[tuple[int, int, str]]] = {}
+            text = self.text(url) or ""
+            for match in DOC_NUMBER.finditer(text):
+                start, end = match.span(1)
+                found.setdefault(float(match.group(1).replace(",", "")), []).append((start, end, written_as(text, start, end)))
             self._places[url] = found
-        return self._places[url].get(value, [])
+        return self._places[url]
+
+    def places(self, url: str, value: float, forms: frozenset[str] = ANY_FORM) -> list[tuple[int, int]]:
+        """Where a source's text writes a number, in one of `forms`."""
+        return [(start, end) for start, end, form in self._spans(url).get(value, []) if form in forms]
 
 
 @dataclass(frozen=True)
@@ -1369,18 +1569,20 @@ MOST_PLACES = 60
 
 
 def locate(held: Held, con: sqlite3.Connection, urls: list[str], value: float, decimals: int,
-           pins: dict[str, pages.Pin], note: measures.Context) -> Located:
+           pins: dict[str, pages.Pin], note: measures.Context, forms: frozenset[str] = ANY_FORM,
+           shifted: bool = True) -> Located:
     """Where the cited sources hold a figure, held to the page or section a pinpoint names and to the label and period
-    the note gives it. A figure found only away from its pinpoint is `not_on_cited_page` or `not_in_cited_section`;
-    found only beside another period or line, `beside_another_period` or `beside_another_label`."""
+    the note gives it, among the numbers they write in one of `forms`, at another scale too unless not `shifted`. A
+    figure found only away from its pinpoint is `not_on_cited_page` or `not_in_cited_section`; found only beside
+    another period or line, `beside_another_period` or `beside_another_label`."""
     hits: list[tuple[str, float, str, list[tuple[int, int]]]] = []  # kind, number, url, places
     missed_pin: tuple[str, pages.Pin, str] | None = None
     unread_pin = ""
     for url in urls:
-        kind, matched = find_number(held.numbers(url), value, decimals, held.chinese(url))
+        kind, matched = find_number(held.numbers(url, forms), value, decimals, held.chinese(url), shifted)
         if not kind or matched is None:
             continue
-        places = held.places(url, matched)
+        places = held.places(url, matched, forms)
         pin = pins.get(url)
         if pin:
             stretches, why = pages.region(con, url, held.text(url) or "", pin)
@@ -1388,11 +1590,11 @@ def locate(held: Held, con: sqlite3.Connection, urls: list[str], value: float, d
                 unread_pin = f"{pin.shown()} not judged: {why}"
             else:
                 there = pages.region_text(held.text(url) or "", stretches)
-                kind, matched = find_number(doc_numbers(there), value, decimals, held.chinese(url))
+                kind, matched = find_number(doc_numbers(there, forms), value, decimals, held.chinese(url), shifted)
                 if not kind or matched is None:
                     missed_pin = missed_pin or (url, pin, why)
                     continue
-                places = [place for place in held.places(url, matched) if pages.within(stretches, place[0])]
+                places = [place for place in held.places(url, matched, forms) if pages.within(stretches, place[0])]
         hits.append((kind, matched, url, places))
     if not hits:
         if missed_pin:
@@ -1414,6 +1616,25 @@ def locate(held: Held, con: sqlite3.Connection, urls: list[str], value: float, d
 # What `figures` reports in data/figures_not_found.csv: everything but a figure plainly found, or one worked out.
 UNCONFIRMED = ("not_found", "source_text_unavailable", "no_source_key", "not_on_cited_page", "not_in_cited_section",
                "beside_another_period", "beside_another_label")
+
+
+def readings(body: str, start: int, value: float, decimals: int, unit: str
+             ) -> list[tuple[float, int, frozenset[str], bool]]:
+    """Each way a note's figure is looked for, as (value, decimal places, the forms a source may write it in, whether
+    it may be at another scale), the first that's found being the one taken. A figure in cents is looked for in whole
+    units, "$0.62", and as written, "62 cents" or a bare 62, at its own scale only. A figure written in whole units with
+    no scale of its own, "$0.30", is looked for as written, and in cents, "30 cents", at that scale only; a bare one may
+    be either. A source's figure in cents is never a figure the note writes in whole units, at any scale: 62 cents is
+    no $62 and no $620,000."""
+    whole = frozenset({BARE, OTHERWISE})
+    if unit in CENTS:
+        return [(value / 100, decimals + 2, whole, False), (value, decimals, frozenset({IN_CENTS, BARE}), False)]
+    found = [(value, decimals, whole, True)]
+    if unit:
+        return found
+    if not MONEY_BEFORE.search(body, max(0, start - 6), start):
+        found.append((value, decimals, frozenset({IN_CENTS}), False))
+    return [*found, (value * 100, decimals - 2, frozenset({IN_CENTS}), False)]
 
 
 def check_figures(ws: Workspace, con: sqlite3.Connection) -> dict[tuple[str, str], int]:
@@ -1451,9 +1672,8 @@ def check_figures(ws: Workspace, con: sqlite3.Connection) -> dict[tuple[str, str
             else:
                 note = measures.note_context(body, start, end, headers[line.note].get(line.line_no, []), line.heading,
                                              titles[line.note])
-                # A figure in cents is looked for in whole units first, "$0.62", then as written, "62 cents".
-                readings = [(value / 100, decimals + 2), (value, decimals)] if unit in CENTS else [(value, decimals)]
-                located = [locate(held, con, have, amount, places, pins, note) for amount, places in readings]
+                located = [locate(held, con, have, amount, places, pins, note, forms, shifted)
+                           for amount, places, forms, shifted in readings(body, start, value, decimals, unit)]
                 found = next((one for one in located if one.status == "found"),
                              next((one for one in located if one.status != "not_found"), located[0]))
             con.execute(
