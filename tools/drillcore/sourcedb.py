@@ -200,16 +200,18 @@ def narrow_fetches(con: sqlite3.Connection) -> None:
     # Only those two are taken out: a column of any other making is left alone, with what it holds.
     if not extra or not extra <= {"error_kind", "failed_since"} or not set(FETCH_COLUMNS) <= set(columns):
         return
-    listed = ", ".join(FETCH_COLUMNS)
     con.execute("BEGIN IMMEDIATE")
     try:
-        if "error_kind" in extra:
-            since = "COALESCE(failed_since, fetched_at)" if "failed_since" in extra else "fetched_at"
-            con.execute(f"INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) SELECT url, error_kind, {since},"
-                        " fetched_at FROM fetches WHERE error_kind IS NOT NULL")
+        if extra == {"error_kind", "failed_since"}:
+            con.execute("INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) SELECT url, error_kind,"
+                        " COALESCE(failed_since, fetched_at), fetched_at FROM fetches WHERE error_kind IS NOT NULL")
+        elif "error_kind" in extra:
+            con.execute("INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) SELECT url, error_kind,"
+                        " fetched_at, fetched_at FROM fetches WHERE error_kind IS NOT NULL")
         con.execute("DROP TABLE IF EXISTS fetches_nine")
         con.execute(FETCHES.replace("fetches (", "fetches_nine (", 1))
-        con.execute(f"INSERT INTO fetches_nine({listed}) SELECT {listed} FROM fetches")
+        con.execute("INSERT INTO fetches_nine(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error)"
+                    " SELECT url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error FROM fetches")
         con.execute("DROP TABLE fetches")
         con.execute("ALTER TABLE fetches_nine RENAME TO fetches")
         con.commit()
