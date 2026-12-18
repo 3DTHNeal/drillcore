@@ -14,6 +14,11 @@ from support import CODE_ROOT, run_cli
 
 from drillcore import identity, sourcedb, workspace
 
+
+def cli_module():
+    from drillcore import cli
+    return cli
+
 CAPTURES = CODE_ROOT / "example" / "captures" / "northbridge.jsonl"
 
 
@@ -54,6 +59,37 @@ class ReservedAddresses(Copy):
                 self.assertEqual(body, b"")
                 self.assertIn("reserved", error)
                 self.assertIn("import-text", error)
+
+    def test_a_name_the_resolver_reads_as_reserved_is_reserved(self):
+        for url in ("https://\uff45\uff58\uff41\uff4d\uff50\uff4c\uff45.\uff43\uff4f\uff4d/", "https://example\u3002com/",
+                    "https://EXAMPLE.COM./", "https://user@www.example.org:8443/x"):
+            with self.subTest(url=url):
+                self.assertTrue(sourcedb.reserved(url))
+
+    def test_a_redirect_to_a_reserved_name_is_refused(self):
+        fp = mock.Mock()
+        with mock.patch.object(sourcedb, "public_host", return_value=True), self.assertRaises(sourcedb.urllib.error.URLError):
+            sourcedb.Redirects().redirect_request(mock.Mock(), fp, 302, "Found", {}, "https://example.com/x")
+        fp.close.assert_called_once()
+
+    def test_a_second_fetch_doesnt_offer_to_retry_a_made_up_address(self):
+        run_cli("sources")
+        run_cli("fetch")
+        out, err, _ = run_cli("fetch")
+        self.assertNotIn("--retry-failed", out + err)
+        self.assertNotIn("failed earlier", out)
+
+    def test_a_real_failure_beside_made_up_addresses_is_still_said(self):
+        run_cli("sources")
+        run_cli("fetch")
+        note = self.ws / "research" / "02_more.md"
+        note.write_text("# More\n\n- Revenue was $551.1M (R1).\n\n## Sources\n\n- **R1.** A page. https://real.host.invalid.zz/p\n",
+                        encoding="utf-8")
+        run_cli("sources")
+        with mock.patch.object(sourcedb, "http_get", return_value=(None, "", "", b"", "TimeoutError: slow")):
+            out, err, _ = run_cli("fetch")
+        self.assertIn("failed 1", out)
+        self.assertIn("--retry-failed", err)
 
     def test_an_address_merely_like_one_is_fetched(self):
         for url in ("https://example.company/", "https://notexample.com/", "https://example.com.evil.io/"):
@@ -115,6 +151,51 @@ class ImportTextFile(Copy):
         self.assertEqual(code, 1)
         self.assertIn("bad.jsonl:2", err)
 
+    def test_a_file_that_isnt_utf8_says_so(self):
+        bad = self.dir / "u16.jsonl"
+        bad.write_text('{"url": "https://example.com/a", "text": "x"}\n', encoding="utf-16")
+        _, err, code = run_cli("import-text", str(bad))
+        self.assertEqual(code, 1)
+        self.assertIn("UTF-8", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_fields_of_the_wrong_kind_are_named(self):
+        for line in ('{"url": "https://example.com/a", "text": "x", "method": {"x": 1}}',
+                     '{"url": "https://example.com/a", "text": "x", "title": 3}',
+                     '{"url": "", "text": "x"}', '{"url": "notaurl", "text": "x"}',
+                     '{"url": "https://example.com/a", "text": "  "}', '[1, 2]'):
+            with self.subTest(line=line):
+                bad = self.dir / "bad.jsonl"
+                bad.write_text(line + "\n", encoding="utf-8")
+                _, err, code = run_cli("import-text", str(bad))
+                self.assertEqual(code, 1, err)
+                self.assertIn("bad.jsonl:1", err)
+
+    def test_a_folder_is_said_to_be_one(self):
+        _, err, code = run_cli("import-text", str(self.ws / "captures"))
+        self.assertEqual(code, 1)
+        self.assertIn("folder", err)
+
+    def test_a_missing_relative_name_says_both_places_looked(self):
+        with contextlib.chdir(self.dir):
+            _, err, code = run_cli("import-text", "missing.jsonl")
+        self.assertEqual(code, 1)
+        self.assertIn(str(self.dir / "missing.jsonl"), err)
+        self.assertIn(str(self.ws / "missing.jsonl"), err)
+
+    def test_an_address_no_note_cites_is_a_warning(self):
+        run_cli("sources")
+        extra = self.dir / "extra.jsonl"
+        extra.write_text('{"url": "https://example.com/uncited", "text": "hello"}\n', encoding="utf-8")
+        out, err, code = run_cli("import-text", str(extra))
+        self.assertEqual(code, 0)
+        self.assertIn("no note cites", err)
+
+    def test_no_file_on_the_example_names_the_file_argument(self):
+        _, err, code = run_cli("import-text")
+        self.assertEqual(code, 1)
+        self.assertIn("import-text FILE", err)
+
     def test_help_names_the_file_and_its_fields(self):
         out, _, _ = run_cli("import-text", "--help")
         for word in ("browser_capture.jsonl", "url", "text", "title", "captured_at"):
@@ -174,6 +255,32 @@ class Use(Copy):
         self.assertEqual(code, 0)
         self.assertIn(identity.HOME_VARIABLE, err)
 
+    def test_use_on_the_examples_own_folder_goes_back_to_it(self):
+        out, err, code = run_cli("use", str(CODE_ROOT / "example"))
+        self.assertEqual(code, 0, err)
+        self.assertFalse((self.dir / identity.HOME_POINTER).exists())
+
+    def test_use_on_a_file_says_it_isnt_a_folder(self):
+        _, err, code = run_cli("use", str(CAPTURES))
+        self.assertEqual(code, 1)
+        self.assertIn("isn't a folder", err)
+
+    def test_use_with_a_broken_variable_still_succeeds_and_says_so(self):
+        other = workspace.create(self.dir / "other").root
+        with mock.patch.dict(os.environ, {identity.HOME_VARIABLE: str(self.dir / "nope")}):
+            _, err, code = run_cli("use", str(other))
+        self.assertEqual(code, 0, err)
+        self.assertIn(str(self.dir / "nope"), err)
+
+    def test_use_with_both_says_which_to_drop(self):
+        _, err, code = run_cli("use", "--example", str(self.ws))
+        self.assertEqual(code, 2)
+        self.assertIn("not both", err)
+
+    def test_init_without_use_points_to_use(self):
+        out, err, _ = run_cli("init", str(self.dir / "fresh"))
+        self.assertIn(f"{identity.SLUG} use {self.dir / 'fresh'}", out + err)
+
     def test_use_needs_a_folder_or_example(self):
         _, _, code = run_cli("use")
         self.assertNotEqual(code, 0)
@@ -183,7 +290,7 @@ class Run(Copy):
     """`run` does the day-to-day pass: each step once, in order, by the commands that exist, with a line for each."""
 
     def steps(self, out: str) -> list[str]:
-        return [line.split()[0] for line in out.split("Summary")[-1].splitlines()[1:] if line.strip()]
+        return [line.split()[0] for line in out.split("Summary")[-1].splitlines()[1:] if line.startswith("  ")]
 
     def test_run_does_the_pass_in_order_and_fails_with_check(self):
         run_cli("sources")
@@ -191,22 +298,47 @@ class Run(Copy):
         out, err, code = run_cli("run")
         self.assertEqual(code, 1, out + err)
         self.assertEqual(self.steps(out), ["sources", "fetch", "index", "check", "consistency", "assay", "proof"])
+        self.assertIn(f"{identity.SLUG} review", out)  # What to do next, when something failed.
         summary = out.split("Summary")[-1]
         self.assertRegex(summary, r"check\s+failed")
         self.assertRegex(summary, r"sources\s+ok")
 
-    def test_offline_skips_the_fetch(self):
+    def test_offline_says_the_fetch_was_skipped(self):
         out, _, _ = run_cli("run", "--offline")
-        self.assertNotIn("fetch", self.steps(out))
+        self.assertRegex(out.split("Summary")[-1], r"fetch\s+skipped")
+        self.assertNotIn(f"== {identity.SLUG} fetch", out)
 
-    def test_notes_only_stops_after_check(self):
+    def test_notes_only_leaves_out_the_draft_checks(self):
         out, _, _ = run_cli("run", "--notes-only")
-        self.assertEqual(self.steps(out)[-1], "check")
+        self.assertEqual(self.steps(out)[-1], "consistency")
+        self.assertNotIn("assay", out.split("Summary")[-1])
 
-    def test_no_drafts_means_no_draft_checks(self):
+    def test_no_drafts_still_checks_the_notes_consistency(self):
         shutil.rmtree(self.ws / "drafts")
         out, _, _ = run_cli("run")
-        self.assertEqual(self.steps(out)[-1], "check")
+        self.assertEqual(self.steps(out)[-1], "consistency")
+
+    def test_a_step_that_crashes_is_reported_and_the_run_goes_on(self):
+        with mock.patch.object(cli_module().sourcedb, "build_index", side_effect=RuntimeError("boom")):
+            out, err, code = run_cli("run", "--offline")
+        self.assertEqual(code, 1)
+        self.assertRegex(out.split("Summary")[-1], r"index\s+failed")
+        self.assertIn("boom", err)
+        self.assertIn("check", self.steps(out))
+
+    def test_settings_warnings_are_said_once(self):
+        config = self.ws / "workspace.toml"
+        config.write_text(config.read_text(encoding="utf-8") + "\nnot_a_setting = 1\n", encoding="utf-8")
+        _, err, _ = run_cli("run", "--offline")
+        self.assertEqual(err.count("not_a_setting"), 1, err)
+
+    def test_no_notes_stops_after_sources(self):
+        shutil.rmtree(self.ws / "research")
+        (self.ws / "research").mkdir()
+        out, err, code = run_cli("run")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.steps(out), ["sources"])
+        self.assertEqual(err.count("There are no notes"), 1, err)
 
     def test_run_passes_when_every_step_does(self):
         waivers = self.ws / "checks" / "waivers.csv"

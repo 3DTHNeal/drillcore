@@ -161,8 +161,7 @@ class Commands(Temp):
         self.assertEqual((out, code), ("", 1))
         self.assertIn("is already a workspace", err)
         self.assertIn(identity.HOME_VARIABLE, err)
-        self.assertIn(identity.HOME_POINTER, err)
-        self.assertIn(f"{identity.SLUG} init {target} --use", err)
+        self.assertIn(f"{identity.SLUG} use {target}", err)
         self.assertFalse(self.pointer.exists())
         # With --use, the clone is pointed at it, and nothing in it is written over.
         out, err, code = run_cli("init", str(target), "--use", "--name", "Other")

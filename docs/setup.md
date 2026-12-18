@@ -258,7 +258,7 @@ A typical pass after editing notes:
 drillcore run
 ```
 
-`run` does `sources`, `fetch`, `index` and `check`, then `consistency`, `assay` and `proof` when there are drafts, each once and in order by its own rules, and ends with a line for each step. It exits 1 when any step did. `--offline` fetches nothing, and `--notes-only` stops after `check`.
+`run` does `sources`, `fetch`, `index`, `check` and `consistency`, then `assay` and `proof` when there are drafts, each once and in order by its own rules, and ends with a line for each step, naming the report to read for one that failed. It exits 1 when any step did, and a step that crashes is reported while the rest still run. `--offline` fetches nothing, `--notes-only` leaves out the draft checks, and `--all` has `check` and `assay` list every failure, not only the ones new since the last run.
 
 Every report goes to the workspace's `data/` folder as CSV. `check`, `citations`, `quotes`, `arithmetic`, `claims`, `conflicts`, `consistency`, `names`, `overlap`, `assay`, `proof`, `stats` and `recheck` exit 1 when they find a problem, `sec` when a request to the SEC fails, and `trace` when no chain reaches a stored passage, so any of them can stop a script. `figures`, `newer` and `inventory` only report. `codedocs`, which needs no workspace and writes a CSV only where `--csv` says, exits 1 on a failure too.
 
