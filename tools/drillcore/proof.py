@@ -110,7 +110,7 @@ import sqlite3
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -1759,12 +1759,14 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
         named = Settings()
     for kind, paths in (("reference list", named.references), ("companions", named.companions)):
         if paths:
-            print(f"{kind} read from: " + ", ".join(f"{path.relative_to(ws.root) if path.is_relative_to(ws.root) else path} "
-                                                     f"(saved {stamp(path)})" for path in paths))
+            root = ws.root.resolve()
+            shown = [(path.resolve().relative_to(root) if path.resolve().is_relative_to(root) else path.resolve(), path)
+                     for path in paths]
+            print(f"{kind} read from: " + ", ".join(f"{name} (saved {stamp(path)})" for name, path in shown))
     print(f"wrote {ws.data / REPORT}")
     return 1 if any(r.verdict == FAIL for r in results) else 0
 
 
 def stamp(path: Path) -> str:
     """When a file was last saved, or that it's missing."""
-    return f"{datetime.fromtimestamp(path.stat().st_mtime):%Y-%m-%d %H:%M}" if path.is_file() else "missing"
+    return f"{datetime.fromtimestamp(path.stat().st_mtime, UTC):%Y-%m-%d %H:%MZ}" if path.is_file() else "missing"

@@ -71,6 +71,7 @@ class SaysWhatItRead(Proofed):
         self.draft("A draft citing nothing.\n")
         out, _, _ = self.run_here("proof")
         self.assertIn("reference list read from: report/references.md (saved ", out)
+        self.assertRegex(out, r"\(saved \d{4}-\d\d-\d\d \d\d:\d\dZ\)")
 
 
 class Citations(Proofed):
