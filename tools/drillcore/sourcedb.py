@@ -38,7 +38,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -1202,16 +1202,22 @@ def import_page(ws: Workspace, con: sqlite3.Connection, url: str, path: Path, ti
     body = path.read_bytes()
     known = {".htm": ".html", ".html": ".html", ".pdf": ".pdf", ".txt": ".txt", ".md": ".txt"}
     ext = known.get(path.suffix.lower()) or guess_ext("", body)
+    kept = ws.data / "raw" / f"{hashlib.sha256(body).hexdigest()[:20]}{ext}"
+    there = kept.exists()
     _, raw_path = save_raw(ws, body, ext)
     read = extract(ws, raw_path, ext, "", url)
     if read.text is None or not read.text.strip():
-        raise CaptureError(f"{path}: no text could be read from it ({read.how}). Save the page as HTML, PDF or text. "
-                           "Nothing was loaded.")
+        if not there:
+            (ws.root / raw_path).unlink(missing_ok=True)
+        reason = ("PDF text is read with pdftotext, which isn't on the path" if ext == ".pdf" and not shutil.which("pdftotext")
+                  else "save the page as HTML, PDF or text" if ext not in (".html", ".pdf", ".txt")
+                  else "the file holds no text")
+        raise CaptureError(f"{path}: no text could be read from it: {reason}. Nothing was loaded.")
     keep_text(con, url, dataclasses.replace(read, title=title or read.title, how=SAVED_PAGE))
     fetched = con.execute("SELECT http_status FROM fetches WHERE url=?", (url,)).fetchone()
     if fetched:
         con.execute("UPDATE fetches SET error=? WHERE url=?",
-                    (gathered_note(fetched[0], SAVED_PAGE, captured_at or date.today().isoformat()), url))
+                    (gathered_note(fetched[0], SAVED_PAGE, captured_at or datetime.now(UTC).date().isoformat()), url))
     con.commit()
     return len(read.text)
 

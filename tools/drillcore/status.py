@@ -5,15 +5,41 @@ yet, and what the notes cite now is read into a database in memory, to compare w
 """
 import argparse
 import contextlib
+import json
 import platform
 import shutil
 import sqlite3
-from collections import Counter
+import sys
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+
+from assay import seal as assay_seal
 
 from . import identity, overlap, record, sourcedb
 from .workspace import Workspace
+
+# How a cited address stands, in the order `status` lists them.
+WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, FAILED, NO_TEXT = (
+    "with text", "not fetched", "made up", "refused", "failed", "fetched, no text read")
+TO_IMPORT, IMPORTED = "file to import", "imported file"
+ORDER = (WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, FAILED, NO_TEXT, TO_IMPORT, IMPORTED)
+
+
+@dataclass
+class Report:
+    """What `status` says: a line for each part of the workspace, and the one command to run next."""
+    lines: list[tuple[str, str]] = field(default_factory=list)
+    next_: str = ""
+
+    def need(self, command: str, why: str) -> None:
+        """Make `command` the next one, unless something more pressing already is."""
+        self.next_ = self.next_ or f"`{identity.SLUG} {command}`, {why}"
+
+
+def plural(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
 
 
 def read_only(ws: Workspace) -> sqlite3.Connection | None:
@@ -27,9 +53,9 @@ def table(con: sqlite3.Connection, name: str) -> bool:
     return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
 
 
-def cited(con: sqlite3.Connection) -> set[tuple[str, str | None, str]]:
-    return {(note, key, url) for note, key, url in con.execute(
-        "SELECT note_file, source_key, url FROM sources WHERE origin IN ('cited', 'r_page')")}
+def rows(con: sqlite3.Connection, name: str, query: str) -> list[Any]:
+    """A query's rows, or none when an older database hasn't the table yet."""
+    return con.execute(query).fetchall() if table(con, name) else []
 
 
 def cited_now(ws: Workspace) -> set[tuple[str, str | None, str]]:
@@ -37,147 +63,174 @@ def cited_now(ws: Workspace) -> set[tuple[str, str | None, str]]:
     with contextlib.closing(sqlite3.connect(":memory:")) as memory:
         memory.executescript(sourcedb.SCHEMA)
         sourcedb.record_sources(ws, memory)
-        return cited(memory)
+        return {(note, key, url) for note, key, url in memory.execute(
+            "SELECT note_file, source_key, url FROM sources WHERE origin IN ('cited', 'r_page')")}
 
 
-def when(stamp: str) -> datetime:
-    return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-
-
-def changed_since(paths: list[Path], stamp: str) -> bool:
-    """Whether any of the files was written after a time the database records."""
-    after = when(stamp).timestamp()
-    return any(path.stat().st_mtime > after for path in paths)
-
-
-def source_states(con: sqlite3.Connection) -> Counter[str]:
-    """How each address the notes cite stands: with text, made up, refused, failed or not fetched."""
-    texts = {url for (url,) in con.execute("SELECT url FROM documents")}
-    fetched = {url: (status, error or "") for url, status, error in con.execute("SELECT url, http_status, error FROM fetches")}
-    local = {address for (address,) in con.execute("SELECT address FROM local_files")}
-    states: Counter[str] = Counter()
-    for (url,) in con.execute("SELECT DISTINCT url FROM sources"):
-        if url in texts:
-            states["with text"] += 1
-        elif url.startswith(sourcedb.LOCAL):
-            states["imported file" if url in local else "file to import"] += 1
-        elif url not in fetched:
-            states["not fetched"] += 1
-        elif fetched[url][1].startswith(sourcedb.RESERVED_SAID):
-            states["made up"] += 1
-        elif fetched[url][0] in sourcedb.REFUSED:
-            states["refused"] += 1
-        else:
-            states["failed"] += 1
+def source_states(con: sqlite3.Connection) -> dict[str, list[tuple[str, str]]]:
+    """Each cited address, with the key that cites it, by how it stands."""
+    texts = {url for (url,) in rows(con, "documents", "SELECT url FROM documents")}
+    fetched = {url: (status, error or "", size or 0) for url, status, error, size in
+               rows(con, "fetches", "SELECT url, http_status, error, bytes FROM fetches")}
+    local = {address for (address,) in rows(con, "local_files", "SELECT address FROM local_files")}
+    keys: dict[str, str] = {}
+    for url, key in con.execute("SELECT url, source_key FROM sources ORDER BY id"):
+        keys.setdefault(url, key or "")
+    states: dict[str, list[tuple[str, str]]] = {state: [] for state in ORDER}
+    for url, key in keys.items():
+        status, error, size = fetched.get(url, (None, "", 0))
+        state = (WITH_TEXT if url in texts else
+                 (IMPORTED if url in local else TO_IMPORT) if url.startswith(sourcedb.LOCAL) else
+                 NOT_FETCHED if url not in fetched else
+                 MADE_UP if error.startswith(sourcedb.RESERVED_SAID) else
+                 REFUSED if status in sourcedb.REFUSED else
+                 NO_TEXT if status == 200 and size else FAILED)
+        states[state].append((url, key))
     return states
 
 
-ORDER = ("with text", "not fetched", "made up", "refused", "failed", "file to import", "imported file")
+def stamp(path: Path) -> str:
+    return f"{datetime.fromtimestamp(path.stat().st_mtime, UTC):%Y-%m-%dT%H:%M:%SZ}"
 
 
-def run(args: argparse.Namespace, ws: Workspace) -> int:
-    lines: list[tuple[str, str]] = [("workspace", f"{ws.root}" + (f" (named by {ws.origin})" if ws.origin
-                                                                    else " (the example)" if ws.is_example else ""))]
+def report(ws: Workspace) -> Report:
+    """What's out of date in the workspace, and what to run next. Raises sqlite3.Error for a database it can't read."""
+    said = Report()
+    said.lines.append(("workspace", f"{ws.root}" + (f" (named by {ws.origin})" if ws.origin
+                                                    else " (the example)" if ws.is_example else "")))
     notes, drafts = sourcedb.note_files(ws), overlap.draft_files(ws)
-    lines.append(("notes", f"{len(notes)} in {sourcedb.notes_folder(ws)}, {len(drafts)} draft{'' if len(drafts) == 1 else 's'}"))
-    pdf = shutil.which("pdftotext")
-    tools = f"Python {platform.python_version()}; pdftotext {'found' if pdf else 'not found (needed to read PDF sources)'}"
-    next_ = ""
+    said.lines.append(("notes", f"{len(notes)} in {sourcedb.notes_folder(ws)}, {plural(len(drafts), 'draft')}"))
     if not notes:
-        next_ = f"put your notes, as Markdown files, in {sourcedb.notes_folder(ws)}"
+        said.next_ = f"put your notes, as Markdown files, in {sourcedb.notes_folder(ws)}"
     opened = read_only(ws)
     if opened is None:
-        lines.append(("sources", "none recorded yet"))
-        next_ = next_ or f"`{identity.SLUG} sources`, to record the addresses the notes cite"
+        said.lines.append(("sources", "none recorded yet"))
+        said.need("sources", "to record the addresses the notes cite")
     else:
         with contextlib.closing(opened) as con:
-            next_ = summarise(ws, con, notes, drafts, lines, next_)
-    lines.append(("tools", tools))
-    width = max(len(name) for name, _ in lines)
-    for name, said in lines:
-        print(f"{name:<{width}}  {said}")
-    print(f"Next: {next_ or 'nothing is out of date.'}")
-    return 0
+            summarise(ws, con, notes, drafts, said)
+    pdf = shutil.which("pdftotext")
+    said.lines.append(("tools", f"Python {platform.python_version()}; pdftotext "
+                       + ("found" if pdf else "not found (needed to read PDF sources)")))
+    return said
 
 
-def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts: list[Path],
-              lines: list[tuple[str, str]], next_: str) -> str:
-    """Add what the database says to `lines`, and return the command to run next."""
-    def need(command: str, why: str) -> None:
-        nonlocal next_
-        next_ = next_ or f"`{identity.SLUG} {command}`, {why}"
-
+def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts: list[Path], said: Report) -> None:
+    """Add what the database says, and what to run next."""
     if not table(con, "sources"):
-        lines.append(("sources", "none recorded yet"))
-        need("sources", "to record the addresses the notes cite")
-        return next_
-    stale_sources = notes and cited(con) != cited_now(ws)
+        said.lines.append(("sources", "none recorded yet"))
+        said.need("sources", "to record the addresses the notes cite")
+        return
+    # A row `fetch` added for a filing's document stands for the same citation, so any origin counts as recorded.
+    recorded = {(note, key, url) for note, key, url in con.execute("SELECT note_file, source_key, url FROM sources")}
+    stale_sources = bool(notes) and not cited_now(ws) <= recorded
     states = source_states(con)
-    said = ", ".join(f"{states[state]} {state}" for state in ORDER if states[state]) or "none cited"
-    lines.append(("sources", said + ("; the notes cite other addresses now than `sources` last recorded" if stale_sources else "")))
+    listed = ", ".join(f"{len(states[state])} {state}" for state in ORDER if states[state]) or "none cited"
+    said.lines.append(("sources", listed + ("; the notes cite addresses `sources` hasn't recorded" if stale_sources else "")))
     if stale_sources:
-        need("sources", "since the notes changed what they cite")
-    if states["not fetched"]:
-        need("fetch", f"to fetch the {states['not fetched']} not fetched")
-    missing = states["made up"] + states["refused"] + states["failed"]
-    if missing and not states["with text"]:
-        need("import-text", "to load text gathered by hand" + (", or `fetch --retry-failed` for those that failed"
-                                                               if states["failed"] else ""))
+        said.need("sources", "since the notes cite new addresses")
+    if states[NOT_FETCHED]:
+        said.need("fetch", f"to fetch the {len(states[NOT_FETCHED])} not fetched")
+    gather = states[MADE_UP] + states[REFUSED] + states[NO_TEXT]
+    if not states[WITH_TEXT] and (gather or states[FAILED]):
+        load(said, states)
     if table(con, "index_state"):
-        current = sourcedb.index_is_current(con)
-        lines.append(("index", "current" if current else "out of date: text was added, changed or removed since `index` "
-                      "(search builds it again itself)" if table(con, "documents_fts") else "not built"))
+        fts = table(con, "documents_fts")
+        said.lines.append(("index", ("current" if sourcedb.index_is_current(con) else
+                                     "out of date (`search` builds it again itself)") if fts else "not built"))
     check = last_check(con)
     if check is None:
-        lines.append(("check", "never run"))
+        said.lines.append(("check", "never run"))
         if notes:
-            need("check", "to check the notes against their sources")
+            said.need("check", "to check the notes against their sources")
     else:
-        ran_at, counts, digest = check
-        notes_changed = digest != record.digest(ws)
-        lines.append(("check", f"last run {ran_at}: {counts.get('failed', 0)} failed, {counts.get('warnings', 0)} warnings, "
-                      f"{counts.get('not judged', 0)} not judged" + ("; the notes have changed since" if notes_changed else "")))
-        if notes_changed:
-            need("check", "since the notes changed")
+        ran_at, counts, digests = check
+        now = {record.NOTES: record.digest(ws), record.SOURCES: record.sources_digest(con) if table(con, "documents") else ""}
+        changed = [{record.NOTES: "notes", record.SOURCES: "sources' text"}[measure] for measure in record.DIGESTS
+                   if digests.get(measure) not in (None, now[measure])]
+        said.lines.append(("check", f"last run {ran_at}: {counts.get('failed', 0)} failed, "
+                           f"{plural(counts.get('warnings', 0), 'warning')}, {counts.get('not judged', 0)} not judged"
+                           + (f"; the {' and the '.join(changed)} changed since" if changed else "")))
+        if changed:
+            said.need("check", f"since the {' and the '.join(changed)} changed")
     if drafts:
         judged = last_assays(con)
         unjudged = [draft.name for draft in drafts if draft.name not in judged
-                 or changed_since([draft, *notes], judged[draft.name][0])]
-        failed = sum(1 for _, verdict in judged.values() if verdict == "fail")
-        lines.append(("assay", f"{len(judged)} of {len(drafts)} drafts judged, {failed} failed"
-                      + (f"; not judged since a change: {', '.join(unjudged)}" if unjudged else "")))
+                    or judged[draft.name][2] != assay_seal.digest(draft.read_bytes())
+                    or any(stamp(note) > judged[draft.name][0] for note in notes)]
+        failed = sum(1 for _, verdict, _ in judged.values() if verdict == "fail")
+        said.lines.append(("assay", f"{len(judged)} of {plural(len(drafts), 'draft')} judged, {failed} failed"
+                           + (f"; not judged since it or the notes changed: {', '.join(unjudged)}" if unjudged else "")))
         if unjudged:
-            need("assay", "to judge the drafts against the notes")
-    proofed = ws.data / "proof.csv"
-    if drafts:
-        lines.append(("proof", f"last written {datetime.fromtimestamp(proofed.stat().st_mtime, UTC):%Y-%m-%dT%H:%M:%SZ}"
-                      if proofed.is_file() else "never run"))
-    if missing:
-        need("import-text", f"to load the text of the {missing} cited source{'' if missing == 1 else 's'} with none"
-             + (", or `fetch --retry-failed` for those that failed" if states["failed"] else ""))
+            said.need("assay", "to judge the drafts against the notes")
+        proofed = ws.data / "proof.csv"
+        said.lines.append(("proof", f"last written {stamp(proofed)}" if proofed.is_file() else "never run"))
+    if states[TO_IMPORT]:
+        url, key = states[TO_IMPORT][0]
+        said.need(f"import-file PATH --key {key or 'KEY'}",
+                  f"with PATH the file {url} names ({len(states[TO_IMPORT])} to import)")
+    if gather or states[FAILED]:
+        load(said, states)
     if check and check[1].get("failed"):
-        need("review", "to step through what `check` failed beside its source")
-    return next_
+        said.need("review", "to step through what `check` failed beside its source")
 
 
-def last_check(con: sqlite3.Connection) -> tuple[str, dict[str, int], str] | None:
-    """When `check` last ran, its counts and the digest of the notes it read, or None when it hasn't kept any."""
+def load(said: Report, states: dict[str, list[tuple[str, str]]]) -> None:
+    """Say how to get text for the first cited source with none: try a failed fetch again, or load a saved page."""
+    gather = states[MADE_UP] + states[REFUSED] + states[NO_TEXT]
+    others = len(gather) + len(states[FAILED]) - 1
+    more = f"; {others} more have no text" if others > 0 else ""
+    if gather:
+        said.need(f"import-text {gather[0][0]} PAGE", f"with PAGE the page saved from your browser (HTML, PDF or text){more}")
+    else:
+        said.need("fetch --retry-failed", f"to try again the {len(states[FAILED])} that failed, or load a saved page with "
+                  f"`{identity.SLUG} import-text URL PAGE`")
+
+
+def last_check(con: sqlite3.Connection) -> tuple[str, dict[str, int], dict[str, str]] | None:
+    """When `check` last ran, its counts and the digests of what it read, or None when it hasn't kept any."""
     if not (table(con, "runs") and table(con, "run_counts")):
         return None
-    run = con.execute("SELECT runs.id, runs.ran_at FROM runs WHERE command='check' AND id IN (SELECT run FROM run_counts) "
+    run = con.execute("SELECT id, ran_at FROM runs WHERE command='check' AND id IN (SELECT run FROM run_counts) "
                       "ORDER BY id DESC LIMIT 1").fetchone()
     if not run:
         return None
     kept = dict(con.execute("SELECT measure, value FROM run_counts WHERE run=?", (run[0],)).fetchall())
-    digest = kept.pop(record.NOTES, "")
-    return run[1], {measure: int(value) for measure, value in kept.items() if value.isdigit()}, digest
+    digests = {measure: kept.pop(measure) for measure in record.DIGESTS if measure in kept}
+    return run[1], {measure: int(value) for measure, value in kept.items() if value.isdigit()}, digests
 
 
-def last_assays(con: sqlite3.Connection) -> dict[str, tuple[str, str]]:
-    """When each draft was last judged, and its verdict."""
-    if not table(con, "assay_verdicts"):
-        return {}
-    found: dict[str, tuple[str, str]] = {}
-    for draft, verdict, at in con.execute("SELECT draft, verdict, judged_at FROM assay_verdicts ORDER BY judged_at, rowid"):
-        found[draft] = (at, verdict)
+def last_assays(con: sqlite3.Connection) -> dict[str, tuple[str, str, str]]:
+    """When each draft was last judged, its verdict, and the digest of the draft judged."""
+    found: dict[str, tuple[str, str, str]] = {}
+    for draft, verdict, at, parts in rows(con, "assay_verdicts", "SELECT draft, verdict, judged_at, parts FROM "
+                                          "assay_verdicts ORDER BY judged_at, rowid"):
+        try:
+            digest = str(json.loads(parts).get("draft", ""))
+        except (ValueError, AttributeError):
+            digest = ""
+        found[draft] = (at, verdict, digest)
     return found
+
+
+def next_step(ws: Workspace) -> str:
+    """The command `status` would say to run next, or "" when it can't tell."""
+    try:
+        return report(ws).next_
+    except sqlite3.Error:
+        return ""
+
+
+def run(args: argparse.Namespace, ws: Workspace) -> int:
+    try:
+        said = report(ws)
+    except sqlite3.Error as problem:
+        print(f"{ws.database_path} can't be read ({problem}). If a command was stopped while writing, run any command "
+              f"that writes, such as `{identity.SLUG} sources`, to finish its work; otherwise restore the file from a "
+              "copy.", file=sys.stderr)
+        return 1
+    width = max(len(name) for name, _ in said.lines)
+    for name, line in said.lines:
+        print(f"{name:<{width}}  {line}")
+    print(f"Next: {said.next_ or 'nothing is out of date.'}")
+    return 0

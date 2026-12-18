@@ -5,6 +5,7 @@ import sqlite3
 import sys
 from collections import Counter
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
@@ -183,7 +184,8 @@ def cmd_fetch(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
     counts = sourcedb.fetch(ws, con, retry_failed=args.retry_failed)
     earlier, refused_before = counts.get("failed_earlier", 0), counts.get("refused_earlier", 0)
     print(f"fetched {counts['ok']}, failed {counts['failed']}" + (f", refused {counts['refused']}" if counts.get("refused") else "")
-          + (f", made up {counts['reserved']}" if counts.get("reserved") else "")
+          + (f", made up {counts.get('reserved', 0) + counts.get('reserved_earlier', 0)}"
+             if counts.get("reserved") or counts.get("reserved_earlier") else "")
           + f", already had {counts['skipped']}"
           + (f", local files to import {counts['local']}" if counts.get("local") else "")
           + (f", read {plural(counts['json_read'], 'JSON source')} from the copy kept" if counts.get("json_read") else "")
@@ -196,9 +198,10 @@ def cmd_fetch(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
     if made_up:
         one = made_up == 1
         print(f"{made_up} address{'' if one else 'es'} {'is' if one else 'are'} on a name kept for examples, such as "
-              f"example.com, where nothing is, so {'it was' if one else 'they were'} never fetched: load "
-              f"{'its' if one else 'their'} text with `{identity.SLUG} import-text FILE`"
-              + (", as the example's is in captures/northbridge.jsonl." if ws.is_example else "."), file=sys.stderr)
+              f"example.com, where nothing is, so {'it was' if one else 'they were'} never fetched: save "
+              f"{'its page' if one else 'each page'} and load it with `{identity.SLUG} import-text URL FILE`"
+              + (", or load the example's with `import-text captures/northbridge.jsonl`." if ws.is_example else "."),
+              file=sys.stderr)
     if counts.get("refused") or refused_before:
         print(f"A site that refuses this client isn't asked again: open each refused page yourself, save its text, and load "
               f"it with `{identity.SLUG} import-text`.", file=sys.stderr)
@@ -502,6 +505,16 @@ def cmd_import_text(ws: workspace.Workspace, con: sqlite3.Connection, args: argp
         print(f"Give a JSON Lines file, or an address the notes cite and the page saved from it: "
               f"`{identity.SLUG} import-text URL FILE`.", file=sys.stderr)
         return 2
+    if len(args.file) == 1 and sourcedb.URL.match(args.file[0]):
+        print(f"Give the saved page after the address: `{identity.SLUG} import-text {args.file[0]} PAGE`, with PAGE the "
+              "page saved from your browser (HTML, PDF or text).", file=sys.stderr)
+        return 2
+    if args.captured_at:
+        try:
+            datetime.fromisoformat(args.captured_at)
+        except ValueError:
+            print(f"--captured-at takes a date, as 2026-12-01, or a date and time; not {args.captured_at!r}.", file=sys.stderr)
+            return 2
     if len(args.file) == 2:
         return import_saved_page(ws, con, args)
     if args.title or args.captured_at:
@@ -516,8 +529,14 @@ def cmd_import_text(ws: workspace.Workspace, con: sqlite3.Connection, args: argp
         tried = [given.resolve()] + ([] if given.is_absolute() else [(ws.root / given).resolve()])
     capture = next((path for path in tried if path.exists()), None)
     if capture is None:
-        print(f"Nothing to load: {' nor '.join(str(path) for path in tried)} exists. Name a JSON Lines file of the text "
-              f"gathered, as `{identity.SLUG} import-text FILE`.", file=sys.stderr)
+        exist = "doesn't exist" if len(tried) == 1 else "don't exist"
+        print(f"Nothing to load: {' and '.join(str(path) for path in tried)} {exist}."
+              f" Name a JSON Lines file of the text gathered, as `{identity.SLUG} import-text FILE`, or an address "
+              f"and the page saved from it, as `{identity.SLUG} import-text URL PAGE`.", file=sys.stderr)
+        return 1
+    if capture.suffix.lower() in (".html", ".htm", ".pdf", ".txt"):
+        print(f"{capture.name} looks like a saved page. Give the address it's the text of first: "
+              f"`{identity.SLUG} import-text URL {args.file}`.", file=sys.stderr)
         return 1
     if not capture.is_file():
         print(f"{capture} is a folder. Name a JSON Lines file in it, as `{identity.SLUG} import-text FILE`.", file=sys.stderr)
@@ -628,9 +647,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     for step, said_ in results:
         print(f"  {step:<{width}}  {said_}")
     failed = [step for step, said_ in results if said_.startswith("failed")]
-    if any(step in ("check", "assay") for step in failed):
-        print(f"\nTo step through what failed beside its source, run `{identity.SLUG} review`."
-              + ("" if args.all else " A failure listed in an earlier run isn't listed again here; --all lists every one."))
+    if any(step in ("check", "assay") for step in failed) and not args.all:
+        print("A failure listed in an earlier run isn't listed again here; --all lists every one.")
+    next_ = workspace_status.next_step(found)
+    if next_:
+        print(f"Next: {next_}")
     return 1 if failed else 0
 
 

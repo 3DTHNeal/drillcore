@@ -1,4 +1,5 @@
 """Tests for `status`: what's out of date in a workspace and what to run next, read without writing anything."""
+import contextlib
 import os
 import shutil
 import tempfile
@@ -113,6 +114,81 @@ class Status(unittest.TestCase):
             out, _ = self.status()
         self.assertIn("pdftotext", out)
         self.assertIn("not found", out)
+
+    def test_new_text_for_a_source_makes_check_out_of_date(self):
+        run_cli("sources")
+        run_cli("import-text", str(CAPTURES))
+        run_cli("check")
+        run_cli("assay")
+        page = self.dir / "annual.txt"
+        page.write_text("Revenue, $ millions 551.1 and 999.9", encoding="utf-8")
+        run_cli("import-text", "https://example.com/northbridge/annual-2025.html", str(page))
+        _, next_ = self.status()
+        self.assertIn(f"{identity.SLUG} check", next_)
+
+    def test_next_names_the_address_to_load_and_the_form_that_runs(self):
+        run_cli("sources")
+        run_cli("fetch")
+        _, next_ = self.status()
+        self.assertIn(f"{identity.SLUG} import-text https://example.com/northbridge/", next_)
+
+    def test_a_file_source_points_to_import_file(self):
+        shutil.rmtree(self.ws / "drafts")
+        note = self.ws / "research" / "01_northbridge.md"
+        note.write_text(note.read_text(encoding="utf-8").replace("(S2).", "(S2, S4).")
+                        + "- **S4.** A deck. file:deck.pdf\n", encoding="utf-8")
+        run_cli("sources")
+        run_cli("import-text", str(CAPTURES))
+        run_cli("check")
+        out, next_ = self.status()
+        self.assertIn("1 file to import", out)
+        self.assertIn(f"{identity.SLUG} import-file", next_)
+        self.assertIn("--key S4", next_)
+
+    def test_a_filing_document_cited_by_hand_doesnt_loop(self):
+        run_cli("sources")
+        database = self.ws / "data" / identity.DATABASE
+        import sqlite3
+        with contextlib.closing(sqlite3.connect(database)) as con:
+            con.execute("INSERT INTO sources(note_file, source_key, url, origin) VALUES "
+                        "('01_northbridge.md', 'S1', 'https://example.com/northbridge/doc.htm', 'filing_document')")
+            con.commit()
+        note = self.ws / "research" / "01_northbridge.md"
+        note.write_text(note.read_text(encoding="utf-8").replace(
+            "annual-2025.html", "annual-2025.html https://example.com/northbridge/doc.htm"), encoding="utf-8")
+        run_cli("sources")
+        _, next_ = self.status()
+        self.assertNotIn(f"{identity.SLUG} sources`", next_)
+
+    def test_an_older_database_with_fewer_tables_is_read(self):
+        import sqlite3
+        (self.ws / "data").mkdir()
+        with contextlib.closing(sqlite3.connect(self.ws / "data" / identity.DATABASE)) as con:
+            con.execute("CREATE TABLE sources (id INTEGER PRIMARY KEY, note_file TEXT, source_key TEXT, url TEXT, "
+                        "origin TEXT, line_no INTEGER, citation TEXT)")
+            con.commit()
+        self.status()
+
+    def test_a_database_it_cant_read_is_said_plainly(self):
+        (self.ws / "data").mkdir()
+        (self.ws / "data" / identity.DATABASE).write_bytes(b"not a database at all" * 50)
+        out, err, code = run_cli("status")
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", err)
+        self.assertIn(identity.DATABASE, err)
+
+    def test_one_warning_is_singular(self):
+        run_cli("sources")
+        run_cli("import-text", str(CAPTURES))
+        run_cli("check")
+        out, _ = self.status()
+        self.assertNotRegex(out, r"\b1 warnings\b")
+
+    def test_run_ends_with_what_status_says_next(self):
+        run_cli("sources")
+        out, _, _ = run_cli("run", "--offline")
+        self.assertIn("Next:", out.split("Summary")[-1])
+        self.assertNotIn(f"{identity.SLUG} review", out.split("Summary")[-1])  # Nothing was judged, so nothing to review.
 
     def test_no_notes_says_where_to_put_them(self):
         shutil.rmtree(self.ws / "research")

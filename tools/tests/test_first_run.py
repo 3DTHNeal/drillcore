@@ -103,6 +103,7 @@ class ReservedAddresses(Copy):
         self.assertIn("reserved", out + err)
         self.assertIn(f"{identity.SLUG} import-text", err)
         self.assertIn("2 addresses are on a name kept for examples", err)
+        self.assertIn("import-text URL FILE", err)
         self.assertNotIn("--retry-failed", err)  # Trying again can't help a made-up address.
 
     def test_check_says_what_to_do_for_a_made_up_address(self):
@@ -195,6 +196,7 @@ class ImportTextFile(Copy):
         _, err, code = run_cli("import-text")
         self.assertEqual(code, 1)
         self.assertIn("import-text FILE", err)
+        self.assertIn("doesn't exist", err)
 
     def test_help_names_the_file_and_its_fields(self):
         out, _, _ = run_cli("import-text", "--help")
@@ -262,6 +264,30 @@ class ImportSavedPage(Copy):
         _, err, code = run_cli("import-text", ORDERS, str(self.dir / "gone.html"))
         self.assertEqual(code, 1)
         self.assertIn("gone.html", err)
+
+    def test_captured_at_must_be_a_date(self):
+        _, err, code = run_cli("import-text", ORDERS, str(self.page), "--captured-at", "yesterday")
+        self.assertEqual(code, 2)
+        self.assertIn("date", err)
+        self.assertIsNone(self.text_of(ORDERS))
+
+    def test_a_page_it_cant_read_leaves_no_copy_behind(self):
+        page = self.dir / "picture.png"
+        page.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(40))
+        raw = self.ws / "data" / "raw"
+        before = sorted(raw.iterdir())
+        run_cli("import-text", ORDERS, str(page))
+        self.assertEqual(sorted(raw.iterdir()), before)
+
+    def test_a_url_with_no_file_asks_for_the_saved_page(self):
+        _, err, code = run_cli("import-text", ORDERS)
+        self.assertEqual(code, 2)
+        self.assertIn("saved page", err)
+
+    def test_a_saved_page_with_no_url_asks_for_the_url(self):
+        _, err, code = run_cli("import-text", str(self.page))
+        self.assertEqual(code, 1)
+        self.assertIn("import-text URL", err)
 
     def test_title_without_an_address_is_refused(self):
         _, err, code = run_cli("import-text", str(CAPTURES), "--title", "x")

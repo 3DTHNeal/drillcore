@@ -130,7 +130,7 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
                 f"run `{identity.SLUG} fetch --retry-failed` then.")
     if said.startswith(sourcedb.RESERVED_SAID):
         return ("error", "fetch_failed", f"{url} is on a name kept for examples, where nothing is, so it's never fetched: "
-                f"gather its text and run `{identity.SLUG} import-text FILE`, or cite the real address.")
+                f"save the page and run `{identity.SLUG} import-text {url} PAGE`, or cite the real address.")
     return ("error", "fetch_failed", f"{url} failed when last fetched ({said}). Run `{identity.SLUG} fetch --retry-failed` to "
             f"try again, or gather its text by hand and run `{identity.SLUG} import-text`.")
 
