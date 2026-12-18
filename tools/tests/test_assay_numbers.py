@@ -663,32 +663,3 @@ class Half(unittest.TestCase):
     def test_the_second_half_of_a_year_is_no_claim(self):
         self.assertEqual(self.flagged("In the second half of the year, and the first half of the decade.", "Nothing."), [])
 
-
-class SharesInWords(unittest.TestCase):
-    """A share claimed in words, "half of", is the percentage a source gives for it, near enough for the word: a
-    measured source writes 49.6%, not "half". Only a word share and only under a policy that reads amounts."""
-
-    def held(self, claim_text, source, policy=MEASURED):
-        [claim] = [q for q in numbers.quantities(claim_text, policy) if q.kind == "multiple"]
-        return numbers.holds(numbers.evidence(source, policy=policy), claim, policy)
-
-    def test_a_share_is_held_by_its_percentage(self):
-        for claim, source in (("half of sales", "49.6% of revenue"), ("half of sales", "50%"),
-                              ("a third of staff", "33.4% of employees"), ("a quarter of orders", "26%"),
-                              ("two-thirds of revenue", "66.7%"), ("three-quarters of output", "74.1%"),
-                              ("a tenth of costs", "10.2%")):
-            with self.subTest(claim=claim, source=source):
-                self.assertTrue(self.held(claim, source))
-
-    def test_a_percentage_too_far_from_the_share_isnt(self):
-        for claim, source in (("half of sales", "41% of revenue"), ("half of sales", "61%"),
-                              ("a third of staff", "25%"), ("a quarter of orders", "33%")):
-            with self.subTest(claim=claim, source=source):
-                self.assertFalse(self.held(claim, source))
-
-    def test_the_exact_policy_still_asks_for_the_words(self):
-        self.assertFalse(self.held("half of sales", "49.6%", EXACT))
-        self.assertTrue(self.held("half of sales", "half of the revenue", EXACT))
-
-    def test_a_multiple_that_isnt_a_share_isnt_held_by_a_percentage(self):
-        self.assertFalse(self.held("revenue doubled", "100%"))

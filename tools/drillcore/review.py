@@ -1026,7 +1026,7 @@ class Builder:
                 claim = self.claim(row_level, span, quantity.text, "supported", "")
             else:
                 claim = self.claim(row_level, span, quantity.text)
-            if claim.status in ("supported", "not_in_source", "not_near_label", "wrong_scale", "other_period", "not_on_cited_page",
+            if claim.status in ("supported", "not_in_source", "not_near_label", "share_in_words", "wrong_scale", "other_period", "not_on_cited_page",
                                 "not_in_cited_section"):
                 claim.views = [figure_view(self.texts, self.ids[url], url, quantity.text, pins.get(url), stems)
                                for url in urls if url in self.ids]

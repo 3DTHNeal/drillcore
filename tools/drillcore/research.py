@@ -79,6 +79,8 @@ VERDICT = {
     "recomputes": PASS, "does_not_recompute": FAIL, "not_parsed": NOT_JUDGED, "not_recomputed": NOT_JUDGED,
     # numbers: a figure the source holds, and one it holds only away from every word the row describes it by
     "supported": PASS, "not_near_label": WARN,
+    # numbers: a share in words ("half of") a source doesn't give in those words, which it may give as a figure
+    "share_in_words": WARN,
     # numbers: a figure the source holds, but at a scale it contradicts, or only for another full year
     "wrong_scale": FAIL, "other_period": FAIL,
     # numbers, on a worked-out row: the figures its working starts from, traced to the notes or a source
@@ -480,6 +482,12 @@ def in_stated_unit(finding: Finding, unit: str, held: assay_numbers.Evidence) ->
     return not assay_numbers.number_findings(f"{finding.text} {unit}", held, POLICY)
 
 
+# Shares claimed in words, as `assay_numbers.multiple_value` writes them: a source gives these as figures.
+SHARE_WORDS = frozenset({"half of", "a third of", "one third of", "a quarter of", "one quarter of", "a fifth of",
+                         "one fifth of", "a tenth of", "one tenth of", "two-thirds", "two thirds", "three-quarters",
+                         "two-fifths", "three-fifths", "three fifths", "two fifths", "four-fifths", "four fifths"})
+
+
 def why_missing(finding: Finding, urls: list[str], sources: Sources) -> str:
     """What Drillcore's looser figure test makes of a number the assay didn't find: at another scale, in the digits of
     a page that counts in ten-thousands, or nowhere in the cited text."""
@@ -657,6 +665,12 @@ def numbers(lines: list[NoteLine], sources: Sources, units: dict[tuple[str, int]
                 yield Result("numbers", line.note, line.line_no, pages.status_for(pin), line.keys, finding.text,
                              f"{finding.kind} {finding.value}: in the cited source, but not at "
                              + ", ".join(f"{p.where} of {p.key}" for p in dict.fromkeys(pinned.values())), line.text)
+                continue
+            if finding.kind == "multiple" and finding.value in SHARE_WORDS:
+                yield Result("numbers", line.note, line.line_no, "share_in_words", line.keys, finding.text,
+                             f"{finding.kind} {finding.value}: a share in words, not in the cited source in those words. A "
+                             "source usually gives a share as a figure (49.6%, 1,204 of 2,410), which this can't tie to "
+                             f"the words: check it by hand{blind}", line.text)
                 continue
             also = f", nor as {finding.text} {unit}, the unit its table states" if unit and bare_cell(finding, body) else ""
             yield Result("numbers", line.note, line.line_no, "not_in_source", line.keys, finding.text,

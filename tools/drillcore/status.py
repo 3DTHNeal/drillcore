@@ -23,7 +23,7 @@ from .workspace import Workspace
 # How a cited address stands, in the order `status` lists them.
 WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, FAILED, NO_TEXT = (
     "with text", "not fetched", "made up", "refused", "failed", "fetched, no text read")
-JSON_UNREAD, PDF_UNREAD = "JSON not listed under read_json", "PDF waiting on pdftotext"
+JSON_UNREAD, PDF_UNREAD = "JSON not listed under read_json", "PDF with no text read"
 TO_IMPORT, IMPORTED = "file to import", "imported file"
 ORDER = (WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, FAILED, NO_TEXT, JSON_UNREAD, PDF_UNREAD, TO_IMPORT, IMPORTED)
 
@@ -68,8 +68,9 @@ def cited_now(ws: Workspace) -> set[tuple[str, str | None, str]]:
             "SELECT note_file, source_key, url FROM sources WHERE origin IN ('cited', 'r_page')")}
 
 
-def source_states(con: sqlite3.Connection) -> dict[str, list[tuple[str, str]]]:
-    """Each cited address, with the key that cites it, by how it stands."""
+def source_states(con: sqlite3.Connection, listed: frozenset[str] = frozenset()) -> dict[str, list[tuple[str, str]]]:
+    """Each cited address, with the key that cites it, by how it stands. `listed` are the addresses `[sources] read_json`
+    lists: a JSON copy of one of those that has no text can't be read, which listing it again won't change."""
     texts = {url for (url,) in rows(con, "documents", "SELECT url FROM documents")}
     fetched = {url: (status, error or "", size or 0, (kind or "").lower(), raw or "") for url, status, error, size, kind, raw in
                rows(con, "fetches", "SELECT url, http_status, error, bytes, content_type, raw_path FROM fetches")}
@@ -85,8 +86,8 @@ def source_states(con: sqlite3.Connection) -> dict[str, list[tuple[str, str]]]:
                  NOT_FETCHED if url not in fetched else
                  MADE_UP if error.startswith(sourcedb.RESERVED_SAID) else
                  REFUSED if status in sourcedb.REFUSED else
-                 (JSON_UNREAD if "json" in kind or raw.endswith(".json") else
-                  PDF_UNREAD if raw.endswith(".pdf") and not shutil.which("pdftotext") else NO_TEXT)
+                 (JSON_UNREAD if raw.endswith(".json") and url not in listed else
+                  PDF_UNREAD if raw.endswith(".pdf") else NO_TEXT)
                  if status == 200 and size else FAILED)
         states[state].append((url, key))
     return states
@@ -127,7 +128,7 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
     # A row `fetch` added for a filing's document stands for the same citation, so any origin counts as recorded.
     recorded = {(note, key, url) for note, key, url in con.execute("SELECT note_file, source_key, url FROM sources")}
     stale_sources = bool(notes) and not cited_now(ws) <= recorded
-    states = source_states(con)
+    states = source_states(con, frozenset(sourcedb.json_addresses(ws)))
     listed = ", ".join(f"{len(states[state])} {state}" for state in ORDER if states[state]) or "none cited"
     said.lines.append(("sources", listed + ("; the notes cite addresses `sources` hasn't recorded" if stale_sources else "")))
     if stale_sources:
@@ -142,9 +143,9 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
         said.lines.append(("index", ("current" if sourcedb.index_is_current(con) else
                                      "out of date (`search` builds it again itself)") if fts else "not built"))
     check = last_check(con)
-    earlier = earliest_check(con) if check is None else None
+    earlier = last_uncounted_check(con) if check is None else None
     if check is None:
-        said.lines.append(("check", f"last run {earlier}, by a version that kept no counts" if earlier else "never run"))
+        said.lines.append(("check", f"last run {earlier}, with no counts kept" if earlier else "never run"))
         if notes:
             said.need("check", "to check the notes against their sources" if not earlier else "to record its counts")
     else:
@@ -181,7 +182,9 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
         said.need("fetch", f"after listing {url} under [sources] read_json in {ws.config_path.name}, if the notes take "
                   f"figures from that very file ({len(states[JSON_UNREAD])} JSON not read)")
     if states[PDF_UNREAD]:
-        said.need("fetch --reread", f"after installing pdftotext, to read the {len(states[PDF_UNREAD])} PDF stored")
+        said.need("fetch --reread", ("to read the " if shutil.which("pdftotext") else "after installing pdftotext, to read the ")
+                  + f"{len(states[PDF_UNREAD])} PDF stored; one that still has none is a scan: load its text with "
+                  f"`{identity.SLUG} import-text URL PAGE`")
     if gather or states[FAILED]:
         load(said, states)
 
@@ -211,8 +214,9 @@ def last_check(con: sqlite3.Connection) -> tuple[str, dict[str, int], dict[str, 
     return run[1], {measure: int(value) for measure, value in kept.items() if value.isdigit()}, digests
 
 
-def earliest_check(con: sqlite3.Connection) -> str:
-    """When `check` last ran, from the runs a version that kept no counts recorded, or "" when it never did."""
+def last_uncounted_check(con: sqlite3.Connection) -> str:
+    """When `check` last ran without its counts kept (by an older version, or a run stopped before it kept them), or ""
+    when it never ran."""
     found = rows(con, "runs", "SELECT ran_at FROM runs WHERE command='check' ORDER BY id DESC LIMIT 1")
     return str(found[0][0]) if found else ""
 

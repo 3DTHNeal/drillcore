@@ -1787,29 +1787,50 @@ def _refiled(body: str, claim: assay_numbers.Quantity, sentence: str, bound: lis
 def _as_filed(body: str, claim: assay_numbers.Quantity, sentence: str, bank: FactBank) -> str | None:
     """Why a draft's figure the notes don't give is what the facts as filed give, or None. The notes work it out at a
     line from rounded figures (`filed`), and the draft writes what that working comes to from the SEC's facts as filed,
-    to the place it writes: a draft corrected as `_refiled` advises, ahead of its notes. The line must be about what the
-    sentence names, with the working's sign and year, as `_refiled` binds one."""
+    to the place it writes: a draft corrected as `_refiled` advises, ahead of its notes. It must be that working's
+    figure: the sentence names what the line is about and what the working measures (its table column's heading, or
+    the line's own words), gives no other year, and writes the working's sign; and the figure is read at no scale but
+    the one the line or its table states."""
     if claim.kind not in ("number", "percent") or not bank.refiled:
         return None
     words = set(research.describing_words(sentence))
     written = _sign(body[claim.start - 1:claim.start]) if claim.start else ""
     year = year_at(body, claim.start)
+    years = {int(y) for y in YEAR_IN_SENTENCE.findall(sentence)}
     rows = {row.where: row for row in bank.rows}
     for where, found_here in bank.refiled.items():
         row = rows.get(where)
         if row is None or not row.subject & words:
             continue
-        if year is not None and (other := _row_year(row.text)) is not None and other != year:
+        row_year = _row_year(row.text)
+        if row_year is not None and ((year is not None and year != row_year) or (years and row_year not in years)):
             continue
+        stated_in = " ".join([row.text, row.heading, *row.header]).lower()
+        scales = [scale for scale in SCALES if not scale or scale.strip() in stated_in]
         for found in found_here:
-            if _sign(found.gives.strip()) != written:
+            if _sign(found.stated.strip()) != written or not words & _measured_by(row, found.stated):
                 continue
-            if any(assay_numbers.holds(given := assay_numbers.evidence(found.gives + scale, policy=NOTES_POLICY), claim,
-                                       NOTES_POLICY) or assay_numbers.rounds(given, claim) is not None for scale in SCALES):
+            gives = found.gives.lstrip("+")
+            if any(assay_numbers.holds(given := assay_numbers.evidence(gives + scale, policy=NOTES_POLICY), claim,
+                                       NOTES_POLICY) or assay_numbers.rounds(given, claim) is not None for scale in scales):
                 return (f"not in the notes as written, but the SEC's facts as filed give it: the notes work out "
                         f"{found.stated} at {found.where} from rounded figures, and {found.filed} gives {found.gives}. "
                         "Bring the notes' working up to date")
     return None
+
+
+# A year a sentence names, which a working on a row for another year isn't the figure of.
+YEAR_IN_SENTENCE = re.compile(r"\b((?:19|20)\d\d)\b")
+
+
+def _measured_by(row: Row, stated: str) -> set[str]:
+    """What a working's figure on a line measures: its table column's heading, or for a line that isn't a table row,
+    the line's own words."""
+    cells = [cell.strip() for cell in row.text.strip().strip("|").split("|")] if row.text.lstrip().startswith("|") else []
+    for at, cell in enumerate(cells):
+        if stated in cell and at < len(row.header):
+            return set(research.describing_words(row.header[at]))
+    return set(row.measures)
 
 
 def _qualified_by(row: Row, claim: assay_numbers.Quantity, qualifier: re.Pattern[str]) -> str | None:

@@ -2,7 +2,7 @@
 
 Written by `python tools/validate.py --write`; don't edit by hand. [README.md](README.md) explains what was done and how to read these figures.
 
-Tool 0.1.0, assay 1.11.0. 5 fictional cases, 95 claims, 381 variants.
+Tool 0.1.0, assay 1.10.0. 5 fictional cases, 95 claims, 381 variants.
 
 **Caught** counts a failure. **Flagged** counts a failure or a warning. **Told apart** counts a planted error flagged where the claim as written is not flagged, or is flagged less strongly: a warning that the right claim draws as well doesn't tell the error from it.
 
