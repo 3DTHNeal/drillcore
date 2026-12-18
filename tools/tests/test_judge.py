@@ -1529,3 +1529,29 @@ class RoundingsTable(HeldNotes):
     def test_a_hedged_count_halfway_between_two_roundings_says_so(self):
         self.notes("- Licences sold: 550 (S1).")
         self.assertIn("halfway", self.detail("Licences sold came to around 500."))
+
+
+class StoredCounts(unittest.TestCase):
+    """What `assay_verdicts` keeps of a draft's verdict counts what the report shows: the verdict row isn't a failure."""
+
+    def test_the_stored_failures_are_the_findings_that_failed(self):
+        import contextlib
+        import shutil
+        import tempfile
+
+        from support import CODE_ROOT
+
+        from drillcore import sourcedb
+        from drillcore import workspace as workspace_module
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "ws"
+        shutil.copytree(CODE_ROOT / "example", root, ignore=shutil.ignore_patterns("data"))
+        ws = workspace_module.Workspace(root, "test")
+        with contextlib.closing(sourcedb.connect(ws)) as con:
+            sourcedb.record_sources(ws, con)
+            results = judge.judge(ws, con)
+            failed = sum(r.verdict == judge.FAIL and r.check != judge.VERDICT for r in results)
+            stored = con.execute("SELECT failures FROM assay_verdicts").fetchone()[0]
+        self.assertGreater(failed, 0)
+        self.assertEqual(stored, failed)

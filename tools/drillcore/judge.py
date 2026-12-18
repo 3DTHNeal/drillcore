@@ -1418,6 +1418,12 @@ def check_numbers(draft: str, bank: FactBank) -> Iterator[Found]:
             yield (_line(body, found.start), PASS, found.text,
                    said + "a multiple in a conditional sentence, the draft's own what-if, not a claim about the world")
             continue
+        as_filed = _as_filed(body, claim, sentence, bank) if claim is not None else None
+        if as_filed is None and claim is not None and (context := context_at(body, found.start)) != sentence:
+            as_filed = _as_filed(body, claim, context, bank)
+        if as_filed:
+            yield _line(body, found.start), WARN, found.text, said + as_filed
+            continue
         # A source that gives the figure as the draft writes it, which a finding may say holds it as written.
         written = next((url for url in bank.sources if claim is not None
                         and assay_numbers.holds(bank.exact(url), claim, NOTES_POLICY)), None) if found in support else None
@@ -1775,6 +1781,34 @@ def _refiled(body: str, claim: assay_numbers.Quantity, sentence: str, bound: lis
                 taking = f", taking what {', '.join(found.via)} gives as filed" if found.via else ""
                 return (f"the notes work it out at {found.where} from rounded figures, {found.item}; from the SEC's facts "
                         f"as filed{taking}, {found.filed} gives {found.gives}")
+    return None
+
+
+def _as_filed(body: str, claim: assay_numbers.Quantity, sentence: str, bank: FactBank) -> str | None:
+    """Why a draft's figure the notes don't give is what the facts as filed give, or None. The notes work it out at a
+    line from rounded figures (`filed`), and the draft writes what that working comes to from the SEC's facts as filed,
+    to the place it writes: a draft corrected as `_refiled` advises, ahead of its notes. The line must be about what the
+    sentence names, with the working's sign and year, as `_refiled` binds one."""
+    if claim.kind not in ("number", "percent") or not bank.refiled:
+        return None
+    words = set(research.describing_words(sentence))
+    written = _sign(body[claim.start - 1:claim.start]) if claim.start else ""
+    year = year_at(body, claim.start)
+    rows = {row.where: row for row in bank.rows}
+    for where, found_here in bank.refiled.items():
+        row = rows.get(where)
+        if row is None or not row.subject & words:
+            continue
+        if year is not None and (other := _row_year(row.text)) is not None and other != year:
+            continue
+        for found in found_here:
+            if _sign(found.gives.strip()) != written:
+                continue
+            if any(assay_numbers.holds(given := assay_numbers.evidence(found.gives + scale, policy=NOTES_POLICY), claim,
+                                       NOTES_POLICY) or assay_numbers.rounds(given, claim) is not None for scale in SCALES):
+                return (f"not in the notes as written, but the SEC's facts as filed give it: the notes work out "
+                        f"{found.stated} at {found.where} from rounded figures, and {found.filed} gives {found.gives}. "
+                        "Bring the notes' working up to date")
     return None
 
 
@@ -2230,8 +2264,8 @@ def judge(ws: Workspace, con: sqlite3.Connection, drafts: list[Path] | None = No
         verdict = found[-1]
         con.execute("INSERT OR REPLACE INTO assay_verdicts(draft, seal, verdict, failures, warnings, parts, judged_at)"
                     " VALUES (?,?,?,?,?,?,?)",
-                    (path.name, verdict.item, verdict.verdict, sum(r.verdict == FAIL for r in found),
-                     sum(r.verdict == WARN for r in found), json.dumps(parts, sort_keys=True), now()))
+                    (path.name, verdict.item, verdict.verdict, sum(r.verdict == FAIL and r.check != VERDICT for r in found),
+                     sum(r.verdict == WARN and r.check != VERDICT for r in found), json.dumps(parts, sort_keys=True), now()))
     con.commit()
     ws.data.mkdir(parents=True, exist_ok=True)
     with (ws.data / REPORT).open("w", newline="", encoding="utf-8") as out:

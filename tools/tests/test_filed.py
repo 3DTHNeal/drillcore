@@ -135,6 +135,27 @@ class Filed(unittest.TestCase):
         self.assertEqual((verdict, item), (judge.WARN, "84.3%"))  # The judge names a figure as the draft writes its digits.
         self.assertIn("from the SEC's facts as filed, -84.3% (= -31.571 / 37.482) gives -84.2298%", detail)
 
+    def test_a_draft_that_gives_the_figure_as_filed_is_warned_not_failed(self):
+        # The pilot's case: a draft corrected to what the facts as filed give, as the warning above advised, while the
+        # notes still give the rounding. The draft is right by the filings; the notes are behind it.
+        for sentence, written in (("Larkspur's operating margin was -84.2% in 2025.\n", "84.2%"),
+                                  ("Larkspur's return on equity was -184.7% in 2025.\n", "184.7%"),
+                                  ("Larkspur's operating margin was -84.23% in 2025.\n", "84.23%")):
+            with self.subTest(sentence=sentence):
+                found = [f for f in self.draft(sentence) if f[1] == written]
+                self.assertTrue(found, sentence)
+                self.assertEqual({verdict for verdict, _, _ in found}, {judge.WARN})
+                detail = found[0][2]
+                self.assertIn("facts as filed", detail)
+                self.assertIn("02_ratios.md:9", detail)  # Where to bring the notes up to date.
+
+    def test_a_figure_as_filed_but_about_something_else_still_fails(self):
+        found = self.draft("Ostrava's operating margin was -84.2% in 2025.\n")
+        self.assertIn(judge.FAIL, {verdict for verdict, item, _ in found if item == "84.2%"})
+        # Nor does a figure the facts as filed don't give pass because it's near one.
+        found = self.draft("Larkspur's operating margin was -84.5% in 2025.\n")
+        self.assertIn(judge.FAIL, {verdict for verdict, item, _ in found if item == "84.5%"})
+
     def test_the_same_figure_about_something_else_is_not_warned_of(self):
         # The working is about Larkspur: a sentence that names only the measure, for another company, isn't its copy.
         found = self.draft("Ostrava's operating margin was -84.3% in 2025.\n")

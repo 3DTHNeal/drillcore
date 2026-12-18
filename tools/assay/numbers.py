@@ -563,7 +563,20 @@ def _supported(claim: Quantity, known: Evidence, policy: Policy) -> bool:
         return any(_holds(getattr(known, f"{kind}_amounts"), amount, exponent, policy.rounded, shifts)
                    for kind, amount, exponent, shifts in ways)
     # A spelled-out number and a multiple are matched as written, whatever the policy.
-    return claim.value in (known.spelled if claim.kind == "spelled" else known.multiples)
+    if claim.value in (known.spelled if claim.kind == "spelled" else known.multiples):
+        return True
+    # A share claimed in words is the percentage a measured source gives for it, near enough for the word (`SHARES`).
+    share = SHARES.get(claim.value) if claim.kind == "multiple" and policy != EXACT else None
+    return share is not None and any(abs(amount - share) <= share * SHARE_REACH for amount in known.percent_amounts)
+
+
+# What a share claimed in words is as a percentage, and how far from it, as a part of it, a percentage may be and
+# still be that word: half is 45% to 55%, a third 30% to 36.7%.
+SHARES = {"half of": Decimal(50), "a third of": Decimal(100) / 3, "one third of": Decimal(100) / 3,
+          "a quarter of": Decimal(25), "one quarter of": Decimal(25), "a fifth of": Decimal(20), "one fifth of": Decimal(20),
+          "a tenth of": Decimal(10), "one tenth of": Decimal(10), "two-thirds": Decimal(200) / 3,
+          "two thirds": Decimal(200) / 3, "three-quarters": Decimal(75)}
+SHARE_REACH = Decimal("0.1")
 
 
 def holds(known: Evidence, claim: Quantity, policy: Policy = EXACT) -> bool:

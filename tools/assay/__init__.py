@@ -40,4 +40,6 @@ A tool builds its own gate from these, adding the rules particular to what it wr
 # cents is matched at that scale only, and never as one written in whole units: 62 cents is no $62 and no $620,000, nor
 # 620 of anything. A bare 62 may be in cents by a unit stated elsewhere, so it and 62 cents hold each other. It adds
 # `numbers.readings`, each way evidence may hold a figure, and `numbers.evidence_in`, evidence from quantities read.
-__version__ = "1.10.0"
+# 1.11 lets a policy other than the exact one read a share claimed in words as a percentage near it: "half of" is
+# supported by evidence giving 45% to 55%, "a third of" 30% to 36.7%.
+__version__ = "1.11.0"
