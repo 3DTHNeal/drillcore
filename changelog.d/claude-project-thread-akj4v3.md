@@ -5,3 +5,8 @@
 - **`status`** counts only the drafts in the folder, says when `check` last ran before counts were kept, says its not-judged count is across every check, and points a fetched JSON source with no text to `[sources] read_json` and a PDF to `pdftotext`. It puts `check`'s failures ahead of a source still without text.
 - **`assay`** keeps the number of findings that failed, not one more for the draft's verdict.
 - **`check`** says what to do for a PDF it read no text from: `fetch --reread` with pdftotext installed, or `import-text` for a scan.
+- **`proof`** finds a reference entry's Chinese, Japanese or Korean title in its source however the source's text spaces it, sets aside a translation in brackets after it, and warns rather than fails a filing described by its form ("Annual Report on Form 10-K for the Fiscal Year Ended ...") whose cover gives the same words in another order. It says which reference list and companion files it read, and when each was saved.
+
+### Changed
+
+- **Faster** on large workspaces: the text of a source is read for matching once rather than once a check, and what's set aside before numbers are read is found in one pass, without changing a verdict.

@@ -70,6 +70,39 @@ Long, A., and B. White. 2020. Deep grasping for mobile manipulators. Robotics Le
 """
 
 
+class TitlesAsFilingsGiveThem(unittest.TestCase):
+    """Shapes a real reference list gives that the source does hold (everything here is made up): a Chinese title, which
+    a PDF's text spaces differently and writes with no spaces between words; a translation in brackets after it; and a
+    filing described by its form, whose cover gives the same words in another order. A title the source doesn't hold
+    still fails."""
+
+    def verdicts(self, title, text):
+        return [(f.verdict, f.part) for f in entry_details.judge("", "", title, text) if f.part == "title"]
+
+    def test_a_chinese_title_is_found_whatever_the_spacing(self):
+        text = "示例科技股份有限公司2025 年年度报告\n公司代码：600000 公司简称：示例科技\n 2025 年年度报告\n" + "正文。" * 50
+        self.assertEqual(self.verdicts("2025年年度报告", text), [])
+        self.assertEqual(self.verdicts("2025年年度报告摘要 [2025 Annual Report Summary]", text.replace("年度报告", "年度报告摘要")), [])
+
+    def test_a_translation_in_brackets_after_the_title_is_set_aside(self):
+        text = "首页 > 新闻\n成立5年营收破百亿，示例厂商捐1亿元\n第一财经 2026-01-29\n" + "正文。" * 50
+        self.assertEqual(self.verdicts("成立5年营收破百亿，示例厂商捐1亿元 [Revenue Tops 10 Billion Yuan Five Years after Founding]",
+                                       text), [])
+
+    def test_a_filing_described_by_its_form_is_a_warning(self):
+        text = ("UNITED STATES SECURITIES AND EXCHANGE COMMISSION\nFORM 10-K\nANNUAL REPORT PURSUANT TO SECTION 13 OR 15(d) "
+                "OF THE SECURITIES EXCHANGE ACT OF 1934\nFor the fiscal year ended December 31, 2025\n" + "Body text. " * 300)
+        self.assertEqual(self.verdicts("Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2025", text),
+                         [(entry_details.WARN, "title")])
+
+    def test_a_title_the_source_doesnt_hold_still_fails(self):
+        text = "Example Report 2024 - Just Released! Latest Trends\nAM Exceeds $20 Billion\n" + "Body text. " * 300
+        self.assertEqual(self.verdicts("Example Report Shows Metal Growth in New Report", text),
+                         [(entry_details.FAIL, "title")])
+        self.assertEqual(self.verdicts("另一份完全不同的报告", "示例科技股份有限公司2025 年年度报告" + "正文。" * 50),
+                         [(entry_details.FAIL, "title")])
+
+
 class FoundInReview(unittest.TestCase):
     """What adversarial review and QA found."""
 

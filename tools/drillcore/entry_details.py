@@ -142,7 +142,34 @@ def surnames(author: str) -> list[str]:
     return found
 
 
+# How many words a source's cover runs to, where a filing gives its form, its year and what it is.
+COVER = 80
+# A title that describes a filing by its form, "Annual Report on Form 10-K for the Fiscal Year Ended ...", rather than
+# giving a title the filing itself has: its cover gives the same words in another order.
+FILING_FORM = re.compile(r"\bForm\s+(?:10-K|10-Q|20-F|40-F|8-K|6-K|S-1|F-1|DEF\s*14A)\b", re.I)
+# A translation an entry gives in brackets after a title in another script: "成立5年... [Revenue Tops ...]".
+TRANSLATION = re.compile(r"\s*\[[^\[\]]*\]\s*$")
+# Han, kana and hangul, written without spaces between words, so a title in them is held to the text without any.
+CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
+# How far into a source, in characters with no spaces, a title in those scripts is at its head.
+FRONT_CHARACTERS = 3000
+
+
+def _unspaced(text: str) -> str:
+    return "".join(words(text))
+
+
 def _title(title: str, text: str) -> Finding | None:
+    original = title
+    if CJK.search(title):
+        # A PDF's text spaces a Chinese title as it's laid out ("2025 年年度报告"), and its words have no spaces between
+        # them, so it's held to the text with none; its translation in brackets isn't the source's.
+        title = TRANSLATION.sub("", title)
+        at = _unspaced(text).find(_unspaced(title)) if _unspaced(title) else -1
+        if at >= 0:
+            return None if at <= FRONT_CHARACTERS else Finding(
+                WARN, "title", original, "the title is in the source only far from its start, where a work it cites or "
+                "links to would be: check that the address is this work's")
     joined, apart = words(text), words(text, joined=False)
     hays = [" " + " ".join(joined) + " ", " " + " ".join(apart) + " "]
     wanted = words(title)
@@ -157,10 +184,16 @@ def _title(title: str, text: str) -> Finding | None:
     describing = list(dict.fromkeys(word for word in wanted if word not in STOPWORDS)) or list(dict.fromkeys(wanted))
     size = len(wanted) + SLACK
     together = max(_together(describing, joined, size), _together(describing, apart, size))
+    head = set(joined[:COVER]) | set(apart[:COVER])
+    if FILING_FORM.search(original) and len(describing) > 2 and all(word in head for word in describing):
+        # A title that describes the work, as "Annual Report on Form 10-K for the Fiscal Year Ended ...", in words its
+        # cover gives in another order.
+        return Finding(WARN, "title", original, f"the title isn't in the source as written, but all {len(describing)} of its "
+                       "describing words are on its cover, at its start: check it against the source's own title")
     if len(describing) > 2 and together / len(describing) >= MOST_WORDS:
         return Finding(WARN, "title", title, f"the title isn't in the source as written, though {together} of its "
                        f"{len(describing)} describing words stand together there: check it against the source's own title")
-    return Finding(FAIL, "title", title, "the title isn't in the source at this address: the entry may name another work, "
+    return Finding(FAIL, "title", original, "the title isn't in the source at this address: the entry may name another work, "
                    "or one that doesn't exist")
 
 

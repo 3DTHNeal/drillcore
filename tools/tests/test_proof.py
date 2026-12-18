@@ -66,6 +66,13 @@ class Proofed(unittest.TestCase):
             return run_cli(*argv)
 
 
+class SaysWhatItRead(Proofed):
+    def test_proof_names_the_reference_list_it_read(self):
+        self.draft("A draft citing nothing.\n")
+        out, _, _ = self.run_here("proof")
+        self.assertIn("reference list read from: report/references.md (saved ", out)
+
+
 class Citations(Proofed):
     def test_each_citation_names_an_entry(self):
         self.draft("# Draft\n\nRevenue fell (Northbridge Robotics 2025a, 2025b; Roe et al. 2024, 45). Costs were measured "
