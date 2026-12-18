@@ -65,7 +65,8 @@ def cmd_where(args: argparse.Namespace) -> int:
     print(found.root)
     if found.is_example and not found.origin:
         print(f"This is the example that ships with {identity.NAME}. Nothing names a workspace of your own: set "
-              f"{identity.HOME_VARIABLE}, or run `{identity.SLUG} init <folder> --use`.", file=sys.stderr)
+              f"{identity.HOME_VARIABLE}, run `{identity.SLUG} init <folder> --use` to make one, or `{identity.SLUG} use <folder>` "
+              f"for one that's already there.", file=sys.stderr)
     elif found.origin:
         print(f"Named by {found.origin}.", file=sys.stderr)
     return 0
@@ -183,10 +184,17 @@ def cmd_fetch(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
           + (f"; {earlier} failed earlier (--retry-failed tries {'it' if earlier == 1 else 'them'} again)" if earlier else "")
           + (f"; {refused_before} refused earlier, not asked again" if refused_before else ""))
     json_not_read(ws, con)
+    made_up = [url for (url,) in con.execute(
+        "SELECT url FROM fetches WHERE error LIKE ? AND url NOT IN (SELECT url FROM documents) ORDER BY url",
+        (sourcedb.RESERVED_SAID + "%",))]
+    if made_up:
+        print(f"{len(made_up)} address{'' if len(made_up) == 1 else 'es'} {'is' if len(made_up) == 1 else 'are'} on a name kept for examples, such as "
+              f"example.com, where nothing is, so {'it was' if len(made_up) == 1 else 'they were'} never fetched: load "
+              f"{'its' if len(made_up) == 1 else 'their'} text with `{identity.SLUG} import-text FILE`.", file=sys.stderr)
     if counts.get("refused") or refused_before:
         print(f"A site that refuses this client isn't asked again: open each refused page yourself, save its text, and load "
               f"it with `{identity.SLUG} import-text`.", file=sys.stderr)
-    elif (counts["failed"] or earlier) and not (counts["ok"] or counts["skipped"]):
+    elif (counts["failed"] or earlier) > len(made_up) and not (counts["ok"] or counts["skipped"]):
         print(f"Nothing has been fetched yet. Run `{identity.SLUG} fetch --retry-failed` later to try again, or save each "
               f"page's text by hand and load it with `{identity.SLUG} import-text`.", file=sys.stderr)
     return 0
@@ -482,12 +490,76 @@ def cmd_import_file(ws: workspace.Workspace, con: sqlite3.Connection, args: argp
 
 
 def cmd_import_text(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
-    capture = ws.data / "raw" / "browser_capture.jsonl"
+    capture = sourcedb.capture_file(ws)
+    if args.file:
+        # A name as given, from the starting folder; failing that, from the workspace, as `captures/x.jsonl` is.
+        given = Path(args.file).expanduser()
+        capture = given if given.is_file() or given.is_absolute() else ws.root / given
     if not capture.is_file():
         print(f"Nothing to load: {capture} doesn't exist.", file=sys.stderr)
         return 1
-    print(f"loaded {sourcedb.import_text(ws, con)} page(s) gathered by hand")
+    try:
+        print(f"loaded {sourcedb.import_text(ws, con, capture)} page(s) gathered by hand")
+    except sourcedb.CaptureError as problem:
+        print(problem, file=sys.stderr)
+        return 1
     return 0
+
+
+def cmd_use(args: argparse.Namespace) -> int:
+    """Point this clone at a workspace that's already there, or with --example back at the example. Nothing in the
+    workspace is changed."""
+    if args.example == bool(args.folder):
+        print(f"Name a workspace, as `{identity.SLUG} use <folder>`, or go back to the example with "
+              f"`{identity.SLUG} use --example`.", file=sys.stderr)
+        return 2
+    if args.example:
+        workspace.HOME_POINTER.unlink(missing_ok=True)
+        print(f"{workspace.EXAMPLE_ROOT}\nThis clone uses the example again.")
+    else:
+        folder = Path(args.folder).expanduser().resolve()
+        problem = workspace.unusable(folder, "the folder given")
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
+        workspace.point_at(folder)
+        print(f"{folder}\n{workspace.HOME_POINTER.name} now names it, so every command here uses it. Nothing in it was changed.")
+    choice = workspace.named()
+    if choice and choice[1] == identity.HOME_VARIABLE:
+        print(f"{identity.HOME_VARIABLE} is set in this shell, and it wins over {workspace.HOME_POINTER.name}: this shell "
+              f"still uses {workspace.find().root}.", file=sys.stderr)
+    return 0
+
+
+# The day-to-day pass `run` does, in order: the notes' steps, then the draft checks when there are drafts.
+NOTE_STEPS = ("sources", "fetch", "index", "check")
+DRAFT_STEPS = ("consistency", "assay", "proof")
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """Run the day-to-day pass, each step once and in order, by the commands that exist and their own rules, and
+    end with a line for each. Exits 1 when any step did."""
+    found = checked_workspace()
+    steps = [step for step in NOTE_STEPS if not (args.offline and step == "fetch")]
+    if not args.notes_only and overlap.draft_files(found):
+        steps += DRAFT_STEPS
+    parser = build_parser()
+    codes: list[tuple[str, int]] = []
+    for step in steps:
+        print(f"\n== {identity.SLUG} {step}", flush=True)
+        sys.stderr.flush()
+        try:
+            parsed = parser.parse_args([step])
+            code = int(parsed.run(parsed))
+        except workspace.WorkspaceError as problem:
+            print(problem, file=sys.stderr)
+            code = 1
+        codes.append((step, code))
+    width = max(len(step) for step, _ in codes)
+    print("\nSummary")
+    for step, code in codes:
+        print(f"  {step:<{width}}  {'ok' if code == 0 else f'failed (exit {code})'}")
+    return 1 if any(code for _, code in codes) else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -513,13 +585,31 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--use", action="store_true", help=f"write {identity.HOME_POINTER} so this clone uses it")
     init.set_defaults(run=cmd_init)
 
+    used = commands.add_parser("use", help="point this clone at a workspace that's already there",
+                               description=f"Point this clone at a workspace that's already there, by writing "
+                               f"{identity.HOME_POINTER}. Nothing in the workspace is changed.")
+    used.add_argument("folder", nargs="?", help="a workspace: a folder holding a workspace.toml")
+    used.add_argument("--example", action="store_true", help="go back to the example that ships with the code")
+    used.set_defaults(run=cmd_use)
+
+    passed = commands.add_parser("run", help="the day-to-day pass: sources, fetch, index, check, then the draft checks",
+                                 description="Run sources, fetch, index and check, then consistency, assay and proof "
+                                 "when there are drafts: each once, in order, by its own rules, with a line for each at "
+                                 "the end. Exits 1 when any step did.")
+    passed.add_argument("--offline", action="store_true", help="fetch nothing; check what's held")
+    passed.add_argument("--notes-only", action="store_true", help="stop after check")
+    passed.set_defaults(run=cmd_run)
+
     database_command("sources", cmd_sources, "read the notes and record every URL they cite")
     fetch = database_command("fetch", cmd_fetch, "download each cited source once and extract its text", NOTES)
     fetch.add_argument("--retry-failed", action="store_true", help="try again the URLs that failed last time")
     fetch.add_argument("--reread", action="store_true",
                        help="fetch nothing; read the text again from the copy kept of every page, as this version reads a page")
-    database_command("import-text", cmd_import_text, "load page text gathered by hand, for a site that refuses a fetch or a "
-                     "page the fetch reads no text from")
+    gathered = database_command("import-text", cmd_import_text, "load page text gathered by hand, for a site that refuses "
+                                "a fetch or a page the fetch reads no text from")
+    gathered.add_argument("file", nargs="?", help="a JSON Lines file: one object a line, with \"url\" and \"text\", and "
+                          "optionally \"title\", \"captured_at\" and \"method\"; data/raw/browser_capture.jsonl if "
+                          "left out. A relative name is looked for in the workspace too")
     local = database_command("import-file", cmd_import_file, "keep a local file, such as a PDF from a data room or an email, "
                              "as the source behind a key, and read its text")
     local.add_argument("path", help="the file; it's copied into the workspace, read, and never run")

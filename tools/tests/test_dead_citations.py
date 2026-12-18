@@ -110,8 +110,9 @@ class FailureKinds(unittest.TestCase):
         """What `http_get` makes of a fetch that failed for `reason`, with `proxy` as the system's proxy for https, if
         any, and a lookup of the host by itself answering `found` (True, False for no such host, None for no answer)."""
         with self.system(proxy), mock.patch.object(sourcedb.OPENER, "open", side_effect=urllib.error.URLError(reason)), \
-                mock.patch.object(sourcedb, "polite_wait"), \
+                mock.patch.object(sourcedb, "polite_wait"), mock.patch.object(sourcedb, "reserved", return_value=False), \
                 mock.patch.object(sourcedb, "lookup", return_value=found) as looked:
+            # The address is a made-up one, which is never fetched; here it stands for a real one, to a stand-in network.
             self.looked = looked
             return sourcedb.http_get("https://no-such-host.example/page")
 

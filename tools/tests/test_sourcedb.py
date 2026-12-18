@@ -179,7 +179,8 @@ class Fetch(Shed):
                 status, _, _, body, error = sourcedb.http_get(url)
                 self.assertEqual((status, body, error), (None, b"", "not a web address"))
 
-    def test_a_refusal_and_a_dead_connection_come_back_as_errors(self):
+    @mock.patch.object(sourcedb, "reserved", return_value=False)  # A made-up address standing for a real one.
+    def test_a_refusal_and_a_dead_connection_come_back_as_errors(self, _reserved):
         refused = urllib.error.HTTPError("https://example.com/x", 403, "Forbidden", None, None)
         self.addCleanup(refused.close)
         with mock.patch.object(sourcedb, "polite_wait"), mock.patch.object(sourcedb.OPENER, "open", side_effect=refused):

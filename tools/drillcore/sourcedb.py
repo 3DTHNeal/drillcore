@@ -386,11 +386,27 @@ class Redirects(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(Redirects)
 
 
+# Names kept for examples and documentation (RFC 2606, RFC 6761). Nothing is at them, so they're never asked for.
+RESERVED_DOMAINS = ("example.com", "example.net", "example.org")
+RESERVED_SUFFIXES = ("example", "test", "invalid", "localhost")
+# How a fetch's error starts when its address was one of those, so what reads it later knows it wasn't tried.
+RESERVED_SAID = "reserved for examples, so never fetched"
+
+
+def reserved(url: str) -> bool:
+    """Whether an address is on a name kept for examples and documentation, where nothing is to be fetched."""
+    host = (urllib.parse.urlparse(url).hostname or "").rstrip(".").lower()
+    return (any(host == domain or host.endswith("." + domain) for domain in RESERVED_DOMAINS)
+            or host.rsplit(".", 1)[-1] in RESERVED_SUFFIXES)
+
+
 def http_get(url: str) -> Response:
     """Fetch one web address. Anything but http and https is refused, so a note can't name a local file, and a redirect
-    is followed only to another public web address."""
+    is followed only to another public web address. An address on a name kept for examples isn't sent anywhere."""
     if urllib.parse.urlparse(url).scheme not in ("http", "https"):
         return None, "", url, b"", "not a web address"
+    if reserved(url):
+        return None, "", url, b"", f"{RESERVED_SAID}: load its text with `{identity.SLUG} import-text`"
     polite_wait(url)
     # The scheme was checked just above, and each redirect is checked by `Redirects`, so this can't open a local file.
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})  # noqa: S310
@@ -1093,7 +1109,16 @@ def gathered_by_hand(ws: Workspace, con: sqlite3.Connection) -> dict[str, tuple[
     return {url: (how, when.get(url, "")) for url, how in hand.items()}
 
 
-def import_text(ws: Workspace, con: sqlite3.Connection) -> int:
+class CaptureError(ValueError):
+    """A line of a file of text gathered by hand that can't be loaded. The message names the file and line."""
+
+
+def capture_file(ws: Workspace) -> Path:
+    """Where `import-text` looks for text gathered by hand when it's given no file."""
+    return ws.data / "raw" / "browser_capture.jsonl"
+
+
+def import_text(ws: Workspace, con: sqlite3.Connection, path: Path | None = None) -> int:
     """Load page text gathered another way than by this tool's reading of a fetch, from data/raw/browser_capture.jsonl:
     one JSON object a line, with url, title, text, captured_at and method. It's for a site that refuses automated
     clients, and equally for an address that fetched but whose copy holds no text this reads.
@@ -1101,12 +1126,21 @@ def import_text(ws: Workspace, con: sqlite3.Connection) -> int:
     The fetch's own record is kept true. A refusal is noted as one, another failure as that failure, and a fetch that
     succeeded as nothing at all: its record carries no note of anything going wrong, and loses one an earlier version
     left there."""
-    path = ws.data / "raw" / "browser_capture.jsonl"
-    loaded = 0
-    for line in path.read_text(encoding="utf-8").splitlines():
+    path = path or capture_file(ws)
+    pages = []
+    # Every line is read before any is loaded, so a file with a bad line loads nothing and can be fixed and run again.
+    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
         if not line.strip():
             continue
-        record = json.loads(line)
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as problem:
+            raise CaptureError(f"{path}:{number}: not a JSON object ({problem.msg}). Nothing was loaded.") from None
+        if not (isinstance(record, dict) and isinstance(record.get("url"), str) and isinstance(record.get("text"), str)):
+            raise CaptureError(f"{path}:{number}: each line needs a \"url\" and a \"text\". Nothing was loaded.")
+        pages.append(record)
+    loaded = 0
+    for record in pages:
         url, text, method = clean_url(record["url"]), tidy(record["text"]), record.get("method", "by hand")
         keep_text(con, url, Extracted(record.get("title"), text, method))
         fetched = con.execute("SELECT http_status FROM fetches WHERE url=?", (url,)).fetchone()

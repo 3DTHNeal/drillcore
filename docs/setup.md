@@ -36,6 +36,18 @@ python -m venv .venv
 
 On macOS and Linux the interpreter is `.venv/bin/python`. Every example below writes `drillcore`; `python tools/drillcore.py` does the same thing.
 
+## Try it on the example first
+
+Before making a workspace of your own, you can see a check work on the fictional example, with no network:
+
+```bash
+drillcore sources
+drillcore import-text captures/northbridge.jsonl
+drillcore check
+```
+
+The example's addresses are made up (`example.com` is kept for examples), so `fetch` never sends them anywhere; `import-text` loads the text the example ships for them instead. `check` then finds the one figure no source holds, as the screenshot in [Check the notes](#5-check-the-notes) shows, and exits 1. These commands write to `example/data/`, which git ignores; delete that folder to start the example afresh.
+
 ## 2. Make a workspace
 
 The code and your research live apart. Your notes, the database and the fetched sources go in a **workspace**, a folder outside this repository, so nothing of yours can ever be committed by mistake.
@@ -48,7 +60,7 @@ drillcore init ~/northbridge-research --use
 
 ![drillcore where and init: the example workspace is in use until init --use names a new one](screenshots/setup.png)
 
-`--use` writes `.drillcore-home` in the clone, which git ignores. To pick a workspace for one run instead, set `DRILLCORE_HOME`. A workspace you already have, on a second computer or after a fresh clone, is used the same way: `drillcore init <its folder> --use` points this clone at it and changes nothing in it. `.drillcore-home` holds the workspace's path on its first line, so you can also write it yourself. `drillcore where` always tells you which one is in use and what named it; run it before anything that writes.
+`--use` writes `.drillcore-home` in the clone, which git ignores. To pick a workspace for one run instead, set `DRILLCORE_HOME`. A workspace you already have, on a second computer or after a fresh clone, is named with `drillcore use <its folder>`, which points this clone at it and changes nothing in it (`drillcore init <its folder> --use` does the same). `drillcore use --example` goes back to the example. `.drillcore-home` holds the workspace's path on its first line, so you can also write it yourself. `drillcore where` always tells you which one is in use and what named it; run it before anything that writes.
 
 A workspace looks like this once it's in use:
 
@@ -109,13 +121,13 @@ drillcore search 551.1 # look for a figure across everything fetched
 
 ![sources, import-text, index and search on the example workspace](screenshots/gather.png)
 
-`fetch` identifies itself by a declared client name, waits between requests to one host, and fetches each address only once. A site that refuses an automated client is recorded as refusing; Drillcore doesn't disguise itself or try another way round. For those pages, save the text yourself and load it with `import-text`. It reads `data/raw/browser_capture.jsonl`, one JSON object a line:
+`fetch` identifies itself by a declared client name, waits between requests to one host, and fetches each address only once. A site that refuses an automated client is recorded as refusing; Drillcore doesn't disguise itself or try another way round. For those pages, save the text yourself and load it with `import-text`. It reads a JSON Lines file, one JSON object a line, with `url` and `text`, and optionally `title`, `captured_at` and `method`: the file you name, as `drillcore import-text pages.jsonl`, or `data/raw/browser_capture.jsonl` when you name none. A line that can't be read is named by its number, and then nothing is loaded:
 
 ```json
 {"url": "https://example.com/northbridge/orders.html", "title": "Order book update", "text": "The order book stood at $95.4 million ...", "captured_at": "2026-11-10", "method": "by hand"}
 ```
 
-The example's addresses are made up, so the screenshot above loads their text that way.
+The example's addresses are made up, so the screenshot above loads their text that way, from `example/captures/northbridge.jsonl`.
 
 A source that is JSON, such as a price series, is kept but not read as text until you say the notes take their figures from that very file, by listing its address in `workspace.toml`:
 
@@ -243,8 +255,10 @@ A source with no public address, such as a PDF from a data room or an email, can
 A typical pass after editing notes:
 
 ```bash
-drillcore sources && drillcore fetch && drillcore check
+drillcore run
 ```
+
+`run` does `sources`, `fetch`, `index` and `check`, then `consistency`, `assay` and `proof` when there are drafts, each once and in order by its own rules, and ends with a line for each step. It exits 1 when any step did. `--offline` fetches nothing, and `--notes-only` stops after `check`.
 
 Every report goes to the workspace's `data/` folder as CSV. `check`, `citations`, `quotes`, `arithmetic`, `claims`, `conflicts`, `consistency`, `names`, `overlap`, `assay`, `proof`, `stats` and `recheck` exit 1 when they find a problem, `sec` when a request to the SEC fails, and `trace` when no chain reaches a stored passage, so any of them can stop a script. `figures`, `newer` and `inventory` only report. `codedocs`, which needs no workspace and writes a CSV only where `--csv` says, exits 1 on a failure too.
 
