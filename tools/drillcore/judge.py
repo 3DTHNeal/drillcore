@@ -1418,9 +1418,7 @@ def check_numbers(draft: str, bank: FactBank) -> Iterator[Found]:
             yield (_line(body, found.start), PASS, found.text,
                    said + "a multiple in a conditional sentence, the draft's own what-if, not a claim about the world")
             continue
-        as_filed = _as_filed(body, claim, sentence, bank) if claim is not None else None
-        if as_filed is None and claim is not None and (context := context_at(body, found.start)) != sentence:
-            as_filed = _as_filed(body, claim, context, bank)
+        as_filed = as_filed_at(body, claim, bank) if claim is not None else None
         if as_filed:
             yield _line(body, found.start), WARN, found.text, said + as_filed
             continue
@@ -1450,11 +1448,12 @@ def check_numbers(draft: str, bank: FactBank) -> Iterator[Found]:
             yield _line(body, found.start), FAIL, found.text, said + "not in the notes, nor in the text of a source they cite"
         else:
             yield _line(body, found.start), FAIL, found.text, said + "not in the notes, and no source they cite has been fetched"
-    yield from unbound(body, bank, {found.start for found in missing}, units)
+    filed: set[int] = set()
+    yield from unbound(body, bank, {found.start for found in missing}, units, filed)
     yield from another_year(body, bank, {found.start for found in missing}, units)
     yield from qualifiers(body, bank)
     yield from outdated(body, bank, {found.start for found in missing})
-    yield from about_another(body, bank, {found.start for found in missing})
+    yield from about_another(body, bank, {found.start for found in missing} | filed)
 
 
 def _holding(bank: FactBank, claim: assay_numbers.Quantity) -> list[Row]:
@@ -1543,6 +1542,10 @@ def about_another(body: str, bank: FactBank, missing: set[int]) -> Iterator[Foun
         holding = _holding(bank, claim)
         if not entity or not holding or any(row.entity == entity for row in holding):
             continue
+        as_filed = as_filed_at(body, claim, bank)
+        if as_filed:
+            yield _line(body, claim.start), WARN, claim.text, f"{claim.kind} {claim.form()}: {as_filed}"
+            continue
         others = sorted({row.entity for row in holding if row.entity})
         given = (f"on lines about {', '.join(others)}" + (" or about no one entity" if any(not row.entity for row in holding) else "")
                  if others else "only on lines about no one entity")
@@ -1596,11 +1599,14 @@ def sentence_at(text: str, at: int) -> str:
     return text[start:end]
 
 
-def unbound(body: str, bank: FactBank, missing: set[int], units: dict[int, research.Stated] | None = None) -> Iterator[Found]:
+def unbound(body: str, bank: FactBank, missing: set[int], units: dict[int, research.Stated] | None = None,
+            filed: set[int] | None = None) -> Iterator[Found]:
     """Each figure the notes hold, where every line holding it shares no word with the draft's sentence. A figure too
     short to say anything, as `check` judges one, and a sentence or line with no word that describes a figure, have
     nothing to compare, so neither is warned about. A bare figure in a draft's table that states its unit is held, and
-    rounded, in that unit too (`read_in_unit`), on a line for the sentence's period (`binds`)."""
+    rounded, in that unit too (`read_in_unit`), on a line for the sentence's period (`binds`). A figure that is a
+    working's copy as the facts as filed give it (`as_filed_at`) is warned of for that, once, and its start is added
+    to `filed`."""
     quoted = quoted_spans(body)
     for claim in assay_numbers.quantities(body, NOTES_POLICY):
         if (claim.start in missing or claim.kind not in ("number", "percent")
@@ -1634,6 +1640,13 @@ def unbound(body: str, bank: FactBank, missing: set[int], units: dict[int, resea
             said = f"read in {read}s, as its table or label states, it " if read else ""
             yield (_line(body, claim.start), PASS, claim.text,
                    f"{claim.kind} {claim.form()}: {said}rounds {_shown(given, claim.kind)}, which the notes give at {row.where}")
+            continue
+        as_filed = as_filed_at(body, claim, bank)
+        if as_filed:
+            # The figure the notes give elsewhere for something else is a coincidence; the working's is the reason.
+            if filed is not None:
+                filed.add(claim.start)
+            yield _line(body, claim.start), WARN, claim.text, f"{claim.kind} {claim.form()}: {as_filed}"
             continue
         home = held_otherwise(bank, claim, words)
         if home is not None:
@@ -1784,6 +1797,16 @@ def _refiled(body: str, claim: assay_numbers.Quantity, sentence: str, bound: lis
     return None
 
 
+def as_filed_at(body: str, claim: assay_numbers.Quantity, bank: FactBank) -> str | None:
+    """`_as_filed` for a draft's figure, read in its sentence and then, where that differs, its wider context (a table
+    row with its header and caption)."""
+    sentence = sentence_at(body, claim.start)
+    found = _as_filed(body, claim, sentence, bank)
+    if found is None and (context := context_at(body, claim.start)) != sentence:
+        found = _as_filed(body, claim, context, bank)
+    return found
+
+
 def _as_filed(body: str, claim: assay_numbers.Quantity, sentence: str, bank: FactBank) -> str | None:
     """Why a draft's figure the notes don't give is what the facts as filed give, or None. The notes work it out at a
     line from rounded figures (`filed`), and the draft writes what that working comes to from the SEC's facts as filed,
@@ -1814,9 +1837,9 @@ def _as_filed(body: str, claim: assay_numbers.Quantity, sentence: str, bank: Fac
             gives = found.gives.lstrip("+")
             if any(assay_numbers.holds(given := assay_numbers.evidence(gives + scale, policy=NOTES_POLICY), claim,
                                        NOTES_POLICY) or assay_numbers.rounds(given, claim) is not None for scale in scales):
-                return (f"not in the notes as written, but the SEC's facts as filed give it: the notes work out "
-                        f"{found.stated} at {found.where} from rounded figures, and {found.filed} gives {found.gives}. "
-                        "Bring the notes' working up to date")
+                return (f"the SEC's facts as filed give it, not the notes as written: the notes work out {found.stated} "
+                        f"at {found.where} from rounded figures, and the same working with the figures as filed, "
+                        f"{found.filed}, comes to {found.gives}. Bring the notes' working up to date")
     return None
 
 

@@ -149,6 +149,22 @@ class Filed(unittest.TestCase):
                 self.assertIn("facts as filed", detail)
                 self.assertIn("02_ratios.md:9", detail)  # Where to bring the notes up to date.
 
+    def test_a_figure_as_filed_the_notes_give_for_something_else_is_warned_of_once_as_filed(self):
+        # The pilot's Appendix A: the draft's figure as filed stands elsewhere in the notes, on a line about another
+        # thing, so it isn't missing, and the warnings said only that it may be a figure for something else.
+        note = NOTE.replace("## 2. Costs\n", "## 2. Costs\n\n- Plate waste at the Ostrava plant: -84.2% over the decade (S1).\n")
+        (self.ws.root / "research" / "02_ratios.md").write_text(note, encoding="utf-8")
+        found = [f for f in self.draft("Larkspur's operating margin was -84.2% in 2025.\n") if f[1] == "84.2%"]
+        self.assertEqual(len(found), 1, found)
+        verdict, _, detail = found[0]
+        self.assertEqual(verdict, judge.WARN)
+        self.assertIn("facts as filed", detail)
+        self.assertIn("02_ratios.md:", detail)
+        # A figure about something else that the facts as filed don't make this working's keeps its warning.
+        found = [f for f in self.draft("Larkspur's staff turnover was -84.2% in 2025.\n") if f[1] == "84.2%"]
+        self.assertTrue(found)
+        self.assertNotIn("facts as filed", " ".join(detail for _, _, detail in found))
+
     def test_a_figure_as_filed_but_about_something_else_still_fails(self):
         found = self.draft("Ostrava's operating margin was -84.2% in 2025.\n")
         self.assertIn(judge.FAIL, {verdict for verdict, item, _ in found if item == "84.2%"})
