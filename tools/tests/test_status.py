@@ -11,6 +11,7 @@ from pathlib import Path
 from support import CODE_ROOT, run_cli
 
 from drillcore import identity, sourcedb, workspace
+from drillcore import status as workspace_status
 
 CAPTURES = CODE_ROOT / "example" / "captures" / "northbridge.jsonl"
 
@@ -89,6 +90,26 @@ class Status(unittest.TestCase):
                         encoding="utf-8")
         out, next_ = self.status()
         self.assertIn(f"{identity.SLUG} sources", next_)
+
+    def test_with_everything_current_a_failed_assay_isnt_all_clear(self):
+        run_cli("sources")
+        run_cli("import-text", str(CAPTURES))
+        run_cli("index")
+        run_cli("check")
+        run_cli("assay")
+        run_cli("proof")
+        out, next_ = self.status()
+        self.assertRegex(out, r"assay\s.*judged, [1-9]\d* failed")
+        self.assertIn(f"{identity.SLUG} review", next_)  # check's failures come first.
+        # With check's failures dealt with, what the assay failed is next, not "nothing is out of date".
+        kept = workspace_status.last_check
+
+        def passed(con):
+            ran = kept(con)
+            return ran and (ran[0], {**ran[1], "failed": 0}, ran[2])
+        with mock.patch.object(workspace_status, "last_check", passed):
+            out, next_ = self.status()
+        self.assertIn(f"{identity.SLUG} assay --all", next_)
 
     def test_when_everything_is_current_it_says_so(self):
         shutil.rmtree(self.ws / "drafts")

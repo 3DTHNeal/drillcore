@@ -145,6 +145,50 @@ class TitlesHeldToTheirBounds(unittest.TestCase):
         self.assertEqual([v for v, _, _ in self.verdicts(self.TITLE, cover, "Other Example Corp.")], ["fail"])
 
 
+class CoversAsFilingsWriteThem(unittest.TestCase):
+    """Round 5 review: the cover rule binds to the company and the period without failing the ways an entry writes them."""
+
+    COVER = ("UNITED STATES SECURITIES AND EXCHANGE COMMISSION\nFORM 10-K\n(Mark One)\nANNUAL REPORT PURSUANT TO SECTION 13 "
+             "OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934\nFor the fiscal year ended December 31, 2025\nOR\nTRANSITION "
+             "REPORT PURSUANT TO SECTION 13 OR 15(d)\nCommission File Number 001-00000\nNORTHBRIDGE ROBOTICS, INC.\n"
+             "(Exact name of registrant as specified in its charter)\n" + "Body text. " * 300)
+
+    def verdict(self, author, title, cover=COVER):
+        return [f.verdict for f in entry_details.judge(author, "", title, cover) if f.part == "title"]
+
+    def test_the_ways_an_entry_writes_the_company_and_period_warn(self):
+        for author, title in (("Northbridge Robotics Incorporated", "Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2025"),
+                              ("Northbridge Robotics, Inc.", "Annual Report on Form 10-K for the Fiscal Year Ended 31 December 2025"),
+                              ("Northbridge Robotics, Inc.", "Annual Report on Form 10-K for the Fiscal Year Ended December 2025"),
+                              ("Northbridge Robotics, Inc.", "Annual Report on Form 10-K for the Fiscal Year Ended 2025"),
+                              ("Northbridge Robotics, Inc.", "Form 10-K for the Fiscal Year Ended December 31, 2025: Northbridge Robotics"),
+                              ("U.S. Securities and Exchange Commission",
+                               "Northbridge Robotics Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2025")):
+            with self.subTest(author=author, title=title):
+                self.assertEqual(self.verdict(author, title), [entry_details.WARN])
+
+    def test_another_period_on_the_cover_fails(self):
+        for title in ("Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2024",
+                      "Annual Report on Form 10-K for the Fiscal Year Ended June 30, 2025"):
+            with self.subTest(title=title):
+                self.assertEqual(self.verdict("Northbridge Robotics, Inc.", title), [entry_details.FAIL])
+        # A date the cover gives elsewhere than as the period it ends isn't that period.
+        cover = self.COVER.replace("For the fiscal year ended December 31, 2025",
+                                   "For the quarterly period ended June 30, 2025\nas of September 30, 2025")
+        self.assertEqual(self.verdict("Northbridge Robotics, Inc.",
+                                      "Quarterly Report on Form 10-Q for the Quarterly Period Ended September 30, 2025",
+                                      cover.replace("FORM 10-K", "FORM 10-Q")), [entry_details.FAIL])
+
+    def test_an_aggregator_author_and_a_title_naming_no_company_fails(self):
+        self.assertEqual(self.verdict("U.S. Securities and Exchange Commission",
+                                      "Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2025"), [entry_details.FAIL])
+
+    def test_a_chinese_title_inside_a_longer_one_spaced_a_character_apart_isnt_a_pass(self):
+        text = "示 例 科 技 2025 年 半 年 度 报 告 摘 要\n" + "正文。" * 50
+        self.assertEqual(self.verdict("", "年度报告摘要", text), [entry_details.WARN])
+        self.assertEqual(self.verdict("", "2025年半年度报告摘要", text), [])
+
+
 class FoundInReview(unittest.TestCase):
     """What adversarial review and QA found."""
 

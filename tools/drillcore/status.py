@@ -189,6 +189,9 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
                   f"`{identity.SLUG} import-text URL PAGE`")
     if gather or states[FAILED]:
         load(said, states)
+    if drafts and failed:
+        # Nothing out of date isn't all clear while a draft's last assay failed.
+        said.need("assay --all", f"to read again what failed in {plural(failed, 'draft')}: fix the draft or the notes")
 
 
 def load(said: Report, states: dict[str, list[tuple[str, str]]]) -> None:

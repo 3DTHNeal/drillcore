@@ -177,14 +177,19 @@ def _unspaced_at(title: str, text: str) -> tuple[int, bool] | None:
     needle = _unspaced(title)
     if not needle:
         return None
-    tokens = words(text)
-    hay = "".join(tokens)
+    # Where a word starts in the text without spaces is a boundary, unless only spaces part it from the word before
+    # and both sides are in those scripts: a PDF's text spaces "半 年 度 报 告" a character apart.
+    read = assay_text.matchable(BROKEN.sub("", text)).casefold()
+    hay = ""
     starts: set[int] = set()
-    at = 0
-    for token in tokens:
-        starts.add(at)
-        at += len(token)
-    starts.add(at)
+    last = 0
+    for match in WORD.finditer(read):
+        gap = read[last:match.start()]
+        if not (hay and gap and gap.strip(" \t\u3000") == "" and CJK.match(hay[-1]) and CJK.match(match.group())):
+            starts.add(len(hay))
+        hay += match.group()
+        last = match.end()
+    starts.add(len(hay))
     best: tuple[int, bool] | None = None
     at = hay.find(needle)
     while at >= 0:
@@ -210,15 +215,65 @@ def _unspaced(text: str) -> str:
     return "".join(words(text))
 
 
-def _cover_names(author: str, head: str) -> bool:
-    """Whether a filing's cover names the company or person the entry gives as its author."""
+# What a company's name ends in on a cover or in an entry, set aside when the two are compared.
+COVER_SUFFIXES = SUFFIXES | {"incorporated", "corporation", "company"}
+# The words a filing's title describes it by, whatever the company: what's left of a title names the company.
+FILING_WORDS = frozenset({"annual", "quarterly", "current", "report", "reports", "form", "10", "k", "q", "20", "f", "40", "8",
+                          "6", "s", "1", "def", "14a", "fiscal", "year", "years", "period", "quarter",
+                          "ended", "ending", "transition", "pursuant", "section", "13", "15", "d", "securities", "exchange",
+                          "act", "of", "1934", "registration", "statement", "proxy", "filed", "filing", "sec"})
+MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+          "december")
+# How many words after "ended" a cover's period runs to: "ended December 31, 2025".
+PERIOD_WORDS = 4
+
+
+def _period(after: list[str]) -> tuple[str, str, str] | None:
+    """The year, month and day the words after "ended" give, in either order, "" for a part they leave out; None
+    when they give no year."""
+    year = month = day = ""
+    for word in after[:PERIOD_WORDS]:
+        if word in MONTHS and not month:
+            month = word
+        elif re.fullmatch(r"(?:19|20)\d\d", word) and not year:
+            year = word
+            break
+        elif re.fullmatch(r"\d{1,2}", word) and not day:
+            day = word.lstrip("0")
+        elif word not in MONTHS:
+            break
+    return (year, month, day) if year else None
+
+
+def _cover_ends(cover: list[str], wanted: tuple[str, str, str]) -> bool:
+    """Whether a cover gives the period an entry's title ends on, as the cover's own "ended ..." phrase: the year, and
+    the month and day where the title gives them."""
+    for at, word in enumerate(cover):
+        if word == "ended":
+            found = _period(cover[at + 1:])
+            if found and all(not part or part == got for part, got in zip(wanted, found, strict=True)):
+                return True
+    return False
+
+
+def _company(name: list[str]) -> list[str]:
+    while len(name) > 1 and name[-1] in COVER_SUFFIXES:
+        name = name[:-1]
+    return name
+
+
+def _cover_names(author: str, title_words: list[str], head: str) -> bool:
+    """Whether a filing's cover names the company or person the entry gives as its author, or else the company its
+    title names (an entry citing the SEC as author names the filer in its title)."""
     named = surnames(author)
-    if named:
-        return any(_find(words(surname), head) >= 0 for surname in named)
-    organisation = words(re.sub(r"\([^)]*\)", " ", author))
-    while len(organisation) > 1 and organisation[-1] in SUFFIXES:
-        organisation.pop()
-    return bool(organisation) and _find(organisation, head) >= 0
+    if named and any(_find(words(surname), head) >= 0 for surname in named):
+        return True
+    organisation = _company(words(re.sub(r"\([^)]*\)", " ", author)))
+    if organisation and _find(organisation, head) >= 0:
+        return True
+    rest = [word for word in title_words if word not in FILING_WORDS and word not in STOPWORDS and word not in MONTHS
+            and not word.isdigit()]
+    return bool(rest) and all(f" {word} " in head for word in rest)
 
 
 def _title(title: str, text: str, author: str = "") -> Finding | None:
@@ -253,10 +308,10 @@ def _title(title: str, text: str, author: str = "") -> Finding | None:
     together = max(_together(describing, joined, size), _together(describing, apart, size))
     head = set(joined[:COVER]) | set(apart[:COVER])
     cover = [" " + " ".join(hay_words[:COVER_NAME]) + " " for hay_words in (joined, apart)]
-    ended = wanted[wanted.index("ended"):] if "ended" in wanted else []
+    period = _period(wanted[wanted.index("ended") + 1:]) if "ended" in wanted else None
     if (FILING_FORM.search(original) and len(describing) > 2 and all(word in head for word in describing)
-            and any(_cover_names(author, hay) for hay in cover)
-            and (not ended or any(_find(ended, hay) >= 0 for hay in cover))):
+            and any(_cover_names(author, wanted, hay) for hay in cover)
+            and (period is None or any(_cover_ends(hay_words[:COVER_NAME], period) for hay_words in (joined, apart)))):
         # A title that describes the work, as "Annual Report on Form 10-K for the Fiscal Year Ended ...", in words its
         # cover gives in another order: on the cover of the company the entry names, for the period it ends.
         return Finding(WARN, "title", original, f"the title isn't in the source as written, but all {len(describing)} of its "

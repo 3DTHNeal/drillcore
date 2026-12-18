@@ -165,6 +165,44 @@ class Filed(unittest.TestCase):
         self.assertTrue(found)
         self.assertNotIn("facts as filed", " ".join(detail for _, _, detail in found))
 
+    def entities(self, *names):
+        toml = self.ws.root / "workspace.toml"
+        toml.write_text(toml.read_text(encoding="utf-8") + "\n[consistency]\nentities = ["
+                        + ", ".join(f'"{name}"' for name in names) + "]\n", encoding="utf-8")
+
+    def test_a_figure_as_filed_for_another_company_isnt_the_workings_copy(self):
+        # Round 5 review: a sentence that names the working's company in passing gives the figure for another.
+        self.entities("Larkspur", "Ostrava", "Wexford")
+        note = NOTE.replace("## 2. Costs\n", "## 2. Costs\n\n- Wexford's plate waste: -84.2% over the decade (S1).\n")
+        (self.ws.root / "research" / "02_ratios.md").write_text(note, encoding="utf-8")
+        for draft in ("Ostrava's operating margin was -84.2% in 2025, far below Larkspur's.\n",
+                      "Operating margin, Larkspur Printing and Ostrava, 2025\n\n| Company | Operating margin |\n|---|---|\n"
+                      "| Ostrava | -84.2% |\n"):
+            with self.subTest(draft=draft):
+                found = [f for f in self.draft(draft) if f[1] == "84.2%"]
+                self.assertTrue(found)
+                self.assertNotIn("facts as filed", " ".join(detail for _, _, detail in found))
+        # Without the passing mention, a figure the notes don't give for another company still fails.
+        (self.ws.root / "research" / "02_ratios.md").write_text(NOTE, encoding="utf-8")
+        found = self.draft("Ostrava's operating margin was -84.2% in 2025, far below Larkspur's.\n")
+        self.assertIn(judge.FAIL, {verdict for verdict, item, _ in found if item == "84.2%"})
+
+    def test_a_tables_caption_names_its_subject_not_each_columns_measure(self):
+        draft = ("Larkspur Printing: operating margin and staff turnover\n\n| Year | Operating margin | Staff turnover |\n"
+                 "|---|---|---|\n| 2025 | -84.3% | -84.2% |\n")
+        found = [f for f in self.draft(draft) if f[1] == "84.2%"]
+        self.assertTrue(found)
+        self.assertNotIn("facts as filed", " ".join(detail for _, _, detail in found))
+
+    def test_a_column_headed_result_leaves_the_measure_to_the_rows_first_cell(self):
+        # The pilot's $446.9M: the notes' table heads its column "Result" and names the measure in the row's first cell.
+        note = NOTE.replace("## 2. Costs\n", "## 3. Totals, Larkspur Printing (COMPUTED)\n\n| Item | Result |\n|---|---|\n"
+                            "| Larkspur net income, 2024, USD millions | 63.0 (= 33.7 + 29.3) |\n\n## 2. Costs\n")
+        (self.ws.root / "research" / "02_ratios.md").write_text(note, encoding="utf-8")
+        found = [f for f in self.draft("Larkspur's net income was $63.1 million in 2024.\n") if "63.1" in f[1]]
+        self.assertEqual([verdict for verdict, _, _ in found], [judge.WARN], found)
+        self.assertIn("facts as filed", found[0][2])
+
     def test_a_figure_as_filed_but_about_something_else_still_fails(self):
         found = self.draft("Ostrava's operating margin was -84.2% in 2025.\n")
         self.assertIn(judge.FAIL, {verdict for verdict, item, _ in found if item == "84.2%"})

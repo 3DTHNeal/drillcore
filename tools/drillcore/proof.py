@@ -105,6 +105,7 @@ never changes one.
 """
 import argparse
 import csv
+import os
 import re
 import sqlite3
 import sys
@@ -1759,9 +1760,10 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
         named = Settings()
     for kind, paths in (("reference list", named.references), ("companions", named.companions)):
         if paths:
-            root = ws.root.resolve()
-            shown = [(path.resolve().relative_to(root) if path.resolve().is_relative_to(root) else path.resolve(), path)
-                     for path in paths]
+            # Read as named, with ".." taken out but a link not followed, and written with "/" on any system.
+            root = Path(os.path.abspath(ws.root))
+            shown = [((where.relative_to(root) if where.is_relative_to(root) else where).as_posix(), path)
+                     for path in paths for where in (Path(os.path.abspath(path)),)]
             print(f"{kind} read from: " + ", ".join(f"{name} (saved {stamp(path)})" for name, path in shown))
     print(f"wrote {ws.data / REPORT}")
     return 1 if any(r.verdict == FAIL for r in results) else 0
