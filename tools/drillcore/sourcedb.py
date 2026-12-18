@@ -18,6 +18,7 @@ text that only an unusual declared encoding reveals. A redirect may lead only to
 import bisect
 import codecs
 import csv
+import dataclasses
 import email
 import email.message
 import email.policy
@@ -374,6 +375,7 @@ class Redirects(urllib.request.HTTPRedirectHandler):
         target = urllib.parse.urlparse(newurl)
         refusal = ("a redirect to something other than a web address" if target.scheme not in ("http", "https")
                    else "a redirect to an address that isn't on the public internet" if not public_host(target.hostname or "")
+                   else "a redirect to a name kept for examples" if reserved(newurl)
                    else None)
         if refusal:
             fp.close()
@@ -386,11 +388,33 @@ class Redirects(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(Redirects)
 
 
+# Names kept for examples and documentation (RFC 2606, RFC 6761). Nothing is at them, so they're never asked for.
+RESERVED_DOMAINS = ("example.com", "example.net", "example.org")
+RESERVED_SUFFIXES = ("example", "test", "invalid", "localhost")
+# How a fetch's error starts when its address was one of those, so what reads it later knows it wasn't tried.
+RESERVED_SAID = "reserved for examples, so never fetched"
+
+
+def reserved(url: str) -> bool:
+    """Whether an address is on a name kept for examples and documentation, where nothing is to be fetched."""
+    host = urllib.parse.urlparse(url).hostname or ""
+    try:
+        # As the resolver will read it: a full-width "ｅｘａｍｐｌｅ.ｃｏｍ" or an ideographic full stop is example.com.
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        pass
+    host = host.rstrip(".").lower()
+    return (any(host == domain or host.endswith("." + domain) for domain in RESERVED_DOMAINS)
+            or host.rsplit(".", 1)[-1] in RESERVED_SUFFIXES)
+
+
 def http_get(url: str) -> Response:
     """Fetch one web address. Anything but http and https is refused, so a note can't name a local file, and a redirect
-    is followed only to another public web address."""
+    is followed only to another public web address. An address on a name kept for examples isn't sent anywhere."""
     if urllib.parse.urlparse(url).scheme not in ("http", "https"):
         return None, "", url, b"", "not a web address"
+    if reserved(url):
+        return None, "", url, b"", f"{RESERVED_SAID}: load its text with `{identity.SLUG} import-text`"
     polite_wait(url)
     # The scheme was checked just above, and each redirect is checked by `Redirects`, so this can't open a local file.
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})  # noqa: S310
@@ -929,6 +953,7 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
     done = {url: bool(kept) for url, kept in con.execute("SELECT url, http_status = 200 AND bytes > 0 FROM fetches")}
     texts = {url for (url,) in con.execute("SELECT url FROM documents")}
     refused = {url for url, status in con.execute("SELECT url, http_status FROM fetches") if status in REFUSED}
+    made_up = {url for (url,) in con.execute("SELECT url FROM fetches WHERE error LIKE ?", (RESERVED_SAID + "%",))}
     queue = [row[0] for row in con.execute("SELECT DISTINCT url FROM sources ORDER BY id")]
     seen: set[str] = set()
     counts = {"ok": 0, "failed": 0, "skipped": 0}
@@ -952,8 +977,9 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                 say(f"local   {url[:110]} (a file, not a web address: run `{identity.SLUG} import-file PATH --key {keys}`)")
             continue
         had = done.get(url, False) or url in texts
-        if had or (url in done and (url in refused or not retry_failed)):
-            left = "skipped" if had else "refused_earlier" if url in refused else "failed_earlier"
+        if had or (url in done and (url in refused or url in made_up or not retry_failed)):
+            left = ("skipped" if had else "refused_earlier" if url in refused else "reserved_earlier" if url in made_up
+                    else "failed_earlier")
             counts[left] = counts.get(left, 0) + 1
             continue
         status, content_type, final, body, error = get(url)
@@ -976,7 +1002,8 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                                     " VALUES (?,?,?,?,?,?)", (note_file, key, document, "filing_document", line_no, citation))
                     queue.append(document)
         else:
-            left = "refused" if status in REFUSED else "failed"
+            left = ("refused" if status in REFUSED else "reserved" if (error or "").startswith(RESERVED_SAID)
+                    else "failed")
             counts[left] = counts.get(left, 0) + 1
         at, kind = now(), None
         if not (status == 200 and body):
@@ -997,6 +1024,8 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
         elif status in REFUSED:
             say(f"refused {shown(url[:110])} ({shown(error or f'HTTP {status}')}: recorded, and not asked again; gather its "
                 f"text by hand and run `{identity.SLUG} import-text`)")
+        elif (error or "").startswith(RESERVED_SAID):
+            say(f"example {shown(url[:110])} (a made-up address, {RESERVED_SAID})")
         else:
             say(f"failed  {shown(url[:110])} ({shown(error or f'HTTP {status} with an empty body')})")
     # A JSON source listed to be read after it was fetched is read from the copy kept, and one taken off the list
@@ -1093,7 +1122,30 @@ def gathered_by_hand(ws: Workspace, con: sqlite3.Connection) -> dict[str, tuple[
     return {url: (how, when.get(url, "")) for url, how in hand.items()}
 
 
-def import_text(ws: Workspace, con: sqlite3.Connection) -> int:
+class CaptureError(ValueError):
+    """A line of a file of text gathered by hand that can't be loaded. The message names the file and line."""
+
+
+def capture_problem(record: Any) -> str:
+    """What's wrong with one line of a file of text gathered by hand, or "" when it can be loaded."""
+    if not isinstance(record, dict):
+        return "each line must be one JSON object"
+    url, text = record.get("url"), record.get("text")
+    if not (isinstance(url, str) and urllib.parse.urlparse(url.strip()).scheme in ("http", "https")
+            and urllib.parse.urlparse(url.strip()).hostname):
+        return "\"url\" must be the http or https address the notes cite"
+    if not (isinstance(text, str) and text.strip()):
+        return "\"text\" must be the page's text, and not empty"
+    wrong = [field for field in ("title", "captured_at", "method") if field in record and not isinstance(record[field], str)]
+    return f"{', '.join(repr(field) for field in wrong)} must be text" if wrong else ""
+
+
+def capture_file(ws: Workspace) -> Path:
+    """Where `import-text` looks for text gathered by hand when it's given no file."""
+    return ws.data / "raw" / "browser_capture.jsonl"
+
+
+def import_text(ws: Workspace, con: sqlite3.Connection, path: Path | None = None, uncited: list[str] | None = None) -> int:
     """Load page text gathered another way than by this tool's reading of a fetch, from data/raw/browser_capture.jsonl:
     one JSON object a line, with url, title, text, captured_at and method. It's for a site that refuses automated
     clients, and equally for an address that fetched but whose copy holds no text this reads.
@@ -1101,12 +1153,29 @@ def import_text(ws: Workspace, con: sqlite3.Connection) -> int:
     The fetch's own record is kept true. A refusal is noted as one, another failure as that failure, and a fetch that
     succeeded as nothing at all: its record carries no note of anything going wrong, and loses one an earlier version
     left there."""
-    path = ws.data / "raw" / "browser_capture.jsonl"
-    loaded = 0
-    for line in path.read_text(encoding="utf-8").splitlines():
+    path = path or capture_file(ws)
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except UnicodeDecodeError:
+        raise CaptureError(f"{path} isn't UTF-8 text. Save it as UTF-8 and run this again. Nothing was loaded.") from None
+    pages = []
+    # Every line is read before any is loaded, so a file with a bad line loads nothing and can be fixed and run again.
+    for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
-        record = json.loads(line)
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as problem:
+            raise CaptureError(f"{path}:{number}: not a JSON object ({problem.msg}). Nothing was loaded.") from None
+        wrong = capture_problem(record)
+        if wrong:
+            raise CaptureError(f"{path}:{number}: {wrong}. Nothing was loaded.")
+        pages.append(record)
+    if uncited is not None:
+        cited = {url for (url,) in con.execute("SELECT DISTINCT url FROM sources")}
+        uncited.extend(url for url in dict.fromkeys(clean_url(record["url"]) for record in pages) if url not in cited)
+    loaded = 0
+    for record in pages:
         url, text, method = clean_url(record["url"]), tidy(record["text"]), record.get("method", "by hand")
         keep_text(con, url, Extracted(record.get("title"), text, method))
         fetched = con.execute("SELECT http_status FROM fetches WHERE url=?", (url,)).fetchone()
@@ -1115,6 +1184,42 @@ def import_text(ws: Workspace, con: sqlite3.Connection) -> int:
         loaded += 1
     con.commit()
     return loaded
+
+
+# How text loaded from a page saved from a browser was gathered, as `import_page` records it.
+SAVED_PAGE = "from a saved file"
+
+
+def import_page(ws: Workspace, con: sqlite3.Connection, url: str, path: Path, title: str = "", captured_at: str = "") -> int:
+    """Load a page saved from a browser (HTML, PDF or text) as the text of an address the notes cite, read as a fetch
+    of it would be read. The file is kept by its hash beside the fetched copies, and the fetch's own record stays true,
+    as `import_text` keeps it. Returns the number of characters read; raises CaptureError, saying why, when the address
+    isn't cited or nothing can be read from the file."""
+    url = clean_url(url)
+    if not con.execute("SELECT 1 FROM sources WHERE url=?", (url,)).fetchone():
+        raise CaptureError(f"no note cites {url}. Write it as the Sources entry writes it, or run `{identity.SLUG} "
+                           "sources` if a note was just changed. Nothing was loaded.")
+    body = path.read_bytes()
+    known = {".htm": ".html", ".html": ".html", ".pdf": ".pdf", ".txt": ".txt", ".md": ".txt"}
+    ext = known.get(path.suffix.lower()) or guess_ext("", body)
+    kept = ws.data / "raw" / f"{hashlib.sha256(body).hexdigest()[:20]}{ext}"
+    there = kept.exists()
+    _, raw_path = save_raw(ws, body, ext)
+    read = extract(ws, raw_path, ext, "", url)
+    if read.text is None or not read.text.strip():
+        if not there:
+            (ws.root / raw_path).unlink(missing_ok=True)
+        reason = ("PDF text is read with pdftotext, which isn't on the path" if ext == ".pdf" and not shutil.which("pdftotext")
+                  else "save the page as HTML, PDF or text" if ext not in (".html", ".pdf", ".txt")
+                  else "the file holds no text")
+        raise CaptureError(f"{path}: no text could be read from it: {reason}. Nothing was loaded.")
+    keep_text(con, url, dataclasses.replace(read, title=title or read.title, how=SAVED_PAGE))
+    fetched = con.execute("SELECT http_status FROM fetches WHERE url=?", (url,)).fetchone()
+    if fetched:
+        con.execute("UPDATE fetches SET error=? WHERE url=?",
+                    (gathered_note(fetched[0], SAVED_PAGE, captured_at or datetime.now(UTC).date().isoformat()), url))
+    con.commit()
+    return len(read.text)
 
 
 def sync_json(ws: Workspace, con: sqlite3.Connection) -> dict[str, int]:

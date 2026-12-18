@@ -108,6 +108,11 @@ def _problem(folder: Path, origin: str) -> str:
     return ""
 
 
+def unusable(folder: Path, origin: str) -> str:
+    """Why a folder can't be named as the workspace, with what to do about it, or "" when it can be."""
+    return _problem(folder.resolve(), origin)
+
+
 def named(environ: Mapping[str, str] | None = None) -> tuple[str, str, Path] | None:
     """What names a workspace, as (the name, what said it, the folder a relative name starts from), or None."""
     environ = os.environ if environ is None else environ

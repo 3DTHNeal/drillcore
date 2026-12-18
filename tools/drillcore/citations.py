@@ -128,6 +128,9 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
         return ("error", "fetch_failed", f"{gone_said(url, kind, status, since, at)}. If a fetch at or after "
                 f"{sourcedb.confirm_by(since, at)} finds the same, nothing is at this address and its citation fails: "
                 f"run `{identity.SLUG} fetch --retry-failed` then.")
+    if said.startswith(sourcedb.RESERVED_SAID):
+        return ("error", "fetch_failed", f"{url} is on a name kept for examples, where nothing is, so it's never fetched: "
+                f"save the page and run `{identity.SLUG} import-text {url} PAGE`, or cite the real address.")
     return ("error", "fetch_failed", f"{url} failed when last fetched ({said}). Run `{identity.SLUG} fetch --retry-failed` to "
             f"try again, or gather its text by hand and run `{identity.SLUG} import-text`.")
 

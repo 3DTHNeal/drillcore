@@ -5,6 +5,7 @@ import sqlite3
 import sys
 from collections import Counter
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
@@ -38,6 +39,7 @@ from . import (
     waivers,
     workspace,
 )
+from . import status as workspace_status
 
 
 def plural(count: int, word: str) -> str:
@@ -65,7 +67,8 @@ def cmd_where(args: argparse.Namespace) -> int:
     print(found.root)
     if found.is_example and not found.origin:
         print(f"This is the example that ships with {identity.NAME}. Nothing names a workspace of your own: set "
-              f"{identity.HOME_VARIABLE}, or run `{identity.SLUG} init <folder> --use`.", file=sys.stderr)
+              f"{identity.HOME_VARIABLE}, run `{identity.SLUG} init <folder> --use` to make one, or `{identity.SLUG} use <folder>` "
+              f"for one that's already there.", file=sys.stderr)
     elif found.origin:
         print(f"Named by {found.origin}.", file=sys.stderr)
     return 0
@@ -77,10 +80,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     folder = Path(args.folder).expanduser().resolve()
     if folder.is_dir() and not workspace.inside_code(folder) and workspace.is_workspace(folder):
         if not args.use:
-            print(f"{folder} is already a workspace, so nothing was made. To use it, run `{identity.SLUG} init {folder} "
-                  f"--use`, which points this clone at it and changes nothing in it; or set {identity.HOME_VARIABLE} to "
-                  f"its path for one shell; or write its path as the first line of {identity.HOME_POINTER} in "
-                  f"{workspace.CODE_ROOT}.", file=sys.stderr)
+            print(f"{folder} is already a workspace, so nothing was made. To use it, run `{identity.SLUG} use {folder}`, "
+                  f"which points this clone at it and changes nothing in it, or set {identity.HOME_VARIABLE} to its path "
+                  f"for one shell.", file=sys.stderr)
             return 1
         pointer = workspace.point_at(folder)
         print(f"{folder} is already a workspace, so nothing in it was changed"
@@ -95,13 +97,19 @@ def cmd_init(args: argparse.Namespace) -> int:
         pointer = workspace.point_at(made.root)
         print(f"{pointer.name} now names it, so every command here uses it.")
     else:
-        print(f"To use it, set {identity.HOME_VARIABLE} to that path, or run this again on a new folder with --use.")
+        print(f"To use it, run `{identity.SLUG} use {made.root}`, or set {identity.HOME_VARIABLE} to that path.")
     return 0
+
+
+# The workspace `run` checked once, for its steps to use without saying its settings' warnings again.
+_running: workspace.Workspace | None = None
 
 
 def checked_workspace() -> workspace.Workspace:
     """The workspace in use, its settings checked first: each key that isn't a setting is a warning, and a value of the
     wrong kind stops the command, since reading it as something else would pass what it was set to catch."""
+    if _running is not None:
+        return _running
     found = workspace.find()
     warned, wrong = settings.review(found.config())
     for warning in warned:
@@ -176,6 +184,8 @@ def cmd_fetch(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
     counts = sourcedb.fetch(ws, con, retry_failed=args.retry_failed)
     earlier, refused_before = counts.get("failed_earlier", 0), counts.get("refused_earlier", 0)
     print(f"fetched {counts['ok']}, failed {counts['failed']}" + (f", refused {counts['refused']}" if counts.get("refused") else "")
+          + (f", made up {counts.get('reserved', 0) + counts.get('reserved_earlier', 0)}"
+             if counts.get("reserved") or counts.get("reserved_earlier") else "")
           + f", already had {counts['skipped']}"
           + (f", local files to import {counts['local']}" if counts.get("local") else "")
           + (f", read {plural(counts['json_read'], 'JSON source')} from the copy kept" if counts.get("json_read") else "")
@@ -183,6 +193,15 @@ def cmd_fetch(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
           + (f"; {earlier} failed earlier (--retry-failed tries {'it' if earlier == 1 else 'them'} again)" if earlier else "")
           + (f"; {refused_before} refused earlier, not asked again" if refused_before else ""))
     json_not_read(ws, con)
+    made_up = len([url for (url,) in con.execute(
+        "SELECT url FROM fetches WHERE error LIKE ? AND url NOT IN (SELECT url FROM documents)", (sourcedb.RESERVED_SAID + "%",))])
+    if made_up:
+        one = made_up == 1
+        print(f"{made_up} address{'' if one else 'es'} {'is' if one else 'are'} on a name kept for examples, such as "
+              f"example.com, where nothing is, so {'it was' if one else 'they were'} never fetched: save "
+              f"{'its page' if one else 'each page'} and load it with `{identity.SLUG} import-text URL FILE`"
+              + (", or load the example's with `import-text captures/northbridge.jsonl`." if ws.is_example else "."),
+              file=sys.stderr)
     if counts.get("refused") or refused_before:
         print(f"A site that refuses this client isn't asked again: open each refused page yourself, save its text, and load "
               f"it with `{identity.SLUG} import-text`.", file=sys.stderr)
@@ -482,12 +501,158 @@ def cmd_import_file(ws: workspace.Workspace, con: sqlite3.Connection, args: argp
 
 
 def cmd_import_text(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
-    capture = ws.data / "raw" / "browser_capture.jsonl"
-    if not capture.is_file():
-        print(f"Nothing to load: {capture} doesn't exist.", file=sys.stderr)
+    if len(args.file) > 2 or (len(args.file) == 2 and not sourcedb.URL.match(args.file[0])):
+        print(f"Give a JSON Lines file, or an address the notes cite and the page saved from it: "
+              f"`{identity.SLUG} import-text URL FILE`.", file=sys.stderr)
+        return 2
+    if len(args.file) == 1 and sourcedb.URL.match(args.file[0]):
+        print(f"Give the saved page after the address: `{identity.SLUG} import-text {args.file[0]} PAGE`, with PAGE the "
+              "page saved from your browser (HTML, PDF or text).", file=sys.stderr)
+        return 2
+    if args.captured_at:
+        try:
+            datetime.fromisoformat(args.captured_at)
+        except ValueError:
+            print(f"--captured-at takes a date, as 2026-12-01, or a date and time; not {args.captured_at!r}.", file=sys.stderr)
+            return 2
+    if len(args.file) == 2:
+        return import_saved_page(ws, con, args)
+    if args.title or args.captured_at:
+        print("--title and --captured-at go with a saved page, `import-text URL FILE`; a JSON Lines file gives them on "
+              "each line.", file=sys.stderr)
+        return 2
+    args.file = args.file[0] if args.file else None
+    tried = [sourcedb.capture_file(ws)]
+    if args.file:
+        # A name as given, from the starting folder; failing that, from the workspace, as `captures/x.jsonl` is.
+        given = Path(args.file).expanduser()
+        tried = [given.resolve()] + ([] if given.is_absolute() else [(ws.root / given).resolve()])
+    capture = next((path for path in tried if path.exists()), None)
+    if capture is None:
+        exist = "doesn't exist" if len(tried) == 1 else "don't exist"
+        print(f"Nothing to load: {' and '.join(str(path) for path in tried)} {exist}."
+              f" Name a JSON Lines file of the text gathered, as `{identity.SLUG} import-text FILE`, or an address "
+              f"and the page saved from it, as `{identity.SLUG} import-text URL PAGE`.", file=sys.stderr)
         return 1
-    print(f"loaded {sourcedb.import_text(ws, con)} page(s) gathered by hand")
+    if capture.suffix.lower() in (".html", ".htm", ".pdf", ".txt"):
+        print(f"{capture.name} looks like a saved page. Give the address it's the text of first: "
+              f"`{identity.SLUG} import-text URL {args.file}`.", file=sys.stderr)
+        return 1
+    if not capture.is_file():
+        print(f"{capture} is a folder. Name a JSON Lines file in it, as `{identity.SLUG} import-text FILE`.", file=sys.stderr)
+        return 1
+    uncited: list[str] = []
+    try:
+        print(f"loaded {sourcedb.import_text(ws, con, capture, uncited)} page(s) gathered by hand")
+    except sourcedb.CaptureError as problem:
+        print(problem, file=sys.stderr)
+        return 1
+    for url in uncited:
+        print(f"{sourcedb.shown(url)} was loaded, but no note cites it: check it's written as the Sources entry writes "
+              f"it, or run `{identity.SLUG} sources` if a note was just changed.", file=sys.stderr)
     return 0
+
+
+def import_saved_page(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
+    """Load a page saved from a browser as the text of an address the notes cite."""
+    url, page = args.file[0], Path(args.file[1]).expanduser()
+    if not page.is_file():
+        missing = "is a folder" if page.is_dir() else "doesn't exist"
+        print(f"Nothing to load: {page.resolve()} {missing}.", file=sys.stderr)
+        return 1
+    try:
+        size = sourcedb.import_page(ws, con, url, page, args.title or "", args.captured_at or "")
+    except sourcedb.CaptureError as problem:
+        print(problem, file=sys.stderr)
+        return 1
+    print(f"loaded {size:,} characters from {page.name} as the text of {sourcedb.shown(sourcedb.clean_url(url))}")
+    return 0
+
+
+def cmd_use(args: argparse.Namespace) -> int:
+    """Point this clone at a workspace that's already there, or with --example back at the example. Nothing in the
+    workspace is changed."""
+    if args.example and args.folder:
+        print("Name a workspace or --example, not both.", file=sys.stderr)
+        return 2
+    if not (args.example or args.folder):
+        print(f"Name a workspace, as `{identity.SLUG} use <folder>`, or go back to the example with "
+              f"`{identity.SLUG} use --example`.", file=sys.stderr)
+        return 2
+    folder = workspace.EXAMPLE_ROOT if args.example else Path(args.folder).expanduser().resolve()
+    if folder == workspace.EXAMPLE_ROOT:
+        workspace.HOME_POINTER.unlink(missing_ok=True)
+        print(f"{workspace.EXAMPLE_ROOT}\nThis clone uses the example again.")
+    else:
+        if folder.exists() and not folder.is_dir():
+            print(f"{folder} isn't a folder. Name the workspace's folder, the one holding {identity.CONFIG}.", file=sys.stderr)
+            return 1
+        problem = workspace.unusable(folder, "the folder named")
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
+        workspace.point_at(folder)
+        print(f"{folder}\n{workspace.HOME_POINTER.name} in this clone now names it, so every command run from this clone "
+              "uses it. Nothing in it was changed.")
+    choice = workspace.named()
+    if choice and choice[1] == identity.HOME_VARIABLE:
+        print(f"{identity.HOME_VARIABLE} is set in this shell to {choice[0]}, and it wins over "
+              f"{workspace.HOME_POINTER.name}: unset it for this to take effect here.", file=sys.stderr)
+    return 0
+
+
+# The day-to-day pass `run` does, in order: the notes' steps (consistency reads the notes too), then the draft checks
+# when there are drafts.
+NOTE_STEPS = ("sources", "fetch", "index", "check", "consistency")
+DRAFT_STEPS = ("assay", "proof")
+# What each step that can fail writes, for the summary to point to.
+WRITES = {"check": "research_checks.csv", "consistency": "consistency.csv", "assay": "assay.csv", "proof": "proof.csv"}
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """Run the day-to-day pass, each step once and in order, by the commands that exist and their own rules, and
+    end with a line for each. Exits 1 when any step did. A step that crashes is reported and the rest still run."""
+    global _running
+    found = checked_workspace()
+    steps = list(NOTE_STEPS)
+    if not args.notes_only and overlap.draft_files(found):
+        steps += DRAFT_STEPS
+    parser = build_parser()
+    results: list[tuple[str, str]] = []
+    _running = found  # The settings were checked, and said, once above.
+    try:
+        for step in steps:
+            if step == "fetch" and args.offline:
+                results.append((step, "skipped (--offline)"))
+                continue
+            print(f"\n== {identity.SLUG} {step}" + (" --all" if args.all and step in ("check", "assay") else ""), flush=True)
+            sys.stderr.flush()
+            try:
+                parsed = parser.parse_args([step] + (["--all"] if args.all and step in ("check", "assay") else []))
+                code = int(parsed.run(parsed))
+            except Exception as problem:  # A crash is reported, and the rest still run.
+                print(f"{step}: {type(problem).__name__}: {problem}", file=sys.stderr)
+                code = 1
+            sys.stdout.flush()
+            sys.stderr.flush()
+            wrote = f"; see {found.data / WRITES[step]}" if step in WRITES and code else ""
+            results.append((step, "ok" if code == 0 else f"failed (exit {code}){wrote}"))
+            if step == "sources" and not sourcedb.note_files(found):
+                results[-1] = (step, "failed: no notes to check")
+                break
+    finally:
+        _running = None
+    width = max(len(step) for step, _ in results)
+    print("\nSummary")
+    for step, said_ in results:
+        print(f"  {step:<{width}}  {said_}")
+    failed = [step for step, said_ in results if said_.startswith("failed")]
+    if any(step in ("check", "assay") for step in failed) and not args.all:
+        print("A failure listed in an earlier run isn't listed again here; --all lists every one.")
+    next_ = workspace_status.next_step(found)
+    if next_:
+        print(f"Next: {next_}")
+    return 1 if failed else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -505,6 +670,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     where = commands.add_parser("where", help="print the workspace in use", description="Print the workspace in use, and what named it.")
     where.set_defaults(run=cmd_where)
+    states = commands.add_parser("status", help="say what's out of date in the workspace and what to run next",
+                                 description="Say what's out of date in the workspace and the command to run next: the "
+                                 "sources the notes cite and how each stands, the index, the last check and assay, and the "
+                                 "tools PDF sources need. Reads and writes nothing of the workspace's.")
+    states.set_defaults(run=lambda args: workspace_status.run(args, checked_workspace()))
 
     init = commands.add_parser("init", help="make a new workspace", description="Make a new workspace in a new or empty folder. "
                                "Given a workspace that's there already, --use points this clone at it and changes nothing in it.")
@@ -513,13 +683,36 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--use", action="store_true", help=f"write {identity.HOME_POINTER} so this clone uses it")
     init.set_defaults(run=cmd_init)
 
+    used = commands.add_parser("use", help="point this clone at a workspace that's already there",
+                               description=f"Point this clone at a workspace that's already there, by writing "
+                               f"{identity.HOME_POINTER}. Nothing in the workspace is changed.")
+    used.add_argument("folder", nargs="?", help="a workspace: a folder holding a workspace.toml")
+    used.add_argument("--example", action="store_true", help="go back to the example that ships with the code")
+    used.set_defaults(run=cmd_use)
+
+    passed = commands.add_parser("run", help="the day-to-day pass: sources, fetch, index, check, consistency, then the draft checks",
+                                 description="Run sources, fetch, index, check and consistency, then assay and proof "
+                                 "when there are drafts: each once, in order, by its own rules, with a line for each at "
+                                 "the end. Exits 1 when any step did.")
+    passed.add_argument("--offline", action="store_true", help="fetch nothing; check what's held")
+    passed.add_argument("--notes-only", action="store_true", help="check the notes only, not the drafts")
+    passed.add_argument("--all", action="store_true", help="have check and assay list every failure, not only new ones")
+    passed.set_defaults(run=cmd_run)
+
     database_command("sources", cmd_sources, "read the notes and record every URL they cite")
     fetch = database_command("fetch", cmd_fetch, "download each cited source once and extract its text", NOTES)
     fetch.add_argument("--retry-failed", action="store_true", help="try again the URLs that failed last time")
     fetch.add_argument("--reread", action="store_true",
                        help="fetch nothing; read the text again from the copy kept of every page, as this version reads a page")
-    database_command("import-text", cmd_import_text, "load page text gathered by hand, for a site that refuses a fetch or a "
-                     "page the fetch reads no text from")
+    gathered = database_command("import-text", cmd_import_text, "load page text gathered by hand, for a site that refuses "
+                                "a fetch or a page the fetch reads no text from")
+    gathered.add_argument("file", nargs="*", metavar="[URL] FILE",
+                          help="a JSON Lines file: one object a line, with \"url\" and \"text\", and optionally \"title\", "
+                          "\"captured_at\" and \"method\"; data/raw/browser_capture.jsonl if left out, and a relative "
+                          "name is looked for in the workspace too. Or an address the notes cite and a page saved from it "
+                          "(.html, .pdf or .txt), read as a fetch of it would be")
+    gathered.add_argument("--title", help="with URL FILE: the page's title, if not the one the file gives")
+    gathered.add_argument("--captured-at", help="with URL FILE: when the page was saved; today if left out")
     local = database_command("import-file", cmd_import_file, "keep a local file, such as a PDF from a data room or an email, "
                              "as the source behind a key, and read its text")
     local.add_argument("path", help="the file; it's copied into the workspace, read, and never run")
