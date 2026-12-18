@@ -202,6 +202,72 @@ class ImportTextFile(Copy):
             self.assertIn(word, out)
 
 
+ANNUAL = "https://example.com/northbridge/annual-2025.html"
+ORDERS = "https://example.com/northbridge/orders.html"
+
+
+class ImportSavedPage(Copy):
+    """`import-text URL FILE` loads a page saved from a browser as the text of an address the notes cite."""
+
+    def setUp(self):
+        super().setUp()
+        run_cli("sources")
+        self.page = self.dir / "orders.html"
+        self.page.write_text("<html><head><title>Order book update</title></head><body><p>The order book stood at "
+                             "$95.4 million, of which $67.5 million falls due within a year.</p></body></html>", encoding="utf-8")
+
+    def text_of(self, url):
+        with contextlib.closing(sourcedb.connect(workspace.find())) as con:
+            return con.execute("SELECT title, text, extractor FROM documents WHERE url=?", (url,)).fetchone()
+
+    def test_a_saved_html_page_is_read_as_a_fetch_would_read_it(self):
+        out, err, code = run_cli("import-text", ORDERS, str(self.page))
+        self.assertEqual(code, 0, err)
+        title, text, how = self.text_of(ORDERS)
+        self.assertEqual(title, "Order book update")
+        self.assertIn("$95.4 million", text)
+        self.assertNotIn("<p>", text)
+        self.assertNotIn(how, sourcedb.EXTRACTORS)  # Gathered by hand, so `fetch --reread` keeps it.
+
+    def test_a_text_file_and_a_title(self):
+        page = self.dir / "annual.txt"
+        page.write_text("Revenue, $ millions 551.1", encoding="utf-8")
+        _, err, code = run_cli("import-text", ANNUAL, str(page), "--title", "Annual Report 2025")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.text_of(ANNUAL)[0], "Annual Report 2025")
+
+    def test_an_address_no_note_cites_is_refused(self):
+        _, err, code = run_cli("import-text", "https://example.com/elsewhere", str(self.page))
+        self.assertEqual(code, 1)
+        self.assertIn("no note cites", err)
+        self.assertIsNone(self.text_of("https://example.com/elsewhere"))
+
+    def test_a_refusal_stays_recorded(self):
+        with mock.patch.object(sourcedb, "http_get", return_value=(403, "text/html", ORDERS, b"", "HTTP 403")):
+            run_cli("fetch")
+        run_cli("import-text", ORDERS, str(self.page), "--captured-at", "2026-12-01")
+        with contextlib.closing(sourcedb.connect(workspace.find())) as con:
+            status, error = con.execute("SELECT http_status, error FROM fetches WHERE url=?", (ORDERS,)).fetchone()
+        self.assertEqual(status, 403)
+        self.assertIn("2026-12-01", error)
+
+    def test_a_file_it_cant_read_says_so(self):
+        page = self.dir / "picture.png"
+        page.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(40))
+        _, err, code = run_cli("import-text", ORDERS, str(page))
+        self.assertEqual(code, 1)
+        self.assertIn("picture.png", err)
+
+    def test_a_missing_file_says_so(self):
+        _, err, code = run_cli("import-text", ORDERS, str(self.dir / "gone.html"))
+        self.assertEqual(code, 1)
+        self.assertIn("gone.html", err)
+
+    def test_title_without_an_address_is_refused(self):
+        _, err, code = run_cli("import-text", str(CAPTURES), "--title", "x")
+        self.assertEqual(code, 2)
+
+
 class ExampleShowsACheck(Copy):
     """The setup guide's screenshot of `check`, made on the example with no network at all."""
 

@@ -18,6 +18,7 @@ text that only an unusual declared encoding reveals. A redirect may lead only to
 import bisect
 import codecs
 import csv
+import dataclasses
 import email
 import email.message
 import email.policy
@@ -37,7 +38,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -1183,6 +1184,36 @@ def import_text(ws: Workspace, con: sqlite3.Connection, path: Path | None = None
         loaded += 1
     con.commit()
     return loaded
+
+
+# How text loaded from a page saved from a browser was gathered, as `import_page` records it.
+SAVED_PAGE = "from a saved file"
+
+
+def import_page(ws: Workspace, con: sqlite3.Connection, url: str, path: Path, title: str = "", captured_at: str = "") -> int:
+    """Load a page saved from a browser (HTML, PDF or text) as the text of an address the notes cite, read as a fetch
+    of it would be read. The file is kept by its hash beside the fetched copies, and the fetch's own record stays true,
+    as `import_text` keeps it. Returns the number of characters read; raises CaptureError, saying why, when the address
+    isn't cited or nothing can be read from the file."""
+    url = clean_url(url)
+    if not con.execute("SELECT 1 FROM sources WHERE url=?", (url,)).fetchone():
+        raise CaptureError(f"no note cites {url}. Write it as the Sources entry writes it, or run `{identity.SLUG} "
+                           "sources` if a note was just changed. Nothing was loaded.")
+    body = path.read_bytes()
+    known = {".htm": ".html", ".html": ".html", ".pdf": ".pdf", ".txt": ".txt", ".md": ".txt"}
+    ext = known.get(path.suffix.lower()) or guess_ext("", body)
+    _, raw_path = save_raw(ws, body, ext)
+    read = extract(ws, raw_path, ext, "", url)
+    if read.text is None or not read.text.strip():
+        raise CaptureError(f"{path}: no text could be read from it ({read.how}). Save the page as HTML, PDF or text. "
+                           "Nothing was loaded.")
+    keep_text(con, url, dataclasses.replace(read, title=title or read.title, how=SAVED_PAGE))
+    fetched = con.execute("SELECT http_status FROM fetches WHERE url=?", (url,)).fetchone()
+    if fetched:
+        con.execute("UPDATE fetches SET error=? WHERE url=?",
+                    (gathered_note(fetched[0], SAVED_PAGE, captured_at or date.today().isoformat()), url))
+    con.commit()
+    return len(read.text)
 
 
 def sync_json(ws: Workspace, con: sqlite3.Connection) -> dict[str, int]:

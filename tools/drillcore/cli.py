@@ -38,6 +38,7 @@ from . import (
     waivers,
     workspace,
 )
+from . import status as workspace_status
 
 
 def plural(count: int, word: str) -> str:
@@ -497,6 +498,17 @@ def cmd_import_file(ws: workspace.Workspace, con: sqlite3.Connection, args: argp
 
 
 def cmd_import_text(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
+    if len(args.file) > 2 or (len(args.file) == 2 and not sourcedb.URL.match(args.file[0])):
+        print(f"Give a JSON Lines file, or an address the notes cite and the page saved from it: "
+              f"`{identity.SLUG} import-text URL FILE`.", file=sys.stderr)
+        return 2
+    if len(args.file) == 2:
+        return import_saved_page(ws, con, args)
+    if args.title or args.captured_at:
+        print("--title and --captured-at go with a saved page, `import-text URL FILE`; a JSON Lines file gives them on "
+              "each line.", file=sys.stderr)
+        return 2
+    args.file = args.file[0] if args.file else None
     tried = [sourcedb.capture_file(ws)]
     if args.file:
         # A name as given, from the starting folder; failing that, from the workspace, as `captures/x.jsonl` is.
@@ -519,6 +531,22 @@ def cmd_import_text(ws: workspace.Workspace, con: sqlite3.Connection, args: argp
     for url in uncited:
         print(f"{sourcedb.shown(url)} was loaded, but no note cites it: check it's written as the Sources entry writes "
               f"it, or run `{identity.SLUG} sources` if a note was just changed.", file=sys.stderr)
+    return 0
+
+
+def import_saved_page(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
+    """Load a page saved from a browser as the text of an address the notes cite."""
+    url, page = args.file[0], Path(args.file[1]).expanduser()
+    if not page.is_file():
+        missing = "is a folder" if page.is_dir() else "doesn't exist"
+        print(f"Nothing to load: {page.resolve()} {missing}.", file=sys.stderr)
+        return 1
+    try:
+        size = sourcedb.import_page(ws, con, url, page, args.title or "", args.captured_at or "")
+    except sourcedb.CaptureError as problem:
+        print(problem, file=sys.stderr)
+        return 1
+    print(f"loaded {size:,} characters from {page.name} as the text of {sourcedb.shown(sourcedb.clean_url(url))}")
     return 0
 
 
@@ -621,6 +649,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     where = commands.add_parser("where", help="print the workspace in use", description="Print the workspace in use, and what named it.")
     where.set_defaults(run=cmd_where)
+    states = commands.add_parser("status", help="say what's out of date in the workspace and what to run next",
+                                 description="Say what's out of date in the workspace and the command to run next: the "
+                                 "sources the notes cite and how each stands, the index, the last check and assay, and the "
+                                 "tools PDF sources need. Reads and writes nothing of the workspace's.")
+    states.set_defaults(run=lambda args: workspace_status.run(args, checked_workspace()))
 
     init = commands.add_parser("init", help="make a new workspace", description="Make a new workspace in a new or empty folder. "
                                "Given a workspace that's there already, --use points this clone at it and changes nothing in it.")
@@ -652,9 +685,13 @@ def build_parser() -> argparse.ArgumentParser:
                        help="fetch nothing; read the text again from the copy kept of every page, as this version reads a page")
     gathered = database_command("import-text", cmd_import_text, "load page text gathered by hand, for a site that refuses "
                                 "a fetch or a page the fetch reads no text from")
-    gathered.add_argument("file", nargs="?", help="a JSON Lines file: one object a line, with \"url\" and \"text\", and "
-                          "optionally \"title\", \"captured_at\" and \"method\"; data/raw/browser_capture.jsonl if "
-                          "left out. A relative name is looked for in the workspace too")
+    gathered.add_argument("file", nargs="*", metavar="[URL] FILE",
+                          help="a JSON Lines file: one object a line, with \"url\" and \"text\", and optionally \"title\", "
+                          "\"captured_at\" and \"method\"; data/raw/browser_capture.jsonl if left out, and a relative "
+                          "name is looked for in the workspace too. Or an address the notes cite and a page saved from it "
+                          "(.html, .pdf or .txt), read as a fetch of it would be")
+    gathered.add_argument("--title", help="with URL FILE: the page's title, if not the one the file gives")
+    gathered.add_argument("--captured-at", help="with URL FILE: when the page was saved; today if left out")
     local = database_command("import-file", cmd_import_file, "keep a local file, such as a PDF from a data room or an email, "
                              "as the source behind a key, and read its text")
     local.add_argument("path", help="the file; it's copied into the workspace, read, and never run")

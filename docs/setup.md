@@ -121,7 +121,7 @@ drillcore search 551.1 # look for a figure across everything fetched
 
 ![sources, import-text, index and search on the example workspace](screenshots/gather.png)
 
-`fetch` identifies itself by a declared client name, waits between requests to one host, and fetches each address only once. A site that refuses an automated client is recorded as refusing; Drillcore doesn't disguise itself or try another way round. For those pages, save the text yourself and load it with `import-text`. It reads a JSON Lines file, one JSON object a line, with `url` and `text`, and optionally `title`, `captured_at` and `method`: the file you name, as `drillcore import-text pages.jsonl`, or `data/raw/browser_capture.jsonl` when you name none. A line that can't be read is named by its number, and then nothing is loaded:
+`fetch` identifies itself by a declared client name, waits between requests to one host, and fetches each address only once. A site that refuses an automated client is recorded as refusing; Drillcore doesn't disguise itself or try another way round. For those pages, open the page in your browser, save it (as HTML, PDF or text), and load it as the text of the address the notes cite: `drillcore import-text https://example.com/northbridge/orders.html orders.html`. It's read as a fetch of that address would be read; `--title` and `--captured-at` say what the file doesn't. To load many pages at once, `import-text` also reads a JSON Lines file, one JSON object a line, with `url` and `text`, and optionally `title`, `captured_at` and `method`: the file you name, as `drillcore import-text pages.jsonl`, or `data/raw/browser_capture.jsonl` when you name none. A line that can't be read is named by its number, and then nothing is loaded:
 
 ```json
 {"url": "https://example.com/northbridge/orders.html", "title": "Order book update", "text": "The order book stood at $95.4 million ...", "captured_at": "2026-11-10", "method": "by hand"}
@@ -255,7 +255,8 @@ A source with no public address, such as a PDF from a data room or an email, can
 A typical pass after editing notes:
 
 ```bash
-drillcore run
+drillcore status   # what's out of date, and what to run next
+drillcore run      # the whole pass
 ```
 
 `run` does `sources`, `fetch`, `index`, `check` and `consistency`, then `assay` and `proof` when there are drafts, each once and in order by its own rules, and ends with a line for each step, naming the report to read for one that failed. It exits 1 when any step did, and a step that crashes is reported while the rest still run. `--offline` fetches nothing, `--notes-only` leaves out the draft checks, and `--all` has `check` and `assay` list every failure, not only the ones new since the last run.
