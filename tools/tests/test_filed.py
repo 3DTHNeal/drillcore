@@ -160,12 +160,15 @@ class Filed(unittest.TestCase):
         # Each of these rounds a value the facts as filed give, but isn't that working's figure: it fails as before.
         for sentence, written in (("Larkspur's return on equity was -84.2% in 2025.\n", "84.2%"),  # another column's
                                   ("Larkspur's operating margin was -84.2% in 2019.\n", "84.2%"),  # another year
-                                  ("Larkspur's revenue growth was 11.1% in 2025.\n", "11.1%")):  # the working is +11.3%
+                                  ("Larkspur's revenue growth was -11.1% in 2025.\n", "11.1%")):  # the working is +11.3%
             with self.subTest(sentence=sentence):
                 found = [f for f in self.draft(sentence) if f[1] == written]
                 self.assertIn(judge.FAIL, {verdict for verdict, _, _ in found}, sentence)
-        found = [f for f in self.draft("Larkspur's revenue growth was +11.1% in 2025.\n") if f[1] == "11.1%"]
-        self.assertEqual({verdict for verdict, _, _ in found}, {judge.WARN})
+        for sentence in ("Larkspur's revenue growth was +11.1% in 2025.\n", "Larkspur's revenue growth was 11.1% in 2025.\n"):
+            with self.subTest(sentence=sentence):
+                # Prose seldom writes a "+": an unsigned figure is the working's positive one.
+                found = [f for f in self.draft(sentence) if f[1] == "11.1%"]
+                self.assertEqual({verdict for verdict, _, _ in found}, {judge.WARN})
 
     def test_the_same_figure_about_something_else_is_not_warned_of(self):
         # The working is about Larkspur: a sentence that names only the measure, for another company, isn't its copy.

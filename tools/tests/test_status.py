@@ -227,7 +227,8 @@ class Status(unittest.TestCase):
         # With nothing failed, it's what's next.
         with mock.patch("drillcore.status.last_check", return_value=("2026-12-18T00:00:00Z", {"failed": 0}, {})):
             _, next_ = self.status()
-        self.assertIn("read_json", next_)
+        # Left unread is often meant: it's said beside the sources, and isn't a step to take.
+        self.assertNotIn("read_json", next_)
         self.assertNotIn("import-text", next_)
 
     def test_failures_to_review_come_before_a_source_with_no_text(self):
@@ -249,6 +250,38 @@ class Status(unittest.TestCase):
         run_cli("check")
         out, _ = self.status()
         self.assertIn("not judged across every check", out)
+
+    def test_an_empty_text_isnt_text(self):
+        run_cli("sources")
+        run_cli("import-text", str(CAPTURES))
+        import sqlite3
+        with contextlib.closing(sqlite3.connect(self.ws / "data" / identity.DATABASE)) as con:
+            con.execute("UPDATE documents SET text='', text_chars=0 WHERE url LIKE '%orders.html'")
+            con.commit()
+        out, _ = self.status()
+        self.assertIn("1 with text", out)
+
+    def test_a_json_source_left_unread_doesnt_hold_up_next(self):
+        shutil.rmtree(self.ws / "drafts")
+        run_cli("sources")
+        def answer(url):
+            if url.endswith("orders.html"):
+                return 200, "application/json", url, b'{"orders": 95.4}', None
+            return 200, "text/html", url, b"<html><body><p>Revenue 551.1 and 572.5 and 41.2% and 44.9%</p></body></html>", None
+        with mock.patch.object(sourcedb, "http_get", side_effect=answer):
+            run_cli("fetch")
+        with mock.patch("drillcore.status.last_check", return_value=("2026-12-18T00:00:00Z", {"failed": 0}, {})):
+            out, next_ = self.status()
+        self.assertIn("read_json", out)
+        self.assertNotIn("read_json", next_)
+
+    def test_a_draft_proof_never_read_is_next(self):
+        run_cli("sources")
+        run_cli("import-text", str(CAPTURES))
+        with mock.patch("drillcore.status.last_check", return_value=("2026-12-18T00:00:00Z", {"failed": 0}, {})):
+            run_cli("assay")
+            _, next_ = self.status()
+        self.assertIn(f"{identity.SLUG} proof", next_)
 
     def test_no_notes_says_where_to_put_them(self):
         shutil.rmtree(self.ws / "research")

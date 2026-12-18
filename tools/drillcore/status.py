@@ -71,7 +71,7 @@ def cited_now(ws: Workspace) -> set[tuple[str, str | None, str]]:
 def source_states(con: sqlite3.Connection, listed: frozenset[str] = frozenset()) -> dict[str, list[tuple[str, str]]]:
     """Each cited address, with the key that cites it, by how it stands. `listed` are the addresses `[sources] read_json`
     lists: a JSON copy of one of those that has no text can't be read, which listing it again won't change."""
-    texts = {url for (url,) in rows(con, "documents", "SELECT url FROM documents")}
+    texts = {url for (url,) in rows(con, "documents", "SELECT url FROM documents WHERE text_chars > 0")}
     fetched = {url: (status, error or "", size or 0, (kind or "").lower(), raw or "") for url, status, error, size, kind, raw in
                rows(con, "fetches", "SELECT url, http_status, error, bytes, content_type, raw_path FROM fetches")}
     local = {address for (address,) in rows(con, "local_files", "SELECT address FROM local_files")}
@@ -130,6 +130,10 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
     stale_sources = bool(notes) and not cited_now(ws) <= recorded
     states = source_states(con, frozenset(sourcedb.json_addresses(ws)))
     listed = ", ".join(f"{len(states[state])} {state}" for state in ORDER if states[state]) or "none cited"
+    if states[JSON_UNREAD]:
+        # Left unread on purpose, as a data service's address usually is, it's no step to take.
+        listed += (f" (list a JSON address under [sources] read_json in {ws.config_path.name}, then `{identity.SLUG} fetch`, "
+                   "only if the notes take figures from that very file)")
     said.lines.append(("sources", listed + ("; the notes cite addresses `sources` hasn't recorded" if stale_sources else "")))
     if stale_sources:
         said.need("sources", "since the notes cite new addresses")
@@ -171,16 +175,14 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
             said.need("assay", "to judge the drafts against the notes")
         proofed = ws.data / "proof.csv"
         said.lines.append(("proof", f"last written {stamp(proofed)}" if proofed.is_file() else "never run"))
+        if not proofed.is_file() or any(stamp(draft) > stamp(proofed) for draft in drafts):
+            said.need("proof", "to proof the drafts' citations, references and cross-references")
     if states[TO_IMPORT]:
         url, key = states[TO_IMPORT][0]
         said.need(f"import-file PATH --key {key or 'KEY'}",
                   f"with PATH the file {url} names ({len(states[TO_IMPORT])} to import)")
     if check and check[1].get("failed"):
         said.need("review", "to step through what `check` failed beside its source")
-    if states[JSON_UNREAD]:
-        url = states[JSON_UNREAD][0][0]
-        said.need("fetch", f"after listing {url} under [sources] read_json in {ws.config_path.name}, if the notes take "
-                  f"figures from that very file ({len(states[JSON_UNREAD])} JSON not read)")
     if states[PDF_UNREAD]:
         said.need("fetch --reread", ("to read the " if shutil.which("pdftotext") else "after installing pdftotext, to read the ")
                   + f"{len(states[PDF_UNREAD])} PDF stored; one that still has none is a scan: load its text with "

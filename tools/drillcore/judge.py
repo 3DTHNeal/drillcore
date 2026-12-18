@@ -1808,7 +1808,8 @@ def _as_filed(body: str, claim: assay_numbers.Quantity, sentence: str, bank: Fac
         stated_in = " ".join([row.text, row.heading, *row.header]).lower()
         scales = [scale for scale in SCALES if not scale or scale.strip() in stated_in]
         for found in found_here:
-            if _sign(found.stated.strip()) != written or not words & _measured_by(row, found.stated):
+            # Prose seldom writes a "+", so an unsigned figure is the working's positive one.
+            if _sign(found.stated.strip()) not in (written, "+" if not written else "") or not words & _measured_by(row, found.stated):
                 continue
             gives = found.gives.lstrip("+")
             if any(assay_numbers.holds(given := assay_numbers.evidence(gives + scale, policy=NOTES_POLICY), claim,

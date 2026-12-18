@@ -327,6 +327,7 @@ class SharesInWords(Checked):
         self.assertIn("by hand", found["Half of"][1])
         self.assertEqual(found["A third of"][0], "share_in_words")
         self.assertEqual(found["doubled"][0], "not_in_source")
+        self.assertNotIn("multiple half of", found["Half of"][1])  # Said as the note writes it.
 
 
 class Numbers(Checked):

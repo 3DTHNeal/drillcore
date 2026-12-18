@@ -668,7 +668,7 @@ def numbers(lines: list[NoteLine], sources: Sources, units: dict[tuple[str, int]
                 continue
             if finding.kind == "multiple" and finding.value in SHARE_WORDS:
                 yield Result("numbers", line.note, line.line_no, "share_in_words", line.keys, finding.text,
-                             f"{finding.kind} {finding.value}: a share in words, not in the cited source in those words. A "
+                             f"{finding.text!r} is a share in words, not in the cited source in those words. A "
                              "source usually gives a share as a figure (49.6%, 1,204 of 2,410), which this can't tie to "
                              f"the words: check it by hand{blind}", line.text)
                 continue
