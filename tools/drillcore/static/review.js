@@ -447,7 +447,7 @@
         i = j;
         continue;
       }
-      if (/^#{1,6}\s/.test(raw.trim())) inSources = /^#+\s*(Sources|Gaps and cautions)/i.test(raw.trim());
+      if (/^#{1,6}\s/.test(raw.trim())) inSources = /^#+\s*(?:(?:\d+(?:\.\d+)*\.?\s+)?(?:Sources|References|Bibliography|Works cited)\b|Gaps and cautions)/i.test(raw.trim());
       out.push(renderLine(note.file, raw, i + 1, inSources));
       i += 1;
     }

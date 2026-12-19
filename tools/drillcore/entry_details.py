@@ -48,9 +48,47 @@ CONNECTORS = re.compile(r"^(?:and|&)\s+", re.I)
 STOPWORDS = frozenset({"a", "an", "the", "of", "in", "on", "for", "to", "and", "or", "with", "at", "by", "from", "as", "is",
                        "are", "its", "their", "how", "why", "what", "that", "this", "vs", "versus", "into", "over", "under",
                        "about"})
-PLACEHOLDER = re.compile(r"just a moment|enable javascript|checking your browser|captcha|access denied|are you a robot|"
-                         r"cookies to continue|verify you are human", re.I)
+# What a placeholder page says, a bot check or a request for JavaScript or cookies, read in a short page's text for a
+# warning that the stored text may not be the work. A page of work may well say "captcha" or "access denied", so this
+# only warns: `challenge` alone says a page is a bot check sent in its place.
+PLACEHOLDER = re.compile(r"just a moment|enable javascript|javascript is (?:disabled|required)|checking your browser|captcha|"
+                         r"access denied|are you a robot|cookies to continue|verify(?:ing)? (?:that )?you are (?:a )?human|"
+                         r"client challenge|attention required|ddos protection by|pardon our interruption", re.I)
 PLACEHOLDER_CHARS = 2000
+# The words a bot check, a challenge a site sends a client it doesn't trust in the page's place, opens with: the
+# well-known titles and first lines of those pages, never a word ("captcha", "access denied", "enable JavaScript") a
+# page of work may say in passing.
+CHALLENGE = (r"(?:just a moment|checking (?:your browser|if the site connection is secure)|client challenge|"
+             r"attention required|verify(?:ing)? (?:that )?you are (?:a )?human|are you a robot|pardon our interruption|"
+             r"ddos protection by)")
+# A title that is a challenge's and nothing else, but for the site's name after a bar: "Just a moment...",
+# "Attention Required! | Cloudflare", not "Just a moment of history".
+CHALLENGE_TITLE = re.compile(rf"\s*{CHALLENGE}[\s.!?…:]*(?:[|\-–—]\s*[^|]*)?", re.I)
+# "Request Access" is a bot check's title only alone or after a site's name and a double colon, as "Federal Register ::
+# Request Access", and only on a very short page (`CHALLENGE_CHARS`): a page of work may be called "Request Access |
+# Example Journal" or open with the words.
+REQUEST_ACCESS = re.compile(r"\s*(?:[^|:]+\s::\s*)?request access\s*", re.I)
+CHALLENGE_TEXT = re.compile(rf"\s*{CHALLENGE}\b", re.I)
+# How short a page that opens with a challenge's words must be to be one.
+CHALLENGE_CHARS = 500
+
+
+def placeholder(text: str, title: str = "") -> bool:
+    """Whether a page's text, with its title, may be a placeholder a site sent in the page's place (`PLACEHOLDER`): a
+    short page that speaks of checking for bots, or needs JavaScript or cookies. It's a reason to warn, not to drop."""
+    return len(text) < PLACEHOLDER_CHARS and bool(PLACEHOLDER.search(f"{title}\n{text}"))
+
+
+def challenge(text: str, title: str = "") -> bool:
+    """Whether a page is a bot check a site sent in its place: a short page whose title is a challenge's, or a very short
+    one that opens with a challenge's words (`CHALLENGE`). A page that only mentions a captcha is a page."""
+    if len(text) >= PLACEHOLDER_CHARS:
+        return False
+    very_short = len(text) < CHALLENGE_CHARS
+    return (bool(CHALLENGE_TITLE.fullmatch(title)) or (very_short and bool(REQUEST_ACCESS.fullmatch(title)))
+            or (very_short and bool(CHALLENGE_TEXT.match(text))))
+
+
 QUOTED = re.compile(r"[\"“](?P<quoted>[^\"“”]+)[\"”]")
 STARRED = re.compile(r"(?<!\*)\*(?!\*)(?P<starred>[^*]+?)\*(?!\*)")
 
@@ -340,7 +378,7 @@ def title_absent(title: str, text: str) -> bool:
 def judge(author: str, year: str, title: str, text: str) -> list[Finding]:
     """What of an entry's author, year and title the source's text doesn't bear out. A part the entry doesn't give,
     or gives as "", isn't judged."""
-    if len(text) < PLACEHOLDER_CHARS and PLACEHOLDER.search(text):
+    if placeholder(text):
         return [Finding(WARN, "source", "", "the stored text reads as a placeholder (a bot check or a page asking for "
                         "JavaScript), not the work: gather the page's text by hand, or fetch it again")]
     hay = " " + " ".join(words(text)) + " "

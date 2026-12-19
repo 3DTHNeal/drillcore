@@ -7,11 +7,18 @@ may also cite the keys of the one note its workspace says it borrows from, under
 the same key itself, and a line can name another note's list outright: `(file 04 sources S41, S44)` cites S41 and S44
 from the note whose file name starts with 04.
 
-Not every capital letter and number is a key: "Q3" is a quarter, "R18" a filing's note page and "F370" a printer. A
-word counts as a key only when its letters are those of a key the note can use, from its own Sources list or the one it
-borrows from, or are "S", the letter the usual `- **S1.**` uses. A note with no Sources list to use can only be citing
-another note's keys, so for it the letters of every key the workspace's notes define count. `sourcedb.key_families`
-gives these, and every other check reads a line's keys the same way (`sourcedb.cited_keys`).
+Not every capital letter and number is a key: "Q3" is a quarter, "R18" a filing's note page, "F370" a printer and "R1a"
+a label. A word counts as a key only when its letters are those of a key the note can use, from its own Sources list or
+the one it borrows from, or are "S", the letter the usual `- **S1.**` uses. A note with no Sources list to use can only
+be citing another note's keys, so for it a word counts only when a Sources list in the workspace defines that very key,
+or, where the notes cite by keys at all, when it's in S: a label in a note that cites by links fails nothing.
+`sourcedb.key_families` gives these, and every other check reads a line's keys the same way (`sourcedb.cited_keys`). A
+line written `- **S1.** ...` is a Sources entry under a Sources heading (numbered or not, or called References,
+Bibliography or Works cited), or elsewhere when it writes its address bare (`sourcedb.source_entries`): "- **F1.** The
+first rule" is a labelled point, not an entry with no address, and "- R1a. ..., per https://..." gives R1a its address
+but makes no other R a key. Where no note has a Sources list, a key in brackets of its own, "(S1)", still reads as one,
+and fails. An address a line writes outside any entry is reported only where a line with a figure or a quotation cites
+it (`sourcedb.claimed_addresses`).
 
 `drillcore citations` reports every problem here. `drillcore check` reports the same, but holds a source that hasn't
 been fetched, or whose fetch failed, was refused or gave no text, as not judged rather than failed: there, a citation
@@ -40,6 +47,9 @@ from . import entry_details, identity, references, sourcedb, waivers
 from .workspace import Workspace
 
 Severity = Literal["error", "warning"]
+# How a line cites a source, said where nothing was judged for want of one.
+FORMAT = ("a key, as (S1), with an entry `- **S1.** Title. https://...` under a Sources heading, or a link to the page, as "
+          "[title](https://...)")
 # Another note's list, named outright: "file 04 sources S41, S44" or "file 04 source S41".
 ELSEWHERE = re.compile(r"\bfile (\d{2}) sources? ((?:[A-Z]{1,2}\d{1,3}[a-z]?(?:,\s*|\s+and\s+)?)+)")
 
@@ -70,12 +80,14 @@ class Citation:
 
 def entries(path: Path) -> list[tuple[int, str]]:
     """A note's Sources entries, as (line number, key): each line written `- **S1.** ...`."""
-    found: list[tuple[int, str]] = []
-    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        listed = sourcedb.KEY_LINE.match(line)
-        if listed:
-            found.append((line_no, listed.group(1)))
-    return found
+    return sourcedb.source_entries(path.read_text(encoding="utf-8"))
+
+
+def unlisted(key: str) -> str:
+    """What `citations` says of a key written in brackets where no Sources list defines it (`sourcedb.bracketed_keys`)."""
+    return (f"{key} is written in brackets, as a citation is, but no Sources list defines it, so it cites nothing, on "
+            f"this line or another. If it cites a source, give it an entry under a Sources heading, as `## Sources` then "
+            f"`- **{key}.** Title. https://...`, or cite the page with a link; if it's a label, it needs nothing.")
 
 
 def json_advice(ws: Workspace, url: str) -> str:
@@ -92,6 +104,9 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
     """What stands between a cited URL and its text, as (severity, kind, message), or None when its text is stored,
     whether fetched or gathered by hand."""
     if con.execute("SELECT 1 FROM documents WHERE url=? AND text_chars > 0", (url,)).fetchone():
+        if sourcedb.stored_bot_checks(con, url):
+            said = sourcedb.stale_said([url])
+            return "warning", "no_text", f"{said[0].upper()}{said[1:]}."
         return None
     fetched = con.execute("SELECT http_status, error, raw_path FROM fetches WHERE url=?", (url,)).fetchone()
     is_json = bool(fetched and fetched[2] and fetched[2].endswith(".json"))
@@ -104,6 +119,9 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
     if fetched is None:
         return "error", "not_fetched", f"{url} hasn't been fetched. Run `{identity.SLUG} fetch`."
     status, error, _ = fetched
+    if sourcedb.blocked(error):
+        return ("error", "fetch_refused", f"{url} {error}. That's a refusal: it's recorded and nothing is tried in its "
+                f"place. Open the page in a browser, save it, and run `{identity.SLUG} import-text {url} PAGE`.")
     if status == 200 and not error:
         if is_json:
             return "warning", "no_text", f"{url} was fetched, and is JSON. {json_advice(ws, url)}"
@@ -251,7 +269,7 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                     found.append(Citation(name, line_no, key, "resolves", f"{len(addresses[name][key])} address(es)", row))
                 elif key in usable:
                     found.append(Citation(name, line_no, key, "no_url", "the Sources list names it without an address", row))
-                elif sourcedb.key_letters(key) in families[name]:
+                elif sourcedb.reads_as_key(key, families[name]):
                     found.append(Citation(name, line_no, key, "no_entry", "no Sources list this note can use names it", row))
                     elsewhere_too = sorted(other for other in defined if other != name and key in defined[other])
                     hint = (f" {', '.join(elsewhere_too)} defines it; if this note means that one, say so under [notes.borrows]."
@@ -260,7 +278,20 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                 else:
                     continue
                 cited[name].add(key)
+            # A link, or an address written bare, cites the page it names, as a key does.
+            for _, _, url in dict.fromkeys(sourcedb.address_spans(row)):
+                if url in addresses[name]:
+                    found.append(Citation(name, line_no, url, "resolves", "a link to the page", row))
+        if sourcedb.USUAL_LETTERS not in families[name]:
+            # No note cites by keys, so "(S2)" is no key: a citation of a list that isn't there, or a label, as "(S2, a
+            # side test)". Once a note for each, rather than on every line that writes it.
+            body = dict(sourcedb.note_body(path))
+            text = "\n".join(body.get(number, "") for number in range(1, max(body, default=0) + 1))
+            for key, line_no in sourcedb.bracketed_keys(text).items():
+                if not sourcedb.reads_as_key(key, families[name]):
+                    add(name, line_no, "warning", "unlisted_key", unlisted(key), key)
 
+    claimed = sourcedb.claimed_addresses(ws, con)
     for path in paths:
         name = path.name
         with_url = {(key, line) for key, line in con.execute(
@@ -280,8 +311,11 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                     key in cited[other] and key not in defined[other] for other in borrowers):
                 add(name, line, "warning", "unused", f"Nothing cites {key}.", key)
 
-        given = con.execute("SELECT url, line_no, source_key, origin FROM sources WHERE note_file=? AND origin IN ('cited', 'r_page')"
-                            " AND source_key IS NOT NULL ORDER BY id", (name,)).fetchall()
+        # An address a line writes outside any entry stands for itself, as its own key (`sourcedb.keys_by_note`), and
+        # matters only where a line with a figure or a quotation cites it: further reading that's gone fails nothing.
+        given = [(url, line, key or url, origin) for url, line, key, origin in con.execute(
+            "SELECT url, line_no, source_key, origin FROM sources WHERE note_file=? AND origin IN ('cited', 'r_page')"
+            " AND (source_key IS NOT NULL OR origin='cited') ORDER BY id", (name,)) if key is not None or url in claimed]
         problems = {url: url_problem(ws, con, url) for url, *_ in given}
         for url, line, key, _ in given:
             problem = problems[url]

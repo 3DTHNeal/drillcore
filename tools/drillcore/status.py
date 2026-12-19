@@ -17,15 +17,17 @@ from typing import Any
 
 from assay import seal as assay_seal
 
-from . import identity, overlap, record, sourcedb
+from . import citations, identity, overlap, record, research, sourcedb
 from .workspace import Workspace
 
 # How a cited address stands, in the order `status` lists them.
-WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, FAILED, NO_TEXT = (
-    "with text", "not fetched", "made up", "refused", "failed", "fetched, no text read")
+WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, BLOCKED, FAILED, NO_TEXT = (
+    "with text", "not fetched", "made up", "refused", "blocked by a bot check", "failed", "fetched, no text read")
 JSON_UNREAD, PDF_UNREAD = "JSON not listed under read_json", "PDF with no text read"
 TO_IMPORT, IMPORTED = "file to import", "imported file"
-ORDER = (WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, FAILED, NO_TEXT, JSON_UNREAD, PDF_UNREAD, TO_IMPORT, IMPORTED)
+# What `check` leaves not judged while a cited source's text is missing: that's the step then, not how to cite.
+WAITING = ("source_text_unavailable", "input_not_judged")
+ORDER = (WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, BLOCKED, FAILED, NO_TEXT, JSON_UNREAD, PDF_UNREAD, TO_IMPORT, IMPORTED)
 
 
 @dataclass
@@ -37,6 +39,10 @@ class Report:
     def need(self, command: str, why: str) -> None:
         """Make `command` the next one, unless something more pressing already is."""
         self.next_ = self.next_ or f"`{identity.SLUG} {command}`, {why}"
+
+    def advise(self, what: str) -> None:
+        """Make `what`, something to do in the notes, the next step, unless something more pressing already is."""
+        self.next_ = self.next_ or what
 
 
 def plural(count: int, word: str) -> str:
@@ -86,6 +92,7 @@ def source_states(con: sqlite3.Connection, listed: frozenset[str] = frozenset())
                  NOT_FETCHED if url not in fetched else
                  MADE_UP if error.startswith(sourcedb.RESERVED_SAID) else
                  REFUSED if status in sourcedb.REFUSED else
+                 BLOCKED if sourcedb.blocked(error) else
                  (JSON_UNREAD if raw.endswith(".json") and url not in listed else
                   PDF_UNREAD if raw.endswith(".pdf") else NO_TEXT)
                  if status == 200 and size else FAILED)
@@ -134,12 +141,22 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
         # Left unread on purpose, as a data service's address usually is, it's no step to take.
         listed += (f" (list a JSON address under [sources] read_json in {ws.config_path.name}, then `{identity.SLUG} fetch`, "
                    "only if the notes take figures from that very file)")
+    # A bot check an older version stored as a page's text: only `fetch --reread` records it as the refusal it is.
+    stale_checks = sourcedb.stored_bot_checks(con) if table(con, "documents") and table(con, "fetches") else []
+    if stale_checks:
+        listed += (f"; {len(stale_checks)} stored as text that reads as a bot check, not the page, by a version before "
+                   "this one held a page to that test")
     said.lines.append(("sources", listed + ("; the notes cite addresses `sources` hasn't recorded" if stale_sources else "")))
     if stale_sources:
         said.need("sources", "since the notes cite new addresses")
     if states[NOT_FETCHED]:
         said.need("fetch", f"to fetch the {len(states[NOT_FETCHED])} not fetched")
-    gather = states[MADE_UP] + states[REFUSED] + states[NO_TEXT]
+    if stale_checks:
+        said.need("fetch --reread", f"to record the {plural(len(stale_checks), 'page')} stored as text that "
+                  f"read{'s' if len(stale_checks) == 1 else ''} as a bot check, such as {stale_checks[0]}, as refused, "
+                  "so nothing is judged against it; then save each from your browser and load it with "
+                  f"`{identity.SLUG} import-text URL PAGE`")
+    gather = states[MADE_UP] + states[REFUSED] + states[BLOCKED] + states[NO_TEXT]
     if not states[WITH_TEXT] and (gather or states[FAILED]):
         load(said, states)
     if table(con, "index_state"):
@@ -181,8 +198,16 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
         url, key = states[TO_IMPORT][0]
         said.need(f"import-file PATH --key {key or 'KEY'}",
                   f"with PATH the file {url} names ({len(states[TO_IMPORT])} to import)")
+    if check and not check[1].get("judged") and check[1].get("not judged: no_source_key") and not any(
+            check[1].get(f"not judged: {waiting}") for waiting in WAITING):
+        # Nothing to step through beside a source, and lines that cite none: what's missing is a citation, so that's
+        # the step. Notes with nothing to judge, as prose alone, need none, as `check` says.
+        said.advise(f"nothing in the notes was judged against a source when `check` last ran. Cite the source of each "
+                    f"line with a figure or a quotation, with {citations.FORMAT}; then run `{identity.SLUG} check`")
     if check and check[1].get("failed"):
-        said.need("review", "to step through what `check` failed beside its source")
+        code = check[1].get(research.CODE_FAILED, 0)
+        said.need("review", "to step through what `check` failed beside its source" + (
+            f"; {plural(code, 'figure')} failed against a code repository's page alone: {research.OWN_ADVICE}" if code else ""))
     if states[PDF_UNREAD]:
         said.need("fetch --reread", ("to read the " if shutil.which("pdftotext") else "after installing pdftotext, to read the ")
                   + f"{len(states[PDF_UNREAD])} PDF stored; one that still has none is a scan: load its text with "
@@ -196,7 +221,7 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
 
 def load(said: Report, states: dict[str, list[tuple[str, str]]]) -> None:
     """Say how to get text for the first cited source with none: try a failed fetch again, or load a saved page."""
-    gather = states[MADE_UP] + states[REFUSED] + states[NO_TEXT]
+    gather = states[MADE_UP] + states[REFUSED] + states[BLOCKED] + states[NO_TEXT]
     others = len(gather) + len(states[FAILED]) - 1
     more = f"; {others} more have no text" if others > 0 else ""
     if gather:
