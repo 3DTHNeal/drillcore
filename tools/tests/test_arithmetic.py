@@ -509,3 +509,44 @@ class Rules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GluedOperators(unittest.TestCase):
+    """A sum read whole when an operator touches a bracket, or a times or minus sign touches its figures: the working
+    is read from its first figure, never from the middle. A range, a date and a ratio of words stay unread."""
+
+    WHOLE = (
+        ("9 × 84 / (21 × 11) = 3.27", "9 × 84 / ( 21 × 11 ) = 3.27"),
+        ("9×84 / (21×11) = 3.27", "9 × 84 / ( 21 × 11 ) = 3.27"),
+        ("9×84/(21×11) = 3.27", "9 × 84 / ( 21 × 11 ) = 3.27"),
+        ("(3 − 1)/(5 − 1) × 0.40 = 0.20", "( 3 − 1 ) / ( 5 − 1 ) × 0.40 = 0.20"),
+        ("(3−1)/(5−1)×0.40 = 0.20", "( 3 − 1 ) / ( 5 − 1 ) × 0.40 = 0.20"),
+        ("(3 - 1)/(5 - 1) * 0.40 = 0.20", "( 3 - 1 ) / ( 5 - 1 ) * 0.40 = 0.20"),
+        ("0.40×(3 − 1)/(5 − 1) = 0.20", "0.40 × ( 3 − 1 ) / ( 5 − 1 ) = 0.20"),
+        ("12 ÷ (2 + 4) = 2", "12 ÷ ( 2 + 4 ) = 2"),
+        ("12÷(2 + 4) = 2", "12 ÷ ( 2 + 4 ) = 2"),
+    )
+
+    def test_a_sum_with_a_leading_factor_or_bracket_is_read_whole_and_holds(self):
+        for line, read in self.WHOLE:
+            with self.subTest(line=line):
+                found = arithmetic.equations(line)
+                self.assertEqual([equation.text for equation in found], [read])
+                self.assertTrue(arithmetic.recompute(found[0])[0], arithmetic.recompute(found[0])[1])
+
+    def test_a_wrong_sum_written_so_still_fails(self):
+        for line in ("9×84/(21×11) = 3.72", "(3 − 1)/(5 − 1) × 0.40 = 0.25"):
+            with self.subTest(line=line):
+                found = arithmetic.equations(line)
+                self.assertEqual(len(found), 1)
+                self.assertFalse(arithmetic.recompute(found[0])[0])
+
+    def test_what_stays_unread(self):
+        kinds = lambda text: [(token.kind, token.text) for token in arithmetic.lex(text)]
+        for text, op in (("2013-2015", "-"), ("2026-07-28", "-"), ("R&D/revenue", "/"), ("3/4/2025", "/"),
+                         ("2013–2015", "–"), ("1+1", "+")):
+            with self.subTest(text=text):
+                self.assertNotIn(("op", op), kinds(text))
+        # A multiple stays a multiple: "2.5×" before a word or a closing bracket.
+        self.assertEqual(kinds("(2.5×)"), [("(", "("), ("num", "2.5×"), (")", ")")])
+        self.assertEqual(arithmetic.equations("the range 2013-2015 = 3"), [])

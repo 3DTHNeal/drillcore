@@ -43,7 +43,7 @@ NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
 AMOUNT = re.compile(
     r"(?P<sign>[+\-−])?(?P<currency>US\$|HK\$|\$|€|£|(?:USD|EUR|JPY|RMB|CHF|GBP)\s?)?"
     r"(?P<digits>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
-    r"(?:\s?(?P<word>thousand|million|billion|trillion|bn)\b|(?P<letter>[kMB])\b)?(?P<percent>%)?(?P<times>x\b|×(?!\s))?")
+    r"(?:\s?(?P<word>thousand|million|billion|trillion|bn)\b|(?P<letter>[kMB])\b)?(?P<percent>%)?(?P<times>x\b|×(?![\s\d(.{]))?")
 SCALE = {"thousand": 3, "k": 3, "million": 6, "M": 6, "billion": 9, "bn": 9, "B": 9, "trillion": 12}
 Interval = tuple[Fraction, Fraction, Fraction]  # the value as written, and the lowest and highest the rounding allows
 DIVIDES_BY_ZERO = "it divides by a figure that could be zero"
@@ -391,6 +391,26 @@ REFERENCE = re.compile(r"\{(?P<name>[^{}\n]{1,120})\}")
 # Operators in running text stand between spaces, so a range (2013-2015), a date (2026-07-28) or a ratio of words
 # (R&D/revenue) isn't one. A power is the exception: nothing else in running text writes ^.
 OPERATOR = re.compile(r"(?<=\s)(?:[+\-−–*/÷×]|x)(?=\s)")
+# An operator may touch what it joins where nothing else would be read there: a bracket, as in (3 − 1)/(5 − 1) or
+# 0.40×(3 − 1), or, for a times, divide or minus sign, the figures themselves, as in 9×84 or 3−1. A range or a date
+# writes a hyphen, a dash or a slash between figures, never these, and a ratio of words (R&D/revenue) touches no figure.
+GLUED_OPERATORS = "+-−–*/÷×"
+GLUED_BETWEEN_FIGURES = "*÷×−"
+
+
+def glued_operator(text: str, at: int) -> bool:
+    """Whether the character at `at` is an operator touching what it joins (`GLUED_OPERATORS`)."""
+    char = text[at]
+    if char not in GLUED_OPERATORS:
+        return False
+    before = text[at - 1] if at else " "
+    after = text[at + 1] if at + 1 < len(text) else " "
+    left, right = text[:at].rstrip()[-1:], text[at + 1:].lstrip()[:1]
+    if not (left and right and (left.isdigit() or left in ")%") and (right.isdigit() or right in "(.")):
+        return False
+    if before == ")" or after == "(":
+        return True
+    return char in GLUED_BETWEEN_FIGURES and not (before.isspace() or after.isspace())
 APPROX = re.compile(r"(?:about|roughly|approximately|approx\.|around|nearly|c\.|~|≈)(?=\s|\$|\d|-)", re.I)
 # A function's name touching its bracket, as running text writes a call: "avg(1.2, 3.4)".
 CALL = re.compile(r"(?P<name>[A-Za-z_]\w*)(?=\()")
@@ -437,6 +457,10 @@ def lex(text: str) -> list[Token]:
         if operator:
             found.append(Token("op", operator.group(0)))
             at = operator.end()
+            continue
+        if glued_operator(text, at):
+            found.append(Token("op", char))
+            at += 1
             continue
         approx = APPROX.match(text, at)
         if approx and not before.isalnum():

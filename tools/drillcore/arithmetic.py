@@ -31,7 +31,9 @@ since the words around it ("fell", "down") carry the direction; one written with
 **Equations.** Anywhere in a note's body, worked out or not, an equation written as `a + b = c` or `c = a + b`, such as
 `150.4 + 43.2 = $193.6 million`, and a table row with a Result column and an Arithmetic column. One side is arithmetic
 and the other a single number; a chain such as `2013-2015 = 11 + 9 + 4 = 24` holds each expression to the number after
-it, and words such as "about" before a number are passed over. The arithmetic may use a power (`1.05 ^ 3`), a function
+it, and words such as "about" before a number are passed over. An operator stands between spaces, or touches a
+bracket, as in `(3 − 1)/(5 − 1) × 0.40`; a times, divide or minus sign may touch its figures too, as in `9×84`, but a
+hyphen or slash between figures is a range or a date. The arithmetic may use a power (`1.05 ^ 3`), a function
 touching its bracket (`avg(4.1, 3.9)`) and a figure named in braces, so `{Gross profit 2025} / {Revenue 2025} = 41.2%`
 holds the notes' own figures to the margin, and `{Revenue 2025} = 551.1` holds a figure to the one the table states.
 Here the inputs are figures copied from elsewhere, so each is read as rounded to its last digit (a whole number
