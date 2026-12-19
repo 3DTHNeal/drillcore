@@ -21,11 +21,11 @@ from . import identity, overlap, record, sourcedb
 from .workspace import Workspace
 
 # How a cited address stands, in the order `status` lists them.
-WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, FAILED, NO_TEXT = (
-    "with text", "not fetched", "made up", "refused", "failed", "fetched, no text read")
+WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, BLOCKED, FAILED, NO_TEXT = (
+    "with text", "not fetched", "made up", "refused", "blocked by a bot check", "failed", "fetched, no text read")
 JSON_UNREAD, PDF_UNREAD = "JSON not listed under read_json", "PDF with no text read"
 TO_IMPORT, IMPORTED = "file to import", "imported file"
-ORDER = (WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, FAILED, NO_TEXT, JSON_UNREAD, PDF_UNREAD, TO_IMPORT, IMPORTED)
+ORDER = (WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, BLOCKED, FAILED, NO_TEXT, JSON_UNREAD, PDF_UNREAD, TO_IMPORT, IMPORTED)
 
 
 @dataclass
@@ -86,6 +86,7 @@ def source_states(con: sqlite3.Connection, listed: frozenset[str] = frozenset())
                  NOT_FETCHED if url not in fetched else
                  MADE_UP if error.startswith(sourcedb.RESERVED_SAID) else
                  REFUSED if status in sourcedb.REFUSED else
+                 BLOCKED if sourcedb.blocked(error) else
                  (JSON_UNREAD if raw.endswith(".json") and url not in listed else
                   PDF_UNREAD if raw.endswith(".pdf") else NO_TEXT)
                  if status == 200 and size else FAILED)
@@ -139,7 +140,7 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
         said.need("sources", "since the notes cite new addresses")
     if states[NOT_FETCHED]:
         said.need("fetch", f"to fetch the {len(states[NOT_FETCHED])} not fetched")
-    gather = states[MADE_UP] + states[REFUSED] + states[NO_TEXT]
+    gather = states[MADE_UP] + states[REFUSED] + states[BLOCKED] + states[NO_TEXT]
     if not states[WITH_TEXT] and (gather or states[FAILED]):
         load(said, states)
     if table(con, "index_state"):
@@ -196,7 +197,7 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
 
 def load(said: Report, states: dict[str, list[tuple[str, str]]]) -> None:
     """Say how to get text for the first cited source with none: try a failed fetch again, or load a saved page."""
-    gather = states[MADE_UP] + states[REFUSED] + states[NO_TEXT]
+    gather = states[MADE_UP] + states[REFUSED] + states[BLOCKED] + states[NO_TEXT]
     others = len(gather) + len(states[FAILED]) - 1
     more = f"; {others} more have no text" if others > 0 else ""
     if gather:

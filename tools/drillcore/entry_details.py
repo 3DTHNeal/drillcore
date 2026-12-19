@@ -48,9 +48,18 @@ CONNECTORS = re.compile(r"^(?:and|&)\s+", re.I)
 STOPWORDS = frozenset({"a", "an", "the", "of", "in", "on", "for", "to", "and", "or", "with", "at", "by", "from", "as", "is",
                        "are", "its", "their", "how", "why", "what", "that", "this", "vs", "versus", "into", "over", "under",
                        "about"})
-PLACEHOLDER = re.compile(r"just a moment|enable javascript|checking your browser|captcha|access denied|are you a robot|"
-                         r"cookies to continue|verify you are human", re.I)
+# What a site sends in a page's place to a client it doesn't trust: a bot check, a challenge, or a request for
+# JavaScript or cookies. Only a short page is read for these words: a page of work may well say "access denied".
+PLACEHOLDER = re.compile(r"just a moment|enable javascript|javascript is (?:disabled|required)|checking your browser|captcha|"
+                         r"access denied|are you a robot|cookies to continue|verify(?:ing)? (?:that )?you are (?:a )?human|"
+                         r"client challenge|attention required|ddos protection by|pardon our interruption", re.I)
 PLACEHOLDER_CHARS = 2000
+
+
+def placeholder(text: str, title: str = "") -> bool:
+    """Whether a page's text, with its title, reads as a placeholder a site sent in the page's place (`PLACEHOLDER`):
+    a short page saying it checks for bots, challenges the client, or needs JavaScript or cookies."""
+    return len(text) < PLACEHOLDER_CHARS and bool(PLACEHOLDER.search(f"{title}\n{text}"))
 QUOTED = re.compile(r"[\"“](?P<quoted>[^\"“”]+)[\"”]")
 STARRED = re.compile(r"(?<!\*)\*(?!\*)(?P<starred>[^*]+?)\*(?!\*)")
 
@@ -340,7 +349,7 @@ def title_absent(title: str, text: str) -> bool:
 def judge(author: str, year: str, title: str, text: str) -> list[Finding]:
     """What of an entry's author, year and title the source's text doesn't bear out. A part the entry doesn't give,
     or gives as "", isn't judged."""
-    if len(text) < PLACEHOLDER_CHARS and PLACEHOLDER.search(text):
+    if placeholder(text):
         return [Finding(WARN, "source", "", "the stored text reads as a placeholder (a bot check or a page asking for "
                         "JavaScript), not the work: gather the page's text by hand, or fetch it again")]
     hay = " " + " ".join(words(text)) + " "

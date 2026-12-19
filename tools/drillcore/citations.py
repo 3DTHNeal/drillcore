@@ -102,6 +102,10 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
     if fetched is None:
         return "error", "not_fetched", f"{url} hasn't been fetched. Run `{identity.SLUG} fetch`."
     status, error, _ = fetched
+    if sourcedb.blocked(error):
+        return ("error", "fetch_refused", f"{url} {error}: the site sent a check for bots in the page's place. It's "
+                f"recorded as a refusal and nothing is tried in its place: open the page in a browser, save it, and run "
+                f"`{identity.SLUG} import-text {url} PAGE`.")
     if status == 200 and not error:
         if is_json:
             return "warning", "no_text", f"{url} was fetched, and is JSON. {json_advice(ws, url)}"

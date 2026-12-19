@@ -178,7 +178,9 @@ def cmd_fetch(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
         read = sourcedb.reread(ws, con)
         by_hand = f" ({read['by_hand']} of them gathered by hand)" if read.get("by_hand") else ""
         print(f"read the text of {plural(read['read'], 'page')} again from its copy, kept {read['kept']} as it was{by_hand}"
-              + dropped(read.get("dropped", 0)))
+              + dropped(read.get("dropped", 0))
+              + (f", and recorded {plural(read['blocked'], 'page')} as a bot check sent in the page's place, a refusal: "
+                 f"save each from your browser and load it with `{identity.SLUG} import-text URL PAGE`" if read.get("blocked") else ""))
         json_not_read(ws, con)
         return 0
     counts = sourcedb.fetch(ws, con, retry_failed=args.retry_failed)

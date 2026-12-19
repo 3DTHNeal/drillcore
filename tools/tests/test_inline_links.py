@@ -13,7 +13,7 @@ from unittest import mock
 
 from support import WORKSPACE, run_cli
 
-from drillcore import identity, research, sourcedb
+from drillcore import entry_details, identity, research, sourcedb
 from drillcore.workspace import Workspace
 
 PAPER = "https://example.com/papers/drift-survey.html"
@@ -238,3 +238,85 @@ class InlineLinks(Links):
                 self.fetched()
                 self.run_with("check")
                 self.assertEqual(self.statuses()[("quotations", 3)], ["exact"])
+
+
+class BotChecks(Links):
+    """A short page that is a bot check, a challenge or a request for JavaScript, answered in place of the page, is a
+    refusal: recorded, never stored as the page's text, never judged against, and never got past."""
+
+    PLACEHOLDERS = (
+        ("Client Challenge", "A required part of this site couldn't load."),
+        ("Just a moment...", "Checking your browser before accessing the site."),
+        ("Attention Required! | Cloudflare", "Sorry, you have been blocked."),
+        ("Access denied", "You don't have permission to access this server."),
+        ("", "Please enable JavaScript to view this page."),
+        ("", "Verifying you are human. This may take a few seconds."),
+        ("Are you a robot?", "Solve the puzzle to continue."),
+    )
+    PAGES_OF_WORK = (
+        ("A drift survey", "The survey covered 1,284 stars over six years."),
+        ("Challenges in client software", "Each client reads 512 channels."),
+        # Long enough to be a page of work, whatever it says.
+        ("Notes", "Access denied to the archive is a common complaint. " + "The scanner reads 512 channels. " * 80),
+    )
+
+    def test_what_reads_as_a_bot_check(self):
+        for title, text in self.PLACEHOLDERS:
+            with self.subTest(title=title, text=text):
+                self.assertTrue(entry_details.placeholder(text, title))
+        for title, text in self.PAGES_OF_WORK:
+            with self.subTest(title=title):
+                self.assertFalse(entry_details.placeholder(text, title))
+
+    def test_a_bot_check_is_recorded_as_a_refusal_not_stored_as_the_page(self):
+        self.notes(**{"01_lens": f"# Lens\n\n- The abstract gives 77 rows ([abstract]({BLOCKED})).\n"
+                                 f"- The survey covered 1,284 stars ([survey]({PAPER})).\n"})
+        self.run_with("sources")
+        out, err, _ = self.run_with("fetch")
+        self.assertIn(f"blocked {BLOCKED}", out)
+        self.assertIn("refused 1", out)
+        self.assertIn("Client Challenge", out)
+        con = self.connect()
+        self.assertIsNone(con.execute("SELECT 1 FROM documents WHERE url=?", (BLOCKED,)).fetchone())
+        # Asked once only: the refusal stands.
+        out, _, _ = self.run_with("fetch", pages={})
+        self.assertIn("refused earlier", out)
+        out, err, _ = self.run_with("check")
+        self.assertIn(f"{BLOCKED} answered with a bot check", out)
+        self.assertIn(f"{identity.SLUG} import-text {BLOCKED} PAGE", out)
+        self.assertNotIn("FAIL numbers 01_lens.md:3", out)
+        out, _, _ = self.run_with("status")
+        self.assertIn("1 with text, 1 blocked by a bot check", out)
+        self.assertIn(f"Next: `{identity.SLUG} import-text {BLOCKED} PAGE`", out)
+
+    def test_a_bot_check_stored_before_is_dropped(self):
+        self.notes(**{"01_lens": f"# Lens\n\n- The abstract gives 77 rows ([abstract]({BLOCKED})).\n"})
+        self.run_with("sources")
+        # As an earlier version stored it: the page's text, and a fetch that went well.
+        with mock.patch.object(sourcedb, "bot_check", return_value=False):
+            self.run_with("fetch")
+        con = self.connect()
+        self.assertIsNone(con.execute("SELECT 1 FROM documents WHERE url=?", (BLOCKED,)).fetchone())
+        self.assertTrue(sourcedb.blocked(con.execute("SELECT error FROM fetches WHERE url=?", (BLOCKED,)).fetchone()[0]))
+        # A copy read again is held to the same test.
+        con.execute("UPDATE fetches SET error=NULL WHERE url=?", (BLOCKED,))
+        con.commit()
+        out, _, _ = self.run_with("fetch", "--reread")
+        self.assertIn("recorded 1 page as a bot check", out)
+        self.assertIsNone(con.execute("SELECT 1 FROM documents WHERE url=?", (BLOCKED,)).fetchone())
+
+    def test_a_saved_bot_check_isnt_loaded_but_the_page_is(self):
+        self.notes(**{"01_lens": f"# Lens\n\n- The abstract gives 77 rows ([abstract]({BLOCKED})).\n"})
+        self.fetched()
+        saved = self.root / "saved.html"
+        saved.write_bytes(PAGES[BLOCKED][1])
+        out, err, code = self.run_with("import-text", BLOCKED, str(saved))
+        self.assertEqual(code, 1)
+        self.assertIn("bot check", err)
+        saved.write_bytes(b"<html><body><p>The abstract gives 77 rows.</p></body></html>")
+        out, err, code = self.run_with("import-text", BLOCKED, str(saved))
+        self.assertEqual(code, 0, out + err)
+        out, _, code = self.run_with("check")
+        self.assertEqual(code, 0, out)
+        con = self.connect()
+        self.assertIn("bot check", con.execute("SELECT error FROM fetches WHERE url=?", (BLOCKED,)).fetchone()[0])

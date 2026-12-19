@@ -43,7 +43,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-from . import __version__, identity, measures, pages
+from . import __version__, entry_details, identity, measures, pages
 from .workspace import Workspace
 
 # A declared client name. No personal details are sent.
@@ -208,6 +208,7 @@ def connect(ws: Workspace) -> sqlite3.Connection:
         if column not in {row[1] for row in con.execute(f"PRAGMA table_info({table})")}:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
     narrow_fetches(con)
+    drop_bot_checks(con)
     return con
 
 
@@ -990,9 +991,11 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
     that refused this client: the refusal stands, and its text is for gathering by hand (`import_text`)."""
     get = get or http_get
     # Whether each address tried before was fetched: answered 200 with something to keep, as the count says below.
-    done = {url: bool(kept) for url, kept in con.execute("SELECT url, http_status = 200 AND bytes > 0 FROM fetches")}
+    done = {url: bool(kept) and not blocked(error) for url, kept, error in
+            con.execute("SELECT url, http_status = 200 AND bytes > 0, error FROM fetches")}
     texts = {url for (url,) in con.execute("SELECT url FROM documents")}
-    refused = {url for url, status in con.execute("SELECT url, http_status FROM fetches") if status in REFUSED}
+    refused = {url for url, status, error in con.execute("SELECT url, http_status, error FROM fetches")
+               if status in REFUSED or blocked(error)}
     made_up = {url for (url,) in con.execute("SELECT url FROM fetches WHERE error LIKE ?", (RESERVED_SAID + "%",))}
     queue = [row[0] for row in con.execute("SELECT DISTINCT url FROM sources ORDER BY id")]
     seen: set[str] = set()
@@ -1027,14 +1030,19 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
         if status is not None:
             answered.add(host)
         digest = raw_path = None
+        turned_away = ""  # what the record says of a bot check sent in the page's place
         if status == 200 and body:
             ext = guess_ext(content_type, body)
             digest, raw_path = save_raw(ws, body, ext)
             read = extract(ws, raw_path, ext, content_type, url)
-            if read.text is not None:
+            if bot_check(read):
+                # A refusal like any other: recorded, nothing of it kept as the page's text, and never got past.
+                turned_away = error = blocked_said(read.title, read.text)
+                counts["refused"] = counts.get("refused", 0) + 1
+            elif read.text is not None:
                 keep_text(con, url, read)
-            counts["ok"] += 1
-            if url.endswith("-index.htm") and sec_archive(url) and sec_archive(final):
+            counts["ok"] += not turned_away
+            if not turned_away and url.endswith("-index.htm") and sec_archive(url) and sec_archive(final):
                 cited_by = con.execute("SELECT note_file, source_key, line_no, citation FROM sources WHERE url=?", (url,)).fetchall()
                 for document in filing_documents(decode_bytes(body, content_type), url):
                     for note_file, key, line_no, citation in cited_by:
@@ -1046,7 +1054,11 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
                     else "failed")
             counts[left] = counts.get(left, 0) + 1
         at, kind = now(), None
-        if not (status == 200 and body):
+        if turned_away:
+            con.execute("DELETE FROM documents WHERE url=?", (url,))
+            con.execute("INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) VALUES (?,?,?,?)",
+                        (url, "refused", failing_since(con, url, "refused", at), at))
+        elif not (status == 200 and body):
             kind = failure_kind(status, error)
             if kind == "no_such_host":
                 if not resolving:
@@ -1059,7 +1071,10 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
         con.execute("INSERT OR REPLACE INTO fetches(url, final_url, http_status, content_type, bytes, sha256, raw_path, fetched_at, error)"
                     " VALUES (?,?,?,?,?,?,?,?,?)", (url, final, status, content_type, len(body), digest, raw_path, at, error))
         con.commit()
-        if status == 200 and body:
+        if turned_away:
+            say(f"blocked {shown(url[:110])} ({shown(turned_away)}: recorded as a refusal, and not asked again; open it in "
+                f"a browser, save the page, and run `{identity.SLUG} import-text {shown(url[:110])} PAGE`)")
+        elif status == 200 and body:
             say(f"fetched {shown(url[:110])} ({len(body):,} bytes)")
         elif status in REFUSED:
             say(f"refused {shown(url[:110])} ({shown(error or f'HTTP {status}')}: recorded, and not asked again; gather its "
@@ -1101,6 +1116,11 @@ def reread(ws: Workspace, con: sqlite3.Connection) -> dict[str, int]:
         read = Extracted(None, None, "")
         if full.is_relative_to(raw) and full.is_file():
             read = extract(ws, raw_path, Path(raw_path).suffix, content_type or "", url)
+        if bot_check(read):
+            record_blocked(con, url, blocked_said(read.title, read.text), str(con.execute(
+                "SELECT fetched_at FROM fetches WHERE url=?", (url,)).fetchone()[0]))
+            counts["blocked"] = counts.get("blocked", 0) + 1
+            continue
         if read.text is None:
             if url not in listed and con.execute("DELETE FROM documents WHERE url=? AND extractor='json'", (url,)).rowcount:
                 counts["dropped"] = counts.get("dropped", 0) + 1
@@ -1120,15 +1140,62 @@ def reread(ws: Workspace, con: sqlite3.Connection) -> dict[str, int]:
 
 # The answers by which a site refuses a client, as against failing some other way.
 REFUSED = (401, 403, 429, 451)
+# What a fetch's record says, at its start, when the site answered with a bot check in the page's place.
+BLOCKED_SAID = "answered with a bot check, not the page"
 
 
-def gathered_note(status: int | None, method: str, captured_at: str) -> str | None:
+def bot_check(read: Extracted) -> bool:
+    """Whether what was read from a page is a bot check, a challenge or a request for JavaScript a site sent in its
+    place (`entry_details.placeholder`): a refusal of this client, not the page."""
+    return read.text is not None and entry_details.placeholder(read.text, read.title or "")
+
+
+def blocked_said(title: str | None, text: str | None) -> str:
+    """What a fetch's record says of a bot check, with the title, or failing that the words, the site sent."""
+    shown_as = " ".join((title or text or "").split())[:80]
+    return BLOCKED_SAID + (f' ("{shown_as}")' if shown_as else "")
+
+
+def blocked(error: str | None) -> bool:
+    """Whether a fetch's record says the site answered with a bot check, before any text was gathered by hand."""
+    return (error or "").startswith(BLOCKED_SAID)
+
+
+def record_blocked(con: sqlite3.Connection, url: str, said: str, at: str) -> None:
+    """Record that an address answered with a bot check: as a refusal, with nothing of it kept as the page's text. The
+    copy stays where it was saved, for anyone who wants to see what was sent."""
+    con.execute("DELETE FROM documents WHERE url=?", (url,))
+    con.execute("UPDATE fetches SET error=? WHERE url=?", (said, url))
+    con.execute("INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) VALUES (?,?,?,?)",
+                (url, "refused", failing_since(con, url, "refused", at), at))
+
+
+def drop_bot_checks(con: sqlite3.Connection) -> int:
+    """Take out the text of every page fetched before this version knew a bot check for one, and record each as
+    `fetch` now does (`record_blocked`). Text gathered by hand is left alone. Returns how many were taken out."""
+    found = con.execute(
+        "SELECT documents.url, documents.title, documents.text, fetches.fetched_at FROM documents JOIN fetches"
+        " ON fetches.url = documents.url WHERE documents.text_chars < ? AND documents.extractor IN ('html', 'text')"
+        " AND fetches.http_status = 200 AND fetches.error IS NULL", (entry_details.PLACEHOLDER_CHARS,)).fetchall()
+    dropped = 0
+    for url, title, text, at in found:
+        if entry_details.placeholder(text or "", title or ""):
+            record_blocked(con, url, blocked_said(title, text), at)
+            dropped += 1
+    if dropped:
+        con.commit()
+    return dropped
+
+
+
+def gathered_note(status: int | None, method: str, captured_at: str, error: str | None = None) -> str | None:
     """What a fetch's record says once the address's text has been loaded by `import_text`: what the fetch itself came
     to, then how and when the text was gathered. None for a fetch that succeeded: nothing went wrong with it, and the
-    text's own record says how the text was had."""
-    if status == 200:
+    text's own record says how the text was had. A page the site answered with a bot check in place of is no success:
+    `error`, what the record said before, says so."""
+    if status == 200 and not blocked(error):
         return None
-    outcome = ("refused the automated fetch" if status in REFUSED else
+    outcome = (error.split(";")[0] if error and blocked(error) else "refused the automated fetch" if status in REFUSED else
                f"the fetch failed (HTTP {status})" if status else "the fetch failed")
     return f"{outcome}; text gathered {method}" + (f" at {captured_at}" if captured_at else "")
 
@@ -1218,9 +1285,10 @@ def import_text(ws: Workspace, con: sqlite3.Connection, path: Path | None = None
     for record in pages:
         url, text, method = clean_url(record["url"]), tidy(record["text"]), record.get("method", "by hand")
         keep_text(con, url, Extracted(record.get("title"), text, method))
-        fetched = con.execute("SELECT http_status FROM fetches WHERE url=?", (url,)).fetchone()
+        fetched = con.execute("SELECT http_status, error FROM fetches WHERE url=?", (url,)).fetchone()
         if fetched:
-            con.execute("UPDATE fetches SET error=? WHERE url=?", (gathered_note(fetched[0], method, record.get("captured_at", "")), url))
+            con.execute("UPDATE fetches SET error=? WHERE url=?",
+                        (gathered_note(fetched[0], method, record.get("captured_at", ""), fetched[1]), url))
         loaded += 1
     con.commit()
     return loaded
@@ -1253,11 +1321,16 @@ def import_page(ws: Workspace, con: sqlite3.Connection, url: str, path: Path, ti
                   else "save the page as HTML, PDF or text" if ext not in (".html", ".pdf", ".txt")
                   else "the file holds no text")
         raise CaptureError(f"{path}: no text could be read from it: {reason}. Nothing was loaded.")
+    if bot_check(read):
+        if not there:
+            (ws.root / raw_path).unlink(missing_ok=True)
+        raise CaptureError(f"{path}: this is the bot check the site sends in the page's place ({blocked_said(read.title, read.text)}), "
+                           "not the page. Open the page in a browser, let it load, and save it again. Nothing was loaded.")
     keep_text(con, url, dataclasses.replace(read, title=title or read.title, how=SAVED_PAGE))
-    fetched = con.execute("SELECT http_status FROM fetches WHERE url=?", (url,)).fetchone()
+    fetched = con.execute("SELECT http_status, error FROM fetches WHERE url=?", (url,)).fetchone()
     if fetched:
         con.execute("UPDATE fetches SET error=? WHERE url=?",
-                    (gathered_note(fetched[0], SAVED_PAGE, captured_at or datetime.now(UTC).date().isoformat()), url))
+                    (gathered_note(fetched[0], SAVED_PAGE, captured_at or datetime.now(UTC).date().isoformat(), fetched[1]), url))
     con.commit()
     return len(read.text)
 
