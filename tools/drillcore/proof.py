@@ -105,11 +105,13 @@ never changes one.
 """
 import argparse
 import csv
+import os
 import re
 import sqlite3
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -1750,5 +1752,23 @@ def run(ws: Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int
         print(f"{check:<17} {failed} failed, {warned} warned" + (f", {passed} passed with a reason given" if passed else ""))
     if reasoned and not listed:
         print("--all lists the passes with a reason")
+    # Files the settings name are read as they stand, not from the drafts: a newer export dropped into the drafts
+    # folder is still held to them, so say which they were.
+    try:
+        named = settings(ws)
+    except ValueError:
+        named = Settings()
+    for kind, paths in (("reference list", named.references), ("companions", named.companions)):
+        if paths:
+            # Read as named, with ".." taken out but a link not followed, and written with "/" on any system.
+            root = Path(os.path.abspath(ws.root))
+            shown = [((where.relative_to(root) if where.is_relative_to(root) else where).as_posix(), path)
+                     for path in paths for where in (Path(os.path.abspath(path)),)]
+            print(f"{kind} read from: " + ", ".join(f"{name} (saved {stamp(path)})" for name, path in shown))
     print(f"wrote {ws.data / REPORT}")
     return 1 if any(r.verdict == FAIL for r in results) else 0
+
+
+def stamp(path: Path) -> str:
+    """When a file was last saved, or that it's missing."""
+    return f"{datetime.fromtimestamp(path.stat().st_mtime, UTC):%Y-%m-%d %H:%MZ}" if path.is_file() else "missing"

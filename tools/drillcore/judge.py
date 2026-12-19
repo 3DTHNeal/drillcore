@@ -1418,6 +1418,10 @@ def check_numbers(draft: str, bank: FactBank) -> Iterator[Found]:
             yield (_line(body, found.start), PASS, found.text,
                    said + "a multiple in a conditional sentence, the draft's own what-if, not a claim about the world")
             continue
+        as_filed = as_filed_at(body, claim, bank) if claim is not None else None
+        if as_filed:
+            yield _line(body, found.start), WARN, found.text, said + as_filed
+            continue
         # A source that gives the figure as the draft writes it, which a finding may say holds it as written.
         written = next((url for url in bank.sources if claim is not None
                         and assay_numbers.holds(bank.exact(url), claim, NOTES_POLICY)), None) if found in support else None
@@ -1444,11 +1448,12 @@ def check_numbers(draft: str, bank: FactBank) -> Iterator[Found]:
             yield _line(body, found.start), FAIL, found.text, said + "not in the notes, nor in the text of a source they cite"
         else:
             yield _line(body, found.start), FAIL, found.text, said + "not in the notes, and no source they cite has been fetched"
-    yield from unbound(body, bank, {found.start for found in missing}, units)
+    filed: set[int] = set()
+    yield from unbound(body, bank, {found.start for found in missing}, units, filed)
     yield from another_year(body, bank, {found.start for found in missing}, units)
     yield from qualifiers(body, bank)
     yield from outdated(body, bank, {found.start for found in missing})
-    yield from about_another(body, bank, {found.start for found in missing})
+    yield from about_another(body, bank, {found.start for found in missing} | filed)
 
 
 def _holding(bank: FactBank, claim: assay_numbers.Quantity) -> list[Row]:
@@ -1537,6 +1542,10 @@ def about_another(body: str, bank: FactBank, missing: set[int]) -> Iterator[Foun
         holding = _holding(bank, claim)
         if not entity or not holding or any(row.entity == entity for row in holding):
             continue
+        as_filed = as_filed_at(body, claim, bank)
+        if as_filed:
+            yield _line(body, claim.start), WARN, claim.text, f"{claim.kind} {claim.form()}: {as_filed}"
+            continue
         others = sorted({row.entity for row in holding if row.entity})
         given = (f"on lines about {', '.join(others)}" + (" or about no one entity" if any(not row.entity for row in holding) else "")
                  if others else "only on lines about no one entity")
@@ -1590,11 +1599,14 @@ def sentence_at(text: str, at: int) -> str:
     return text[start:end]
 
 
-def unbound(body: str, bank: FactBank, missing: set[int], units: dict[int, research.Stated] | None = None) -> Iterator[Found]:
+def unbound(body: str, bank: FactBank, missing: set[int], units: dict[int, research.Stated] | None = None,
+            filed: set[int] | None = None) -> Iterator[Found]:
     """Each figure the notes hold, where every line holding it shares no word with the draft's sentence. A figure too
     short to say anything, as `check` judges one, and a sentence or line with no word that describes a figure, have
     nothing to compare, so neither is warned about. A bare figure in a draft's table that states its unit is held, and
-    rounded, in that unit too (`read_in_unit`), on a line for the sentence's period (`binds`)."""
+    rounded, in that unit too (`read_in_unit`), on a line for the sentence's period (`binds`). A figure that is a
+    working's copy as the facts as filed give it (`as_filed_at`) is warned of for that, once, and its start is added
+    to `filed`."""
     quoted = quoted_spans(body)
     for claim in assay_numbers.quantities(body, NOTES_POLICY):
         if (claim.start in missing or claim.kind not in ("number", "percent")
@@ -1628,6 +1640,13 @@ def unbound(body: str, bank: FactBank, missing: set[int], units: dict[int, resea
             said = f"read in {read}s, as its table or label states, it " if read else ""
             yield (_line(body, claim.start), PASS, claim.text,
                    f"{claim.kind} {claim.form()}: {said}rounds {_shown(given, claim.kind)}, which the notes give at {row.where}")
+            continue
+        as_filed = as_filed_at(body, claim, bank)
+        if as_filed:
+            # The figure the notes give elsewhere for something else is a coincidence; the working's is the reason.
+            if filed is not None:
+                filed.add(claim.start)
+            yield _line(body, claim.start), WARN, claim.text, f"{claim.kind} {claim.form()}: {as_filed}"
             continue
         home = held_otherwise(bank, claim, words)
         if home is not None:
@@ -1696,6 +1715,25 @@ def context_at(text: str, at: int) -> str:
     named = header[column] if 0 <= column < len(header) and not re.fullmatch(r"[\s\-:|]*", header[column]) else ""
     caption = next((line.strip() for line in reversed(lines[max(0, above - CAPTION_REACH):above]) if line.strip()), "")
     return " ".join(part for part in (sentence, named, caption) if part)
+
+
+def measured_at(text: str, at: int) -> str:
+    """What says what a draft's figure measures: its sentence and, in a table's row, its column's header, but not the
+    caption, which names every column's measure at once ("Larkspur: operating margin and staff turnover")."""
+    context = context_at(text, at)
+    sentence = sentence_at(text, at)
+    if context == sentence:
+        return sentence
+    start = text.rfind("\n", 0, at) + 1
+    lines = text[:start].splitlines()
+    above = len(lines)
+    while above and lines[above - 1].lstrip().startswith("|"):
+        above -= 1
+    header = cells(lines[above]) if above < len(lines) else []
+    row = text[start:at]
+    column = row.count("|") - 1
+    named = header[column] if 0 <= column < len(header) and not re.fullmatch(r"[\s\-:|]*", header[column]) else ""
+    return " ".join(part for part in (sentence, named) if part)
 
 
 # A year a table's first cell or its caption names.
@@ -1776,6 +1814,71 @@ def _refiled(body: str, claim: assay_numbers.Quantity, sentence: str, bound: lis
                 return (f"the notes work it out at {found.where} from rounded figures, {found.item}; from the SEC's facts "
                         f"as filed{taking}, {found.filed} gives {found.gives}")
     return None
+
+
+def as_filed_at(body: str, claim: assay_numbers.Quantity, bank: FactBank) -> str | None:
+    """`_as_filed` for a draft's figure, read in its sentence and then, where that differs, its wider context (a table
+    row with its header and caption)."""
+    sentence = sentence_at(body, claim.start)
+    found = _as_filed(body, claim, sentence, bank)
+    if found is None and (context := context_at(body, claim.start)) != sentence:
+        found = _as_filed(body, claim, context, bank, measured_at(body, claim.start))
+    return found
+
+
+def _as_filed(body: str, claim: assay_numbers.Quantity, sentence: str, bank: FactBank, measured: str | None = None
+              ) -> str | None:
+    """Why a draft's figure the notes don't give is what the facts as filed give, or None. The notes work it out at a
+    line from rounded figures (`filed`), and the draft writes what that working comes to from the SEC's facts as filed,
+    to the place it writes: a draft corrected as `_refiled` advises, ahead of its notes. It must be that working's
+    figure: the sentence names what the line is about and what the working measures (its table column's heading, or
+    the line's own words), gives no other year, and writes the working's sign; and the figure is read at no scale but
+    the one the line or its table states."""
+    if claim.kind not in ("number", "percent") or not bank.refiled:
+        return None
+    words = set(research.describing_words(sentence))
+    measures = set(research.describing_words(measured)) if measured is not None else words
+    # A working about one company isn't the copy of a figure the draft gives for another.
+    entity = entity_at(body, claim.start, bank.entities) if bank.entities else ""
+    written = _sign(body[claim.start - 1:claim.start]) if claim.start else ""
+    year = year_at(body, claim.start)
+    years = {int(y) for y in YEAR_IN_SENTENCE.findall(sentence)}
+    rows = {row.where: row for row in bank.rows}
+    for where, found_here in bank.refiled.items():
+        row = rows.get(where)
+        if row is None or not row.subject & words or (entity and row.entity and row.entity != entity):
+            continue
+        row_year = _row_year(row.text)
+        if row_year is not None and ((year is not None and year != row_year) or (years and row_year not in years)):
+            continue
+        stated_in = " ".join([row.text, row.heading, *row.header]).lower()
+        scales = [scale for scale in SCALES if not scale or scale.strip() in stated_in]
+        for found in found_here:
+            # Prose seldom writes a "+", so an unsigned figure is the working's positive one.
+            if _sign(found.stated.strip()) not in (written, "+" if not written else "") or not measures & _measured_by(row, found.stated):
+                continue
+            gives = found.gives.lstrip("+")
+            if any(assay_numbers.holds(given := assay_numbers.evidence(gives + scale, policy=NOTES_POLICY), claim,
+                                       NOTES_POLICY) or assay_numbers.rounds(given, claim) is not None for scale in scales):
+                return (f"the SEC's facts as filed give it, not the notes as written: the notes work out {found.stated} "
+                        f"at {found.where} from rounded figures, and the same working with the figures as filed, "
+                        f"{found.filed}, comes to {found.gives}. Bring the notes' working up to date")
+    return None
+
+
+# A year a sentence names, which a working on a row for another year isn't the figure of.
+YEAR_IN_SENTENCE = re.compile(r"\b((?:19|20)\d\d)\b")
+
+
+def _measured_by(row: Row, stated: str) -> set[str]:
+    """What a working's figure on a line measures: its table column's heading and its row's first cell, or for a line
+    that isn't a table row, the line's own words."""
+    cells = [cell.strip() for cell in row.text.strip().strip("|").split("|")] if row.text.lstrip().startswith("|") else []
+    for at, cell in enumerate(cells):
+        if stated in cell and at < len(row.header):
+            # A column headed only "Result" leaves the measure to the row's first cell ("Net income, 2015 to 2024").
+            return set(research.describing_words(row.header[at])) | set(research.describing_words(cells[0] if at else ""))
+    return set(row.measures)
 
 
 def _qualified_by(row: Row, claim: assay_numbers.Quantity, qualifier: re.Pattern[str]) -> str | None:
@@ -2230,8 +2333,8 @@ def judge(ws: Workspace, con: sqlite3.Connection, drafts: list[Path] | None = No
         verdict = found[-1]
         con.execute("INSERT OR REPLACE INTO assay_verdicts(draft, seal, verdict, failures, warnings, parts, judged_at)"
                     " VALUES (?,?,?,?,?,?,?)",
-                    (path.name, verdict.item, verdict.verdict, sum(r.verdict == FAIL for r in found),
-                     sum(r.verdict == WARN for r in found), json.dumps(parts, sort_keys=True), now()))
+                    (path.name, verdict.item, verdict.verdict, sum(r.verdict == FAIL and r.check != VERDICT for r in found),
+                     sum(r.verdict == WARN and r.check != VERDICT for r in found), json.dumps(parts, sort_keys=True), now()))
     con.commit()
     ws.data.mkdir(parents=True, exist_ok=True)
     with (ws.data / REPORT).open("w", newline="", encoding="utf-8") as out:

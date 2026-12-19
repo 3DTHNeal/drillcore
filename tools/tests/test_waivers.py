@@ -225,7 +225,10 @@ class Reading(unittest.TestCase):
         self.assertTrue(waivers.same_item("numbers", "$999.9M", "999.9"))
         self.assertTrue(waivers.same_item("numbers", "1,757", "1757 staff"))
         self.assertFalse(waivers.same_item("numbers", "999.9", "999.90"))
-        self.assertFalse(waivers.same_item("numbers", "no digits", "no digits"))
+        # A figure in words ("half of") is named by its words, and only by the same ones.
+        self.assertTrue(waivers.same_item("numbers", "Half of", "half of"))
+        self.assertFalse(waivers.same_item("numbers", "half of", "a third of"))
+        self.assertFalse(waivers.same_item("numbers", "half of", "50%"))
         self.assertTrue(waivers.same_item("quotations", "We  Shipped", "we shipped"))
         self.assertFalse(waivers.same_item("quotations", "we shipped", "we shipped it"))
 
@@ -238,3 +241,12 @@ class Reading(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SameItemInWords(unittest.TestCase):
+    def test_a_figure_in_words_is_named_by_its_words(self):
+        from drillcore import waivers as w
+        self.assertTrue(w.same_item("numbers", "Half of", "half  of"))
+        self.assertFalse(w.same_item("numbers", "Half of", "a third of"))
+        self.assertFalse(w.same_item("numbers", "", ""))
+        self.assertTrue(w.same_item("numbers", "$999.9M", "$999.9 million"))

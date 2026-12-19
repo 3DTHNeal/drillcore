@@ -112,6 +112,11 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
             return ("warning", "no_text", f"{url} answered with an empty page, so nothing can be "
                     f"checked against it. Run `{identity.SLUG} fetch --retry-failed` to try again, or gather its text by hand "
                     f"and run `{identity.SLUG} import-text`.")
+        if str(fetched[2]).lower().endswith(".pdf"):
+            return ("warning", "no_text", f"{url} was fetched as a PDF, but no text was read from it, so nothing can be "
+                    f"checked against it. A PDF is read with pdftotext: with it installed, run `{identity.SLUG} fetch "
+                    f"--reread`. One that still gives no text is a scan: save its text and run `{identity.SLUG} import-text "
+                    f"{url} PAGE`.")
         return ("warning", "no_text", f"{url} was fetched, but no text was read from it, so nothing can be checked against "
                 "it. A page a script lays out shows its words only in a browser: gather its text by hand and run "
                 f"`{identity.SLUG} import-text`.")

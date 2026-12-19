@@ -1,13 +1,12 @@
-### Added
+### Fixed
 
-- **`drillcore status`** says what's out of date and the command to run next: how each cited source stands, whether the notes changed since `sources` or `check`, the index, each draft's last `assay`, and whether `pdftotext` is there. It writes nothing.
-- **`import-text URL FILE`** loads a page saved from a browser (HTML, PDF or text) as the text of an address the notes cite, read as a fetch would read it, with `--title` and `--captured-at`.
-- **`drillcore run`** does the day-to-day pass in one command: `sources`, `fetch`, `index`, `check` and `consistency`, then `assay` and `proof` when there are drafts, ending with a line for each step and what to run next, and exiting 1 when any step did. `--offline` fetches nothing; `--notes-only` leaves out the draft checks; `--all` lists every failure.
-- **`drillcore use FOLDER`** points this clone at a workspace that's already there, changing nothing in it; `drillcore use --example` goes back to the example.
-- **`import-text FILE`** loads the JSON Lines file named, looked for in the workspace too. A line that can't be read, or a file that isn't UTF-8, is named and nothing is loaded; an address no note cites is a warning.
-- The example ships the text of the two pages it cites, in `example/captures/northbridge.jsonl`, so `sources`, `import-text captures/northbridge.jsonl` and `check` show a check working with no network.
+- **`assay`** no longer fails a figure that the SEC's facts as filed give, where the notes work it out from rounded figures: following its own warning turned a warning into a failure. It now warns, names the notes' working and says to bring it up to date, when the sentence names what the working is about and measures, its year and its sign, at the scale its line states. A figure the notes also give on a line about something else gets that one warning too, rather than two saying it may be a figure for something else; a working about one company isn't taken for a figure the draft gives for another.
+- **`check`** no longer fails a share claimed in words, "half of" or "a third of", that its source doesn't give in those words: a source usually gives a share as a figure, which the check can't tie to the words, so it's a warning to read by hand, which a waiver can accept by its words. "Doubled" and other multiples still fail.
+- **`status`** counts only the drafts in the folder, says when `check` last ran before counts were kept, says its not-judged count is across every check, points to what the assay failed rather than saying nothing is out of date, and points a fetched JSON source with no text to `[sources] read_json` and a PDF to `pdftotext`. It puts `check`'s failures ahead of a source still without text.
+- **`assay`** keeps the number of findings that failed, not one more for the draft's verdict.
+- **`check`** says what to do for a PDF it read no text from: `fetch --reread` with pdftotext installed, or `import-text` for a scan.
+- **`proof`** finds a reference entry's Chinese, Japanese or Korean title in its source however the source's text spaces it, but not as part of a longer phrase (that warns) or a Latin word, and sets aside a translation in brackets after it. It warns rather than fails a filing described by its form ("Annual Report on Form 10-K for the Fiscal Year Ended ...") whose cover gives the same words in another order, names the entry's company (or, where the entry cites the SEC, the company its title names) and gives the period the title ends on. It says which reference list and companion files it read, and when each was saved, in UTC.
 
 ### Changed
 
-- **`fetch`** never sends an address on a name kept for examples (`example.com`, `example.net`, `example.org`, `.example`, `.test`, `.invalid`, `.localhost`) anywhere, nor follows a redirect to one, and says to load its text with `import-text`; neither `fetch` nor `check` tells you to retry one.
-- **`init`** on a folder, without `--use`, points to `drillcore use` to pick it.
+- **Faster** on large workspaces: the text of a recently read source is prepared for matching once rather than once a check, and what's set aside before numbers are read is found in one pass, without changing a verdict.

@@ -70,6 +70,125 @@ Long, A., and B. White. 2020. Deep grasping for mobile manipulators. Robotics Le
 """
 
 
+class TitlesAsFilingsGiveThem(unittest.TestCase):
+    """Shapes a real reference list gives that the source does hold (everything here is made up): a Chinese title, which
+    a PDF's text spaces differently and writes with no spaces between words; a translation in brackets after it; and a
+    filing described by its form, whose cover gives the same words in another order. A title the source doesn't hold
+    still fails."""
+
+    def verdicts(self, title, text):
+        return [(f.verdict, f.part) for f in entry_details.judge("", "", title, text) if f.part == "title"]
+
+    def test_a_chinese_title_is_found_whatever_the_spacing(self):
+        text = "示例科技股份有限公司2025 年年度报告\n公司代码：600000 公司简称：示例科技\n 2025 年年度报告\n" + "正文。" * 50
+        self.assertEqual(self.verdicts("2025年年度报告", text), [])
+        self.assertEqual(self.verdicts("2025年年度报告摘要 [2025 Annual Report Summary]", text.replace("年度报告", "年度报告摘要")), [])
+
+    def test_a_translation_in_brackets_after_the_title_is_set_aside(self):
+        text = "首页 > 新闻\n成立5年营收破百亿，示例厂商捐1亿元\n第一财经 2026-01-29\n" + "正文。" * 50
+        self.assertEqual(self.verdicts("成立5年营收破百亿，示例厂商捐1亿元 [Revenue Tops 10 Billion Yuan Five Years after Founding]",
+                                       text), [])
+
+    def test_a_filing_described_by_its_form_is_a_warning(self):
+        text = ("UNITED STATES SECURITIES AND EXCHANGE COMMISSION\nFORM 10-K\nANNUAL REPORT PURSUANT TO SECTION 13 OR 15(d) "
+                "OF THE SECURITIES EXCHANGE ACT OF 1934\nFor the fiscal year ended December 31, 2025\nNorthbridge Robotics, Inc.\n"
+                + "Body text. " * 300)
+        found = entry_details.judge("Northbridge Robotics, Inc.", "",
+                                    "Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2025", text)
+        self.assertEqual([(f.verdict, f.part) for f in found if f.part == "title"],
+                         [(entry_details.WARN, "title")])
+
+    def test_a_title_the_source_doesnt_hold_still_fails(self):
+        text = "Example Report 2024 - Just Released! Latest Trends\nAM Exceeds $20 Billion\n" + "Body text. " * 300
+        self.assertEqual(self.verdicts("Example Report Shows Metal Growth in New Report", text),
+                         [(entry_details.FAIL, "title")])
+        self.assertEqual(self.verdicts("另一份完全不同的报告", "示例科技股份有限公司2025 年年度报告" + "正文。" * 50),
+                         [(entry_details.FAIL, "title")])
+
+
+class TitlesHeldToTheirBounds(unittest.TestCase):
+    """Round 4 review: a title in Chinese is found with no spaces, but not inside a longer one, not as a Latin word's
+    tail, and not from a translation alone; a filing described by its form warns only on its own company's cover."""
+
+    def verdicts(self, title, text, author=""):
+        return [(f.verdict, f.part, f.item) for f in entry_details.judge(author, "", title, text) if f.part == "title"]
+
+    def test_a_chinese_title_inside_a_longer_one_isnt_a_pass(self):
+        text = "示例科技股份有限公司\n2025 年半年度报告摘要\n" + "正文。" * 50
+        self.assertNotEqual(self.verdicts("2025年年度报告摘要", text.replace("2025 年", "")), [])
+        self.assertNotEqual(self.verdicts("年度报告摘要", text), [])
+
+    def test_a_short_or_mixed_title_isnt_found_inside_other_words(self):
+        self.assertEqual([v for v, _, _ in self.verdicts("AI 报告 [AI report]", "Thai报告 " + "正文。" * 50)], ["fail"])
+        self.assertEqual([v for v, _, _ in self.verdicts("报告", "会议通知\n关于报告的说明 " + "正文。" * 50)], ["fail"])
+
+    def test_a_translation_alone_doesnt_make_a_title_chinese(self):
+        self.assertEqual([v for v, _, _ in self.verdicts("Port Authority [港务局]",
+                                                           "The airport authority annual review. " + "Body. " * 50)], ["fail"])
+
+    def test_a_warning_names_the_title_as_the_entry_gives_it(self):
+        title = "拓竹营收破百亿捐款 [Revenue tops]"
+        found = self.verdicts(title, "正文。" * 2000 + "拓竹营收破百亿捐款\n")
+        self.assertEqual(found, [(entry_details.WARN, "title", title)])
+
+    COVER = ("UNITED STATES SECURITIES AND EXCHANGE COMMISSION\nFORM 10-K\nANNUAL REPORT PURSUANT TO SECTION 13 OR 15(d) "
+             "OF THE SECURITIES EXCHANGE ACT OF 1934\nFor the fiscal year ended December 31, 2025\nCommission File Number "
+             "001-00000\nOther Example Corp.\n(Exact name of registrant as specified in its charter)\n" + "Body text. " * 300)
+    TITLE = "Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2025"
+
+    def test_a_filing_on_another_companys_cover_fails(self):
+        self.assertEqual([v for v, _, _ in self.verdicts(self.TITLE, self.COVER, "Acme Robotics, Inc.")], ["fail"])
+        self.assertEqual([v for v, _, _ in self.verdicts(self.TITLE, self.COVER, "Other Example Corp.")], ["warn"])
+
+    def test_a_filing_for_another_year_fails(self):
+        cover = self.COVER.replace("December 31, 2025", "June 30, 2025") + " aggregate market value as of December 31, 2025"
+        self.assertEqual([v for v, _, _ in self.verdicts(self.TITLE, cover, "Other Example Corp.")], ["fail"])
+
+
+class CoversAsFilingsWriteThem(unittest.TestCase):
+    """Round 5 review: the cover rule binds to the company and the period without failing the ways an entry writes them."""
+
+    COVER = ("UNITED STATES SECURITIES AND EXCHANGE COMMISSION\nFORM 10-K\n(Mark One)\nANNUAL REPORT PURSUANT TO SECTION 13 "
+             "OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934\nFor the fiscal year ended December 31, 2025\nOR\nTRANSITION "
+             "REPORT PURSUANT TO SECTION 13 OR 15(d)\nCommission File Number 001-00000\nNORTHBRIDGE ROBOTICS, INC.\n"
+             "(Exact name of registrant as specified in its charter)\n" + "Body text. " * 300)
+
+    def verdict(self, author, title, cover=COVER):
+        return [f.verdict for f in entry_details.judge(author, "", title, cover) if f.part == "title"]
+
+    def test_the_ways_an_entry_writes_the_company_and_period_warn(self):
+        for author, title in (("Northbridge Robotics Incorporated", "Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2025"),
+                              ("Northbridge Robotics, Inc.", "Annual Report on Form 10-K for the Fiscal Year Ended 31 December 2025"),
+                              ("Northbridge Robotics, Inc.", "Annual Report on Form 10-K for the Fiscal Year Ended December 2025"),
+                              ("Northbridge Robotics, Inc.", "Annual Report on Form 10-K for the Fiscal Year Ended 2025"),
+                              ("Northbridge Robotics, Inc.", "Form 10-K for the Fiscal Year Ended December 31, 2025: Northbridge Robotics"),
+                              ("U.S. Securities and Exchange Commission",
+                               "Northbridge Robotics Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2025")):
+            with self.subTest(author=author, title=title):
+                self.assertEqual(self.verdict(author, title), [entry_details.WARN])
+
+    def test_another_period_on_the_cover_fails(self):
+        for title in ("Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2024",
+                      "Annual Report on Form 10-K for the Fiscal Year Ended June 30, 2025"):
+            with self.subTest(title=title):
+                self.assertEqual(self.verdict("Northbridge Robotics, Inc.", title), [entry_details.FAIL])
+        # A date the cover gives elsewhere than as the period it ends isn't that period.
+        cover = self.COVER.replace("For the fiscal year ended December 31, 2025",
+                                   "For the quarterly period ended June 30, 2025\nas of September 30, 2025")
+        self.assertEqual(self.verdict("Northbridge Robotics, Inc.",
+                                      "Quarterly Report on Form 10-Q for the Quarterly Period Ended September 30, 2025",
+                                      cover.replace("FORM 10-K", "FORM 10-Q")), [entry_details.FAIL])
+
+    def test_an_aggregator_author_and_a_title_naming_no_company_fails(self):
+        self.assertEqual(self.verdict("U.S. Securities and Exchange Commission",
+                                      "Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2025"), [entry_details.FAIL])
+
+    def test_a_chinese_title_inside_a_longer_one_spaced_a_character_apart_isnt_a_pass(self):
+        text = "示 例 科 技 2025 年 半 年 度 报 告 摘 要\n" + "正文。" * 50
+        self.assertEqual(self.verdict("", "年度报告摘要", text), [entry_details.WARN])
+        self.assertEqual(self.verdict("", "2025年半年度报告摘要", text), [])
+
+
 class FoundInReview(unittest.TestCase):
     """What adversarial review and QA found."""
 

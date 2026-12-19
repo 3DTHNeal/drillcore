@@ -308,6 +308,28 @@ class Arithmetic(Checked):
         self.assertEqual(research.VERDICT["not_parsed"], research.NOT_JUDGED)
 
 
+class SharesInWords(Checked):
+    """A share claimed in words, "half of", is one a source usually gives as a figure (49.6%, 1,204 of 2,410), which
+    the check can't tie to the words. It isn't found as written, but that's no sign it's wrong: a warning, read by hand.
+    A multiple that isn't a share, "doubled", fails as before."""
+
+    def setUp(self):
+        super().setUp()
+        (self.ws.root / "research" / "02_checks.md").write_text(NOTE.replace(
+            "- In 9M 2025 the order book was steady (S2).",
+            "- Half of the order book falls due within a year (S2).\n- A third of staff work in research (S2).\n"
+            "- The order book doubled in 2025 (S2)."), encoding="utf-8")
+
+    def test_a_share_in_words_is_a_warning_and_a_multiple_still_fails(self):
+        found = self.by_item("numbers")
+        self.assertEqual(found["Half of"][0], "share_in_words")
+        self.assertEqual(research.VERDICT["share_in_words"], research.WARN)
+        self.assertIn("by hand", found["Half of"][1])
+        self.assertEqual(found["A third of"][0], "share_in_words")
+        self.assertEqual(found["doubled"][0], "not_in_source")
+        self.assertNotIn("multiple half of", found["Half of"][1])  # Said as the note writes it.
+
+
 class Numbers(Checked):
     def test_each_row_is_judged_by_the_assay_against_the_sources_it_cites(self):
         found = {r.item: (r.status, r.detail) for r in self.results("numbers") if r.status == "not_in_source"}

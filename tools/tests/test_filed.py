@@ -135,6 +135,95 @@ class Filed(unittest.TestCase):
         self.assertEqual((verdict, item), (judge.WARN, "84.3%"))  # The judge names a figure as the draft writes its digits.
         self.assertIn("from the SEC's facts as filed, -84.3% (= -31.571 / 37.482) gives -84.2298%", detail)
 
+    def test_a_draft_that_gives_the_figure_as_filed_is_warned_not_failed(self):
+        # The pilot's case: a draft corrected to what the facts as filed give, as the warning above advised, while the
+        # notes still give the rounding. The draft is right by the filings; the notes are behind it.
+        for sentence, written in (("Larkspur's operating margin was -84.2% in 2025.\n", "84.2%"),
+                                  ("Larkspur's return on equity was -184.7% in 2025.\n", "184.7%"),
+                                  ("Larkspur's operating margin was -84.23% in 2025.\n", "84.23%")):
+            with self.subTest(sentence=sentence):
+                found = [f for f in self.draft(sentence) if f[1] == written]
+                self.assertTrue(found, sentence)
+                self.assertEqual({verdict for verdict, _, _ in found}, {judge.WARN})
+                detail = found[0][2]
+                self.assertIn("facts as filed", detail)
+                self.assertIn("02_ratios.md:9", detail)  # Where to bring the notes up to date.
+
+    def test_a_figure_as_filed_the_notes_give_for_something_else_is_warned_of_once_as_filed(self):
+        # The pilot's Appendix A: the draft's figure as filed stands elsewhere in the notes, on a line about another
+        # thing, so it isn't missing, and the warnings said only that it may be a figure for something else.
+        note = NOTE.replace("## 2. Costs\n", "## 2. Costs\n\n- Plate waste at the Ostrava plant: -84.2% over the decade (S1).\n")
+        (self.ws.root / "research" / "02_ratios.md").write_text(note, encoding="utf-8")
+        found = [f for f in self.draft("Larkspur's operating margin was -84.2% in 2025.\n") if f[1] == "84.2%"]
+        self.assertEqual(len(found), 1, found)
+        verdict, _, detail = found[0]
+        self.assertEqual(verdict, judge.WARN)
+        self.assertIn("facts as filed", detail)
+        self.assertIn("02_ratios.md:", detail)
+        # A figure about something else that the facts as filed don't make this working's keeps its warning.
+        found = [f for f in self.draft("Larkspur's staff turnover was -84.2% in 2025.\n") if f[1] == "84.2%"]
+        self.assertTrue(found)
+        self.assertNotIn("facts as filed", " ".join(detail for _, _, detail in found))
+
+    def entities(self, *names):
+        toml = self.ws.root / "workspace.toml"
+        toml.write_text(toml.read_text(encoding="utf-8") + "\n[consistency]\nentities = ["
+                        + ", ".join(f'"{name}"' for name in names) + "]\n", encoding="utf-8")
+
+    def test_a_figure_as_filed_for_another_company_isnt_the_workings_copy(self):
+        # Round 5 review: a sentence that names the working's company in passing gives the figure for another.
+        self.entities("Larkspur", "Ostrava", "Wexford")
+        note = NOTE.replace("## 2. Costs\n", "## 2. Costs\n\n- Wexford's plate waste: -84.2% over the decade (S1).\n")
+        (self.ws.root / "research" / "02_ratios.md").write_text(note, encoding="utf-8")
+        for draft in ("Ostrava's operating margin was -84.2% in 2025, far below Larkspur's.\n",
+                      "Operating margin, Larkspur Printing and Ostrava, 2025\n\n| Company | Operating margin |\n|---|---|\n"
+                      "| Ostrava | -84.2% |\n"):
+            with self.subTest(draft=draft):
+                found = [f for f in self.draft(draft) if f[1] == "84.2%"]
+                self.assertTrue(found)
+                self.assertNotIn("facts as filed", " ".join(detail for _, _, detail in found))
+        # Without the passing mention, a figure the notes don't give for another company still fails.
+        (self.ws.root / "research" / "02_ratios.md").write_text(NOTE, encoding="utf-8")
+        found = self.draft("Ostrava's operating margin was -84.2% in 2025, far below Larkspur's.\n")
+        self.assertIn(judge.FAIL, {verdict for verdict, item, _ in found if item == "84.2%"})
+
+    def test_a_tables_caption_names_its_subject_not_each_columns_measure(self):
+        draft = ("Larkspur Printing: operating margin and staff turnover\n\n| Year | Operating margin | Staff turnover |\n"
+                 "|---|---|---|\n| 2025 | -84.3% | -84.2% |\n")
+        found = [f for f in self.draft(draft) if f[1] == "84.2%"]
+        self.assertTrue(found)
+        self.assertNotIn("facts as filed", " ".join(detail for _, _, detail in found))
+
+    def test_a_column_headed_result_leaves_the_measure_to_the_rows_first_cell(self):
+        # The pilot's $446.9M: the notes' table heads its column "Result" and names the measure in the row's first cell.
+        note = NOTE.replace("## 2. Costs\n", "## 3. Totals, Larkspur Printing (COMPUTED)\n\n| Item | Result |\n|---|---|\n"
+                            "| Larkspur net income, 2024, USD millions | 63.0 (= 33.7 + 29.3) |\n\n## 2. Costs\n")
+        (self.ws.root / "research" / "02_ratios.md").write_text(note, encoding="utf-8")
+        found = [f for f in self.draft("Larkspur's net income was $63.1 million in 2024.\n") if "63.1" in f[1]]
+        self.assertEqual([verdict for verdict, _, _ in found], [judge.WARN], found)
+        self.assertIn("facts as filed", found[0][2])
+
+    def test_a_figure_as_filed_but_about_something_else_still_fails(self):
+        found = self.draft("Ostrava's operating margin was -84.2% in 2025.\n")
+        self.assertIn(judge.FAIL, {verdict for verdict, item, _ in found if item == "84.2%"})
+        # Nor does a figure the facts as filed don't give pass because it's near one.
+        found = self.draft("Larkspur's operating margin was -84.5% in 2025.\n")
+        self.assertIn(judge.FAIL, {verdict for verdict, item, _ in found if item == "84.5%"})
+
+    def test_a_figure_as_filed_binds_to_the_workings_measure_year_scale_and_sign(self):
+        # Each of these rounds a value the facts as filed give, but isn't that working's figure: it fails as before.
+        for sentence, written in (("Larkspur's return on equity was -84.2% in 2025.\n", "84.2%"),  # another column's
+                                  ("Larkspur's operating margin was -84.2% in 2019.\n", "84.2%"),  # another year
+                                  ("Larkspur's revenue growth was -11.1% in 2025.\n", "11.1%")):  # the working is +11.3%
+            with self.subTest(sentence=sentence):
+                found = [f for f in self.draft(sentence) if f[1] == written]
+                self.assertIn(judge.FAIL, {verdict for verdict, _, _ in found}, sentence)
+        for sentence in ("Larkspur's revenue growth was +11.1% in 2025.\n", "Larkspur's revenue growth was 11.1% in 2025.\n"):
+            with self.subTest(sentence=sentence):
+                # Prose seldom writes a "+": an unsigned figure is the working's positive one.
+                found = [f for f in self.draft(sentence) if f[1] == "11.1%"]
+                self.assertEqual({verdict for verdict, _, _ in found}, {judge.WARN})
+
     def test_the_same_figure_about_something_else_is_not_warned_of(self):
         # The working is about Larkspur: a sentence that names only the measure, for another company, isn't its copy.
         found = self.draft("Ostrava's operating margin was -84.3% in 2025.\n")

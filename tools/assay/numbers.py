@@ -243,10 +243,11 @@ def not_measured(text: str, policy: Policy = MEASURED) -> list[tuple[str, int, i
     found = []
     for kind, pattern in NOT_MEASURED.items():
         if kind in policy.set_aside:
-            spans = [(m.start(), m.end()) for m in pattern.finditer(text)]
-            found += [(kind, start, end) for start, end in spans]
-            for start, end in spans:  # Blanked in place, so no later kind reads what this one took.
-                text = text[:start] + " " * (end - start) + text[end:]
+            def blank(m: re.Match[str], kind: str = kind) -> str:
+                found.append((kind, m.start(), m.end()))
+                return " " * (m.end() - m.start())
+            # Blanked to the same length in one pass, so no later kind reads what this one took.
+            text = pattern.sub(blank, text)
     if policy.negatives:
         found += [("negative", m.start(), m.end()) for m in NEGATIVE.finditer(text)]
     return sorted(found, key=lambda span: (span[1], span[2]))

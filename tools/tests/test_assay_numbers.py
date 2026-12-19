@@ -662,3 +662,4 @@ class Half(unittest.TestCase):
 
     def test_the_second_half_of_a_year_is_no_claim(self):
         self.assertEqual(self.flagged("In the second half of the year, and the first half of the decade.", "Nothing."), [])
+
