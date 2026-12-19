@@ -39,3 +39,27 @@
 - **Symptom:** Adversarial review: `Net debt (2025)−(2024) = 12.1`, `pp. 12-(14) = 2` and `range 10−15% = 5 points` were read as sums and failed, and a working in backticks was still read from the middle.
 - **Cause:** A minus touching its figures was read as an operator wherever it stood, and a backtick or letter before a figure joined it to a word.
 - **Rule:** Phrase family, not phrase: `GluedOperators` now holds the unsure forms, which abstain, beside those read whole.
+
+### 2026-12-19 Own measurements judged against the link naming what was measured
+
+- **Symptom:** A pilot on round 6 failed 39 figures, all false: commit counts and test results on rows whose first cell or line links the repository or pull request measured were judged against that page.
+- **Cause:** A link was read as a citation wherever it stood, and the notes had no way to say a figure was their own, as COMPUTED says one is worked out.
+- **Rule:** Phrase family, not phrase: the MEASURED and OWN markers, and a first cell's link as the row's subject, are tables of cases that must and mustn't count in `tools/tests/test_own_measures.py`.
+
+### 2026-12-19 One bracketed label failing every line
+
+- **Symptom:** The same pilot failed 23 citations: one "(S2, a side test)" in a note with no Sources list made S2 a key on 13 lines, each a failure.
+- **Cause:** Round 6 made a bracketed S key a key for the whole note where no note cites by keys, so a label written once in brackets failed wherever it was written.
+- **Rule:** Measure a filter before keeping it: round 6's fix for "(S1)" was tested on one line written in the tool's format, not on notes whose labels share the key's shape.
+
+### 2026-12-19 Bot checks stored by an older version left unnoticed
+
+- **Symptom:** The pilot's workspace, fetched before round 6, still held a "Request Access" page as a source's text, and `status` said nothing of it.
+- **Cause:** Only `fetch` and `fetch --reread` held stored text to the bot-check test, and "Request Access" wasn't a known challenge title.
+- **Rule:** Pre-review sweep: try each change on a workspace an older version made, as well as a fresh one.
+
+### 2026-12-19 A quotation judged against another link on its line
+
+- **Symptom:** The pilot's quotation "Scroll Up" was judged against a page its line linked for something else, not the link beside it.
+- **Cause:** A quotation was held to every link on its line, as a key on the line is.
+- **Rule:** Phrase family, not phrase: `QuotationBinding` in `tools/tests/test_own_measures.py` holds where a quotation's link stands.
