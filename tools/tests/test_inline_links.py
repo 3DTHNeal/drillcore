@@ -162,15 +162,23 @@ class Labels(Links):
         for label in ("R2b", "S2"):
             self.assertNotIn(label, out)
 
-    def test_a_key_with_no_sources_list_anywhere_fails_and_says_where_its_entry_goes(self):
-        self.notes(**{"01_n": "# N\n\n- Revenue was 551.1 (S1).\n"})
+    def test_a_key_with_no_sources_list_anywhere_warns_and_says_where_its_entry_goes(self):
+        # Round 6 had "(S1)" with no Sources list anywhere fail, so the writer is told where its entry goes. A label in
+        # brackets reads the same, so since round 7 it's one warning a note for each key, which still says so, and a
+        # run that judged nothing still exits 1 and says how to cite.
+        self.notes(**{"01_n": "# N\n\n- Revenue was 551.1 (S1).\n- Costs were 12.0 (S1).\n"})
         self.fetched()
         out, err, code = self.run_with("check")
         self.assertEqual(code, 1, out + err)
-        self.assertIn("FAIL citations 01_n.md:3 [S1] 'S1': no Sources list this note can use names it", out)
-        self.assertIn("1 cites a key that no Sources entry gives an address for", err)
+        self.assertNotIn("FAIL citations", out)
+        warned = [line for line in out.splitlines() if line.startswith("  WARNING citations 01_n.md")]
+        self.assertEqual(len(warned), 1, out)
+        self.assertIn("01_n.md:3 [S1] 'S1': S1 is written in brackets", warned[0])
+        self.assertIn("no Sources list defines it", warned[0])
+        self.assertIn("Sources heading", warned[0])
+        self.assertIn("Nothing in the notes was judged against a source", err)
+        self.assertIn("2 cite no source", err)
         self.assertIn("Sources heading", err)
-        self.assertNotIn("cites no source", err)
 
     def test_s_shaped_labels_are_no_keys_where_no_note_cites_by_keys(self):
         self.notes(**{"01_lens": f"# Lens\n\n- Scenario S1 gives 42 hits ([survey]({PAPER})).\n"})

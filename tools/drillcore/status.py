@@ -17,7 +17,7 @@ from typing import Any
 
 from assay import seal as assay_seal
 
-from . import citations, identity, overlap, record, sourcedb
+from . import citations, identity, overlap, record, research, sourcedb
 from .workspace import Workspace
 
 # How a cited address stands, in the order `status` lists them.
@@ -141,11 +141,21 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
         # Left unread on purpose, as a data service's address usually is, it's no step to take.
         listed += (f" (list a JSON address under [sources] read_json in {ws.config_path.name}, then `{identity.SLUG} fetch`, "
                    "only if the notes take figures from that very file)")
+    # A bot check an older version stored as a page's text: only `fetch --reread` records it as the refusal it is.
+    stale_checks = sourcedb.stored_bot_checks(con) if table(con, "documents") and table(con, "fetches") else []
+    if stale_checks:
+        listed += (f"; {len(stale_checks)} stored as text that reads as a bot check, not the page, by a version before "
+                   "this one held a page to that test")
     said.lines.append(("sources", listed + ("; the notes cite addresses `sources` hasn't recorded" if stale_sources else "")))
     if stale_sources:
         said.need("sources", "since the notes cite new addresses")
     if states[NOT_FETCHED]:
         said.need("fetch", f"to fetch the {len(states[NOT_FETCHED])} not fetched")
+    if stale_checks:
+        said.need("fetch --reread", f"to record the {plural(len(stale_checks), 'page')} stored as text that "
+                  f"read{'s' if len(stale_checks) == 1 else ''} as a bot check, such as {stale_checks[0]}, as refused, "
+                  "so nothing is judged against it; then save each from your browser and load it with "
+                  f"`{identity.SLUG} import-text URL PAGE`")
     gather = states[MADE_UP] + states[REFUSED] + states[BLOCKED] + states[NO_TEXT]
     if not states[WITH_TEXT] and (gather or states[FAILED]):
         load(said, states)
@@ -195,7 +205,9 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
         said.advise(f"nothing in the notes was judged against a source when `check` last ran. Cite the source of each "
                     f"line with a figure or a quotation, with {citations.FORMAT}; then run `{identity.SLUG} check`")
     if check and check[1].get("failed"):
-        said.need("review", "to step through what `check` failed beside its source")
+        code = check[1].get(research.CODE_FAILED, 0)
+        said.need("review", "to step through what `check` failed beside its source" + (
+            f"; {plural(code, 'figure')} failed against a code repository's page alone: {research.OWN_ADVICE}" if code else ""))
     if states[PDF_UNREAD]:
         said.need("fetch --reread", ("to read the " if shutil.which("pdftotext") else "after installing pdftotext, to read the ")
                   + f"{len(states[PDF_UNREAD])} PDF stored; one that still has none is a scan: load its text with "

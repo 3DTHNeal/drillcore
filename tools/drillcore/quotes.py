@@ -31,13 +31,27 @@ import argparse
 import csv
 import re
 import sqlite3
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
 
 from assay import text as assay_text
 
 from . import pages, waivers
-from .sourcedb import NOT_NOTES, URL, binding, cited_keys, cited_on, cited_parts, no_address, note_files, table_headers
+from .sourcedb import (
+    MARKDOWN_LINK,
+    NOT_NOTES,
+    URL,
+    address_spans,
+    binding,
+    by_keys,
+    cited_keys,
+    cited_on,
+    cited_parts,
+    no_address,
+    note_files,
+    table_headers,
+    unsourcing_subject,
+)
 from .workspace import Workspace
 
 SCHEMA = """
@@ -190,6 +204,36 @@ def surroundings(text: str, start: int, end: int, header: list[str]) -> str:
     ends = [m.end() for m in SENTENCE_END.finditer(text, 0, start)]
     after = SENTENCE_END.search(text, end)
     return text[ends[-1] if ends else 0:after.start() if after else len(text)]
+
+
+# What may stand between a quotation and the link that gives its source: "Scroll Up" ([the docs](...)), or "..." — [x](...).
+BESIDE = re.compile(r"[\s(\[\-–—:]*")
+
+
+def own_links(text: str, start: int, end: int, links: list[str]) -> list[str]:
+    """The links a quotation at `start` to `end` in a line or paragraph cites, of the `links` it writes: on a line that
+    links more than one page, the link the quotation is in or that stands straight after it, else those in its own
+    sentence (in a table, its cell), and only when there are none, every one. A quotation is tied to its own link, not
+    to a page the line links for something else."""
+    if len(links) < 2:
+        return links
+    # Each link with the words that carry it, `[the docs](https://...)`, or an address written bare.
+    carried = [(m.start(), m.end(), url) for m in MARKDOWN_LINK.finditer(text)
+               for _, _, url in address_spans(m.group(1)) if url in links]
+    spans = carried + [(a, b, url) for a, b, url in address_spans(text)
+                       if url in links and not any(lo <= a < hi for lo, hi, _ in carried)]
+    spans.sort()
+    for lo, hi, url in spans:
+        if lo <= start and end <= hi or lo >= end and BESIDE.fullmatch(text, end, lo):
+            return [url]
+    if text.startswith("|"):
+        left, right = text.rfind("|", 0, start), text.find("|", end)
+        lo, hi = left + 1, right if right >= 0 else len(text)
+    else:
+        ends = [m.end() for m in SENTENCE_END.finditer(text, 0, start)]
+        after = SENTENCE_END.search(text, end)
+        lo, hi = ends[-1] if ends else 0, after.start() if after else len(text)
+    return list(dict.fromkeys(url for a, b, url in spans if lo <= a and b <= hi)) or links
 
 
 def _attributed(elsewhere: re.Pattern[str] | None, words: str) -> str:
@@ -347,6 +391,8 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
     to one comes back with the status "not_a_source"."""
     found: list[Quote] = []
     blocks = list(_blocks(text))
+    # In a note with no Sources list, a table row's first cell that is a link names the row's subject (`sourcedb`).
+    listed = by_keys(known) if isinstance(known, Mapping) else True
     headers = table_headers(text) if elsewhere else {}
     section: list[str] = []
     section_pins: dict[str, pages.Pin] = {}
@@ -370,8 +416,10 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
             section = cited_on(heading, known)
             section_pins = pages.pins_in(heading, known)
             continue
-        own_keys, own_links = cited_parts(block.text, known)
-        own = binding(own_keys, own_links, section)[0] if own_keys or own_links else []
+        own_keys, links = cited_parts(block.text, known)
+        subject = "" if listed or block.kind != "table" else unsourcing_subject(block.text, known)
+        links = [link for link in links if link != subject]
+        own = binding(own_keys, links, section)[0] if own_keys or links else []
         if block.kind == "blockquote":
             before = blocks[at - 1][1] if at else None
             after = blocks[at + 1][1] if at + 1 < len(blocks) else None
@@ -389,7 +437,7 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
                                    "not_a_source" if why else "", detail=why, speaker=speaker_of(said_by, said_by.index(" | ")),
                                    pins=pins_for(keys, block, lead_in, attribution)))
             continue
-        keys, basis = binding(own_keys, own_links, section)
+        keys, basis = binding(own_keys, links, section)
         pins = pins_for(keys, block) if own else pins_for(keys)
         body = URL.sub(blank, CODE_SPAN.sub(blank, block.text))
         # The words around a quotation, without any quotation's own words, say who said it: in a table, the whole row.
@@ -405,8 +453,12 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
                     around = surroundings(unquoted, match.start(), match.end(), [])
                     opened = [end.end() for end in SENTENCE_END.finditer(unquoted, 0, match.start())]
                     at = match.start() - (opened[-1] if opened else 0)
-                found.append(Quote(note_file, line_no, "inline", quoted, tuple(keys), basis, "not_a_source" if why else "",
-                                   detail=why, speaker=speaker_of(around, at), pins=pins))
+                bound = keys
+                if len(links) > 1:
+                    bound = binding(own_keys, own_links(block.text, match.start(), match.end(), links), section)[0]
+                found.append(Quote(note_file, line_no, "inline", quoted, tuple(bound), basis, "not_a_source" if why else "",
+                                   detail=why, speaker=speaker_of(around, at),
+                                   pins=pins if bound == keys else tuple(pin for pin in pins if pin.key in bound)))
         if block.kind == "prose":
             # Prose under a heading can name the sources for what follows it by their keys; a link in it cites it alone.
             section = section + [key for key in own_keys if key not in section]

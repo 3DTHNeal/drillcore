@@ -66,6 +66,8 @@ VERDICT = {
     "lapsed_waiver": WARN, "unused_waiver": WARN,
     # citations: a key cited, then an entry in a Sources list and the fetching of its address
     "resolves": PASS, "unresolved": FAIL, "no_url": FAIL, "no_lender": FAIL, "unused": WARN,
+    # citations: a key written in brackets, as "(S2)", where no note has a Sources list: once a note for each key
+    "unlisted_key": WARN,
     # citations: a Sources entry whose title its stored source doesn't hold
     "entry_mismatch": WARN,
     "not_fetched": NOT_JUDGED, "fetch_failed": NOT_JUDGED, "fetch_refused": NOT_JUDGED, "no_text": NOT_JUDGED,
@@ -87,6 +89,8 @@ VERDICT = {
     "inputs_traced": PASS, "input_not_traced": WARN, "input_not_judged": NOT_JUDGED,
     # any check that needs a source
     "source_text_unavailable": NOT_JUDGED, "no_source_key": NOT_JUDGED,
+    # numbers: a row the notes give as their own measurements, which isn't held to what it links
+    "own_measure": NOT_JUDGED,
     # sections a workspace names: enough lines under the heading held to a source, too few, none matching, or too few
     # until a source is fetched; and a rule that covers no note
     "covered": PASS, "thin": FAIL, "section_missing": FAIL, "section_not_judged": NOT_JUDGED, "unused_rule": WARN,
@@ -95,9 +99,14 @@ REPORT = "research_checks.csv"
 # The checks that judge a line against the text of a source. When none of their results was judged, a run has shown
 # nothing about the notes, however few failures it counts.
 AGAINST_SOURCES = ("quotations", "numbers")
+# A row the notes give as their own measurements (`sourcedb.OWN_MEASURE`): what it links names what was measured, and
+# its figures aren't looked for there.
+OWN_MEASURE = "own_measure"
+OWN_SAID = ("the notes give its figures as their own measurements (MEASURED or OWN on the row, its heading or its "
+            "lead-in), so they aren't judged against a source")
 # Statuses that aren't judged by the workspace's own say-so, so even a strict run leaves them be: a quotation of what
 # it says isn't a source, and a working on a row the notes don't say was worked out, which is a notice only.
-DECLARED = frozenset({"quotes_a_non_source", "not_recomputed"})
+DECLARED = frozenset({"quotes_a_non_source", "not_recomputed", OWN_MEASURE})
 # Where a line ends in a source, with the blanks around it. A PDF's text wraps a sentence wherever its page did, and on
 # Windows ends each line with two characters, so "$31" at the end of one line and "million" at the start of the next
 # were read as 31 and a stray word. Read as one line end, they're the one figure the sentence wrote.
@@ -630,8 +639,12 @@ def numbers(lines: list[NoteLine], sources: Sources, units: dict[tuple[str, int]
         claims = assay_numbers.quantities(body, POLICY)
         if not claims:
             continue
+        if line.own:
+            yield Result("numbers", line.note, line.line_no, OWN_MEASURE, line.keys, "", OWN_SAID, line.text)
+            continue
         if not line.keys:
-            yield Result("numbers", line.note, line.line_no, "no_source_key", line.keys, "", "the row cites no source", line.text)
+            yield Result("numbers", line.note, line.line_no, "no_source_key", line.keys, "",
+                         subject_said(line.subject) if line.subject else "the row cites no source", line.text)
             continue
         if not any(sources.urls[line.note].get(key) for key in line.keys):
             yield Result("numbers", line.note, line.line_no, "no_source_key", line.keys, "", sourcedb.no_address(line.keys), line.text)
@@ -1037,6 +1050,31 @@ def as_written(written: str, percents: set[Decimal]) -> str:
             f"{written} is that rate, write it as {shown}% here")
 
 
+# A code repository's page, or one of its changes: what a row about the notes' own runs links to name what it measured.
+CODE_HOST = re.compile(r"^https?://(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|git\.sr\.ht|"
+                       r"sourceforge\.net)/|/(?:pull|pulls|merge_requests|commit|commits|compare)/", re.I)
+# What `check` keeps of how many figures failed against such a page, for `status` to say what to do about them.
+CODE_FAILED = "advice: failed against a code repository"
+OWN_ADVICE = ("if they're the notes' own measurements, as counts of commits or test results, mark their heading or the "
+              "table's lead-in (MEASURED), and they aren't held to the page they link")
+
+
+def failed_against_code(results: list[Result], known: dict[str, dict[str, list[str]]]) -> int:
+    """How many figures failed against a source that is a code repository's page (`CODE_HOST`), alone: a link that
+    names what the notes measured, more often than a source for the figure."""
+    def code(r: Result) -> bool:
+        urls = [url for key in r.keys for url in known.get(r.note, {}).get(key, [key])]
+        return bool(urls) and all(CODE_HOST.search(url) for url in urls)
+    return sum(r.check == "numbers" and r.verdict == FAIL and code(r) for r in results)
+
+
+def subject_said(url: str) -> str:
+    """Why a row whose first cell is a link, and that cites nothing else, isn't judged (`sourcedb.subject_link`)."""
+    return (f"the row cites no source: the link in its first cell, {url}, names what the row is about, not where its "
+            "figures come from. Cite their source elsewhere on the row, or, if they're the notes' own measurements, "
+            "mark its heading or the table's lead-in (MEASURED)")
+
+
 # ---------------------------------------------------------------- all four
 
 # ---------------------------------------------------------------- sections
@@ -1126,7 +1164,10 @@ def nothing_judged(ws: Workspace, lines: list[NoteLine], results: list[Result]) 
         last = passage[-1]
         following = after.get((last.note, last.line_no))
         return last.kind == "prose" and last.text.endswith(":") and following is not None and following.kind == "row"
-    return sum(not leads_in(passage) and not any((line.note, line.line_no) in states for line in passage)
+    # A row the notes give as their own measurements says where its figures come from: they're the notes' own.
+    own = {(r.note, r.line_no) for r in results if r.status == OWN_MEASURE}
+    return sum(not leads_in(passage) and not any((line.note, line.line_no) in states or (line.note, line.line_no) in own
+                                                 for line in passage)
                for passage in passages(lines, headers))
 
 

@@ -36,7 +36,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Container, Iterator
+from collections.abc import Callable, Container, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
@@ -141,6 +141,8 @@ LOCAL = "file:"
 FILE_ADDRESS = re.compile(r"(?<![\w/.:])file:[^\s)>\"`\]]+")
 KEY_LINE = re.compile(r"^\s*-\s+\*{0,2}([A-Z]{1,2}\d{1,3}[a-z]?)\.\*{0,2}\s")
 KEY_TOKEN = re.compile(r"(?<![\w.\-/])([A-Z]{1,2}\d{1,3}[a-z]?)(?![\w\-])")
+# A Markdown link, its address in the brackets: `[a paper](https://...)`.
+MARKDOWN_LINK = re.compile(r"\[[^\]\n]*\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)")
 # Brackets that open with a key, as a citation is written: "(S1)", "(S1, S2)", "(S1 p. 4)".
 BRACKETED = re.compile(r"\(\s*[A-Z]{1,2}\d{1,3}[a-z]?(?![\w\-])[^()\n]*\)")
 SEC_FOLDER = re.compile(r"https://www\.sec\.gov/Archives/edgar/data/\d+/\d+/")
@@ -179,6 +181,10 @@ CLAIM_COLUMNS = ("claim_id", "note_file", "description", "cik", "concepts", "per
                  "tolerance")
 # Rows that say their figures were worked out rather than read from a source. They aren't looked for in one.
 WORKED_OUT = ("COMPUTED", "INFERENCE", "derived", "Derived", "Arithmetic", "arithmetic", "implied", "Implied")
+# Rows that say their figures are the notes' own measurements, as a count of commits or a test's results: MEASURED or
+# OWN, in capitals and as a word of its own, on the row, its heading or the lead-in above it. A link on such a row names
+# what was measured, not a source for the figure, so its figures aren't looked for in one.
+OWN_MEASURE = re.compile(r"(?<![\w-])(?:MEASURED|OWN)(?![\w-])")
 # A note's list of sources, under a heading that may carry a number, as "## 5. Sources", and may call it References,
 # a Bibliography or Works cited.
 SOURCES_WORDS = r"(?:\d+(?:\.\d+)*\.?\s+)?(?:Sources|References|Bibliography|Works cited)\b"
@@ -352,6 +358,32 @@ def cited_parts(text: str, known: Container[str]) -> tuple[list[str], list[str]]
     keys = list(dict.fromkeys(key for key in KEY_TOKEN.findall(text) if key in known))
     links = list(dict.fromkeys(url for _, _, url in address_spans(text) if url in known))
     return keys, links
+
+
+def subject_link(row: str) -> str:
+    """The address a table row's first cell is, whole: `| [scanner](https://...) | 412 |` or `| https://... | 412 |`,
+    or "" for none. Such a link names what the row is about, as a label does."""
+    if not row.startswith("|"):
+        return ""
+    first = cells(row)[0]
+    linked = MARKDOWN_LINK.fullmatch(first)
+    spans = address_spans(linked.group(1) if linked else first)
+    return spans[0][2] if len(spans) == 1 and (linked or (spans[0][0], spans[0][1]) == (0, len(first))) else ""
+
+
+def unsourcing_subject(row: str, known: Container[str]) -> str:
+    """The address a table row's first cell is (`subject_link`), when the row writes it nowhere else and the notes cite
+    it: in a note with no Sources list, it names what the row is about, and cites nothing by itself. "" for none."""
+    subject = subject_link(row)
+    if not subject or subject not in known or sum(url == subject for _, _, url in address_spans(row)) > 1:
+        return ""
+    return subject
+
+
+def by_keys(known: Mapping[str, list[str]]) -> bool:
+    """Whether a note has a Sources list to cite from, its own or the one it borrows: a key, not an address standing
+    for itself, with an address behind it."""
+    return any(urls and not (URL.match(key) or key.startswith(LOCAL)) for key, urls in known.items())
 
 
 def binding(own_keys: list[str], own_links: list[str], section: list[str]) -> tuple[list[str], str]:
@@ -1188,6 +1220,16 @@ def bot_check(read: Extracted) -> bool:
     return read.text is not None and entry_details.challenge(read.text, read.title or "")
 
 
+def stored_bot_checks(con: sqlite3.Connection) -> list[str]:
+    """Each fetched address whose stored text reads as a bot check (`bot_check`), as a version before this test was
+    there stored it, in order. Only reads: `fetch --reread` is what records each as the refusal it is. Text gathered by
+    hand is the person's to judge, and `import-text` warns of it when it's loaded."""
+    return [url for url, title, text, how in con.execute(
+        "SELECT d.url, d.title, d.text, d.extractor FROM documents d JOIN fetches f ON f.url = d.url WHERE "
+        "f.http_status = 200 AND f.raw_path IS NOT NULL AND d.text_chars < ? ORDER BY d.url", (entry_details.PLACEHOLDER_CHARS,))
+        if how in EXTRACTORS and not url.startswith(LOCAL) and bot_check(Extracted(title, text, ""))]
+
+
 def blocked_said(title: str | None, text: str | None) -> str:
     """What a fetch's record says of a bot check, with the title, or failing that the words, the site sent."""
     shown_as = " ".join((title or text or "").split())[:80]
@@ -1660,7 +1702,8 @@ def key_families(paths: list[Path], borrows: dict[str, str]) -> dict[str, frozen
     the list lacks, a typo or a missing entry, is still read as one, and fails. A note with no list to use cites no
     keys of its own, only another note's, so for it a word is a key only when a Sources list in the workspace defines
     that very key, or when it's in S and the workspace's notes cite by keys at all. A label such as "F1" or "R1a" in a
-    note that cites by links is no key."""
+    note that cites by links is no key, and nor is "(S2)" where no note cites by keys: `citations` warns of that once a
+    note (`bracketed_keys`), rather than every line that writes S2 failing."""
     texts = {path.name: path.read_text(encoding="utf-8") for path in paths}
     placed = {name: placed_entries(text) for name, text in texts.items()}
     # What makes a note one that cites by keys: an entry under a Sources heading, or one in the usual S elsewhere. A
@@ -1678,18 +1721,21 @@ def key_families(paths: list[Path], borrows: dict[str, str]) -> dict[str, frozen
         else:
             families[name] = every | (frozenset({USUAL_LETTERS}) if every else frozenset())
         families[name] |= frozenset(alone[name] | alone.get(borrows.get(name, ""), set()))
-        if USUAL_LETTERS not in families[name]:
-            # Where no note cites by keys, a key in the usual S, written as a citation is, in brackets of its own, as
-            # "(S1)" or "(S1, S2)", is still one: it cites a list that isn't there, and fails. "Scenario S1" is a label.
-            families[name] |= bracketed_keys(texts[name])
     return families
 
 
-def bracketed_keys(text: str) -> frozenset[str]:
-    """Each key in the usual S a note writes as a citation, in brackets that open with it: "(S1)", "(S1, S2)" or
-    "(S1 p. 4)"."""
-    return frozenset(key for group in BRACKETED.finditer(URL.sub(" ", text)) for key in KEY_TOKEN.findall(group.group(0))
-                     if key_letters(key) == USUAL_LETTERS)
+def bracketed_keys(text: str) -> dict[str, int]:
+    """Each key in the usual S a note's body writes as a citation is written, in brackets that open with it, "(S1)",
+    "(S1, S2)" or "(S1 p. 4)", with the line it's first written so on. Where no note cites by keys, such a word is no
+    key (`key_families`): it may be a citation of a list that isn't there, or a label, as "(S2, a side test)" is, and
+    `citations` warns of it once a note (`unlisted_keys`)."""
+    found: dict[str, int] = {}
+    for line_no, row in enumerate(text.splitlines(), 1):
+        for group in BRACKETED.finditer(URL.sub(" ", row)):
+            for key in KEY_TOKEN.findall(group.group(0)):
+                if key_letters(key) == USUAL_LETTERS:
+                    found.setdefault(key, line_no)
+    return found
 
 
 def reads_as_key(key: str, family: frozenset[str]) -> bool:
@@ -1749,6 +1795,11 @@ class NoteLine:
     pins: tuple[pages.Pin, ...] = ()
     # The heading the line sits under.
     heading: str = ""
+    # Whether the line, its heading or the prose leading into it says its figures are the notes' own measurements.
+    own: bool = False
+    # The address a table row's first cell is, whole, in a note with no Sources list: it names what the row is about,
+    # and cites nothing by itself (`subject_link`).
+    subject: str = ""
 
 
 def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
@@ -1763,7 +1814,8 @@ def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
         section_pins: dict[str, pages.Pin] = {}
         heading = ""
         section = "notes"
-        heading_worked_out = prose_worked_out = False
+        heading_worked_out = prose_worked_out = heading_own = prose_own = False
+        listed = by_keys(urls_by_key)
         for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             row = line.strip()
             own_keys, own_links = cited_parts(row, urls_by_key)
@@ -1773,29 +1825,37 @@ def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
                 section = "sources" if SOURCES_HEADING.match(row) else "gaps" if NOT_NOTES.match(row) else "notes"
                 section_keys, section_pins, heading = row_keys, row_pins, row
                 heading_worked_out, prose_worked_out = any(word in row for word in WORKED_OUT), False
+                heading_own, prose_own = bool(OWN_MEASURE.search(row)), False
                 yield NoteLine(path.name, line_no, row, "heading", section, tuple(row_keys), "row", heading_worked_out,
-                               tuple(row_pins.values()), row)
+                               tuple(row_pins.values()), row, heading_own)
                 continue
             if not row or re.fullmatch(r"\|[\s\-:|]+\|", row):
                 continue
             kind = "row" if row.startswith(("|", "- ")) else "prose"
-            keys, basis = binding(own_keys, own_links, section_keys)
+            subject = "" if listed else unsourcing_subject(row, urls_by_key)
+            keys, basis = binding(own_keys, [link for link in own_links if link != subject], section_keys)
             pins = {**section_pins, **row_pins} if basis == "row" else section_pins
             if kind == "prose":
                 # Prose under a heading can name the sources for the rows below it by their keys, or say they're
-                # arithmetic. A link in prose cites that prose alone: "the code is at [its repo](...)" cites nothing below.
+                # arithmetic or the notes' own measurements. A link in prose cites that prose alone: "the code is at
+                # [its repo](...)" cites nothing below.
                 prose_worked_out = any(word in row for word in WORKED_OUT)
+                prose_own = bool(OWN_MEASURE.search(row))
                 section_keys = section_keys + [key for key in own_keys if key not in section_keys]
                 section_pins = {**{key: pin for key, pin in row_pins.items() if key in own_keys}, **section_pins}
             worked_out = heading_worked_out or prose_worked_out or any(word in row for word in WORKED_OUT)
+            own = heading_own or prose_own or bool(OWN_MEASURE.search(row))
             yield NoteLine(path.name, line_no, row, kind, section, tuple(keys), basis, worked_out,
-                           tuple(pin for key, pin in pins.items() if key in keys), heading)
+                           tuple(pin for key, pin in pins.items() if key in keys), heading, own, subject)
 
 
 
 # What a line may write with digits that is no figure: a list's number, a year, as in "[Smith 2019]".
 LIST_NUMBER = re.compile(r"^\s*(?:[-*+]\s+)?\d+[.)]\s")
 YEAR_LIKE = re.compile(r"(?<![\d.,])(?:1[89]|20)\d\d(?![\d.,%])")
+
+
+QUOTATION_MARK = re.compile(r"[\"“”]")
 
 
 def holds_claim(line: NoteLine, known: Container[str]) -> bool:
@@ -1813,6 +1873,8 @@ def claimed_addresses(ws: Workspace, con: sqlite3.Connection) -> set[str]:
     found: set[str] = set()
     known = cited_keys(ws, con)
     for line in note_lines(ws, con):
+        if line.own and not QUOTATION_MARK.search(URL.sub(" ", line.text)) and not line.text.startswith(">"):
+            continue  # Its figures are the notes' own, and aren't held to what it links.
         if line.section == "notes" and line.kind != "heading" and holds_claim(line, known.get(line.note, {})):
             found.update(key for key in line.keys if URL.match(key) or key.startswith(LOCAL))
     return found

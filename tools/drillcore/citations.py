@@ -83,6 +83,13 @@ def entries(path: Path) -> list[tuple[int, str]]:
     return sourcedb.source_entries(path.read_text(encoding="utf-8"))
 
 
+def unlisted(key: str) -> str:
+    """What `citations` says of a key written in brackets where no Sources list defines it (`sourcedb.bracketed_keys`)."""
+    return (f"{key} is written in brackets, as a citation is, but no Sources list defines it, so it cites nothing, on "
+            f"this line or another. If it cites a source, give it an entry under a Sources heading, as `## Sources` then "
+            f"`- **{key}.** Title. https://...`, or cite the page with a link; if it's a label, it needs nothing.")
+
+
 def json_advice(ws: Workspace, url: str) -> str:
     """What to do about a JSON source with no text. `fetch` reads a listed copy it already holds, without fetching."""
     if url in sourcedb.json_addresses(ws):
@@ -272,6 +279,14 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
             for _, _, url in dict.fromkeys(sourcedb.address_spans(row)):
                 if url in addresses[name]:
                     found.append(Citation(name, line_no, url, "resolves", "a link to the page", row))
+        if sourcedb.USUAL_LETTERS not in families[name]:
+            # No note cites by keys, so "(S2)" is no key: a citation of a list that isn't there, or a label, as "(S2, a
+            # side test)". Once a note for each, rather than on every line that writes it.
+            body = dict(sourcedb.note_body(path))
+            text = "\n".join(body.get(number, "") for number in range(1, max(body, default=0) + 1))
+            for key, line_no in sourcedb.bracketed_keys(text).items():
+                if not sourcedb.reads_as_key(key, families[name]):
+                    add(name, line_no, "warning", "unlisted_key", unlisted(key), key)
 
     claimed = sourcedb.claimed_addresses(ws, con)
     for path in paths:

@@ -53,7 +53,7 @@ def figure(value: float) -> str:
 
 
 # A status a count reads wrong beside, as a person reads it: "1 with inputs traced", not "1 inputs traced".
-SAID = {"inputs_traced": "with inputs traced"}
+SAID = {"inputs_traced": "with inputs traced", "own_measure": "own measurements, not judged"}
 
 
 def said(status: str) -> str:
@@ -409,7 +409,9 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
               f"{'it' if len(unread) == 1 else 'them'} was judged:")
         say_unread(unread, sys.stdout)
     # Kept for `proof`, which holds a draft's account of this run to it (`record`), with what the counts are made of.
-    record.keep(con, ws, "check", record.counts(judged, Counter((r.verdict, r.status) for r in results)) | record.parts(results))
+    code_failed = research.failed_against_code(results, sourcedb.cited_keys(ws, con)) if failed else 0
+    record.keep(con, ws, "check", record.counts(judged, Counter((r.verdict, r.status) for r in results)) | record.parts(results)
+                | ({research.CODE_FAILED: code_failed} if code_failed else {}))
     print(f"{len(failed)} failed" + (f", {waived} waived" if waived else "") + (f", {plural(warned, 'warning')}" if warned else "")
           + f"; {changes.summary()}")
     print(f"wrote {ws.data / research.REPORT}")
@@ -444,12 +446,19 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
         if untraced:
             advice.append(f"{plural(untraced, 'input')} of a worked-out figure {'is' if untraced == 1 else 'are'} traced "
                           "to no row of the notes and no source: write each in a row citing the source that gives it.")
+        own = sum(r.status == research.OWN_MEASURE for r in results)
+        if own:
+            advice.append(f"{plural(own, 'row')} give{'s' if own == 1 else ''} the notes' own measurements (MEASURED), "
+                          "which aren't judged against a source.")
         if not advice:
             advice.append("The notes hold no figure in a row and no quotation for the checks to judge against a source"
                           + (", so each line is for a reader to hold to its sources." if bare else "."))
         print("Nothing in the notes was judged against a source, so this run shows nothing about them. " + " ".join(advice),
               file=sys.stderr)
         return 1
+    if code_failed:
+        print(f"{plural(code_failed, 'figure')} failed against a code repository's page alone: {research.OWN_ADVICE}.",
+              file=sys.stderr)
     if strict and (warned or left_open):
         print(f"Strict: {plural(warned, 'warning')} and {len(left_open)} not judged. Each must pass, or be accepted in "
               f"{waivers.FILE.as_posix()}.", file=sys.stderr)
