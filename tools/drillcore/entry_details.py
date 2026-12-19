@@ -61,12 +61,13 @@ PLACEHOLDER_CHARS = 2000
 CHALLENGE = (r"(?:just a moment|checking (?:your browser|if the site connection is secure)|client challenge|"
              r"attention required|verify(?:ing)? (?:that )?you are (?:a )?human|are you a robot|pardon our interruption|"
              r"ddos protection by)")
-# A title that is a challenge's and nothing else, but for the site's name after a bar, or before one or a double colon:
-# "Just a moment...", "Attention Required! | Cloudflare", "Federal Register :: Request Access", not "Just a moment of
-# history" or "Request access to the archive". "Request access" is a challenge's title only: a page of work may open
-# with the words.
-CHALLENGE_TITLE = re.compile(rf"\s*(?:[^|:]*(?:\||::)\s*)?(?:{CHALLENGE}|request access)[\s.!?…:]*(?:[|\-–—]\s*[^|]*)?",
-                             re.I)
+# A title that is a challenge's and nothing else, but for the site's name after a bar: "Just a moment...",
+# "Attention Required! | Cloudflare", not "Just a moment of history".
+CHALLENGE_TITLE = re.compile(rf"\s*{CHALLENGE}[\s.!?…:]*(?:[|\-–—]\s*[^|]*)?", re.I)
+# "Request Access" is a bot check's title only alone or after a site's name and a double colon, as "Federal Register ::
+# Request Access", and only on a very short page (`CHALLENGE_CHARS`): a page of work may be called "Request Access |
+# Example Journal" or open with the words.
+REQUEST_ACCESS = re.compile(r"\s*(?:[^|:]+\s::\s*)?request access\s*", re.I)
 CHALLENGE_TEXT = re.compile(rf"\s*{CHALLENGE}\b", re.I)
 # How short a page that opens with a challenge's words must be to be one.
 CHALLENGE_CHARS = 500
@@ -83,7 +84,9 @@ def challenge(text: str, title: str = "") -> bool:
     one that opens with a challenge's words (`CHALLENGE`). A page that only mentions a captcha is a page."""
     if len(text) >= PLACEHOLDER_CHARS:
         return False
-    return bool(CHALLENGE_TITLE.fullmatch(title)) or (len(text) < CHALLENGE_CHARS and bool(CHALLENGE_TEXT.match(text)))
+    very_short = len(text) < CHALLENGE_CHARS
+    return (bool(CHALLENGE_TITLE.fullmatch(title)) or (very_short and bool(REQUEST_ACCESS.fullmatch(title)))
+            or (very_short and bool(CHALLENGE_TEXT.match(text))))
 
 
 QUOTED = re.compile(r"[\"“](?P<quoted>[^\"“”]+)[\"”]")

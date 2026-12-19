@@ -31,7 +31,7 @@ import argparse
 import csv
 import re
 import sqlite3
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, replace
 
 from assay import text as assay_text
@@ -43,14 +43,14 @@ from .sourcedb import (
     URL,
     address_spans,
     binding,
-    by_keys,
     cited_keys,
     cited_on,
     cited_parts,
     no_address,
     note_files,
+    stale_bot_checks,
+    stale_said,
     table_headers,
-    unsourcing_subject,
 )
 from .workspace import Workspace
 
@@ -109,6 +109,9 @@ class Quote:
     speaker: str = ""
     # The page or section a key is cited at, where the keys' line gives one: `S1 p.47`.
     pins: tuple[pages.Pin, ...] = ()
+    # Where else to look when `keys` don't hold it, in order, each with its pinpoints: on a line that links several
+    # pages, the links in the quotation's sentence or cell, then every link on the line (`link_tiers`).
+    wider: tuple[tuple[tuple[str, ...], tuple[pages.Pin, ...]], ...] = ()
 
 
 def readable(text: str) -> str:
@@ -210,22 +213,21 @@ def surroundings(text: str, start: int, end: int, header: list[str]) -> str:
 BESIDE = re.compile(r"[\s(\[\-–—:]*")
 
 
-def own_links(text: str, start: int, end: int, links: list[str]) -> list[str]:
-    """The links a quotation at `start` to `end` in a line or paragraph cites, of the `links` it writes: on a line that
-    links more than one page, the link the quotation is in or that stands straight after it, else those in its own
-    sentence (in a table, its cell), and only when there are none, every one. A quotation is tied to its own link, not
-    to a page the line links for something else."""
+def link_tiers(text: str, start: int, end: int, links: list[str]) -> list[list[str]]:
+    """Where a quotation at `start` to `end` in a line or paragraph is looked for, of the `links` it writes, in order:
+    on a line that links more than one page, the link the quotation is in or that stands straight after it, then those
+    in its own sentence (in a table, its cell), then every one. The link beside it is the first place to look, not the
+    only one: a quotation isn't failed for its neighbour when another link on its line gives it."""
     if len(links) < 2:
-        return links
+        return [links]
     # Each link with the words that carry it, `[the docs](https://...)`, or an address written bare.
     carried = [(m.start(), m.end(), url) for m in MARKDOWN_LINK.finditer(text)
                for _, _, url in address_spans(m.group(1)) if url in links]
     spans = carried + [(a, b, url) for a, b, url in address_spans(text)
                        if url in links and not any(lo <= a < hi for lo, hi, _ in carried)]
     spans.sort()
-    for lo, hi, url in spans:
-        if lo <= start and end <= hi or lo >= end and BESIDE.fullmatch(text, end, lo):
-            return [url]
+    beside = next(([url] for lo, hi, url in spans
+                   if lo <= start and end <= hi or lo >= end and BESIDE.fullmatch(text, end, lo)), [])
     if text.startswith("|"):
         left, right = text.rfind("|", 0, start), text.find("|", end)
         lo, hi = left + 1, right if right >= 0 else len(text)
@@ -233,7 +235,12 @@ def own_links(text: str, start: int, end: int, links: list[str]) -> list[str]:
         ends = [m.end() for m in SENTENCE_END.finditer(text, 0, start)]
         after = SENTENCE_END.search(text, end)
         lo, hi = ends[-1] if ends else 0, after.start() if after else len(text)
-    return list(dict.fromkeys(url for a, b, url in spans if lo <= a and b <= hi)) or links
+    near = list(dict.fromkeys(url for a, b, url in spans if lo <= a and b <= hi))
+    tiers: list[list[str]] = []
+    for tier in (beside, near, links):
+        if tier and tier not in tiers:
+            tiers.append(tier)
+    return tiers
 
 
 def _attributed(elsewhere: re.Pattern[str] | None, words: str) -> str:
@@ -391,8 +398,6 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
     to one comes back with the status "not_a_source"."""
     found: list[Quote] = []
     blocks = list(_blocks(text))
-    # In a note with no Sources list, a table row's first cell that is a link names the row's subject (`sourcedb`).
-    listed = by_keys(known) if isinstance(known, Mapping) else True
     headers = table_headers(text) if elsewhere else {}
     section: list[str] = []
     section_pins: dict[str, pages.Pin] = {}
@@ -416,9 +421,9 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
             section = cited_on(heading, known)
             section_pins = pages.pins_in(heading, known)
             continue
+        # Every link on a row counts for its quotations, a first cell's that names the row's subject too: someone's
+        # words come from somewhere, and the page the row is about is the first place to look for them.
         own_keys, links = cited_parts(block.text, known)
-        subject = "" if listed or block.kind != "table" else unsourcing_subject(block.text, known)
-        links = [link for link in links if link != subject]
         own = binding(own_keys, links, section)[0] if own_keys or links else []
         if block.kind == "blockquote":
             before = blocks[at - 1][1] if at else None
@@ -453,12 +458,15 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
                     around = surroundings(unquoted, match.start(), match.end(), [])
                     opened = [end.end() for end in SENTENCE_END.finditer(unquoted, 0, match.start())]
                     at = match.start() - (opened[-1] if opened else 0)
-                bound = keys
+                tiers: list[tuple[str, ...]] = [tuple(keys)]
                 if len(links) > 1:
-                    bound = binding(own_keys, own_links(block.text, match.start(), match.end(), links), section)[0]
-                found.append(Quote(note_file, line_no, "inline", quoted, tuple(bound), basis, "not_a_source" if why else "",
+                    tiers = list(dict.fromkeys(tuple(binding(own_keys, tier, section)[0]) for tier in
+                                               link_tiers(block.text, match.start(), match.end(), links)))
+                bound, *rest = tiers
+                found.append(Quote(note_file, line_no, "inline", quoted, bound, basis, "not_a_source" if why else "",
                                    detail=why, speaker=speaker_of(around, at),
-                                   pins=pins if bound == keys else tuple(pin for pin in pins if pin.key in bound)))
+                                   pins=tuple(pin for pin in pins if pin.key in bound),
+                                   wider=tuple((tier, tuple(pin for pin in pins if pin.key in tier)) for tier in rest)))
         if block.kind == "prose":
             # Prose under a heading can name the sources for what follows it by their keys; a link in it cites it alone.
             section = section + [key for key in own_keys if key not in section]
@@ -474,12 +482,15 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> list[Quote]:
     status. Nothing is written."""
     cache: dict[str, tuple[str, ...] | None] = {}
     raw: dict[str, str] = {}
+    # A bot check an older version stored as a page's text is no text of the page's.
+    bot_checks = stale_bot_checks(con)
 
     def forms_of(url: str) -> tuple[str, ...] | None:
         if url not in cache:
             row = con.execute("SELECT text FROM documents WHERE url=?", (url,)).fetchone()
-            raw[url] = row[0] if row and row[0] else ""
-            cache[url] = source_forms(row[0]) if row and row[0] else None
+            held = row[0] if row and row[0] and url not in bot_checks else ""
+            raw[url] = held
+            cache[url] = source_forms(held) if held else None
         return cache[url]
 
     def at_pinpoint(quote: Quote, parts: list[str], holding: list[str], urls_by_key: dict[str, list[str]]) -> Quote:
@@ -501,6 +512,10 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> list[Quote]:
         return replace(quote, status=pages.status_for(pin), matched_url=url,
                        detail=f"in {url}, but not at {pin.where}" + (f": {why}" if why else ""))
 
+    def held_by(keys: tuple[str, ...], urls_by_key: dict[str, list[str]]) -> dict[str, tuple[str, ...]]:
+        """The text held of each address the keys give, in the forms a quotation is looked for in."""
+        return {url: forms for key in keys for url in urls_by_key.get(key, []) if (forms := forms_of(url))}
+
     paths = note_files(ws)
     usable = cited_keys(ws, con)
     elsewhere = not_sources(ws)
@@ -511,14 +526,23 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> list[Quote]:
             if quote.status:
                 results.append(quote)
                 continue
-            texts = {url: forms for key in quote.keys for url in urls_by_key.get(key, []) if (forms := forms_of(url))}
             parts = pieces(quote.text)
+            # Where the keys beside it don't hold it, the wider ones its line gives may: the first that does is its source.
+            for keys, pins in quote.wider:
+                if any(located(parts, form) for forms in held_by(quote.keys, urls_by_key).values() for form in forms):
+                    break
+                if any(located(parts, form) for forms in held_by(keys, urls_by_key).values() for form in forms):
+                    quote = replace(quote, keys=keys, pins=pins)
+                    break
+            texts = held_by(quote.keys, urls_by_key)
             if not quote.keys:
                 quote = replace(quote, status="no_source", detail="the line cites no source")
             elif not any(urls_by_key.get(key) for key in quote.keys):
                 quote = replace(quote, status="no_source", detail=no_address(quote.keys))
             elif not texts:
-                quote = replace(quote, status="no_text", detail="no text was fetched for the sources it cites")
+                stale = [url for key in quote.keys for url in urls_by_key.get(key, []) if url in bot_checks]
+                quote = replace(quote, status="no_text", detail=stale_said(dict.fromkeys(stale)) if stale
+                                else "no text was fetched for the sources it cites")
             else:
                 holding = [url for url, forms in texts.items() if any(located(parts, form) for form in forms)]
                 if holding:

@@ -68,6 +68,8 @@ VERDICT = {
     "resolves": PASS, "unresolved": FAIL, "no_url": FAIL, "no_lender": FAIL, "unused": WARN,
     # citations: a key written in brackets, as "(S2)", where no note has a Sources list: once a note for each key
     "unlisted_key": WARN,
+    # citations: a line marked as the notes' own measurements that cites a source of its own, and so is judged
+    "marked_but_cited": WARN,
     # citations: a Sources entry whose title its stored source doesn't hold
     "entry_mismatch": WARN,
     "not_fetched": NOT_JUDGED, "fetch_failed": NOT_JUDGED, "fetch_refused": NOT_JUDGED, "no_text": NOT_JUDGED,
@@ -158,6 +160,8 @@ class Sources:
         names = [path.name for path in note_files(ws)]
         self.borrows: dict[str, str] = ws.config().get("notes", {}).get("borrows", {})
         self.urls = keys_by_note(con, names, self.borrows)
+        # A bot check an older version stored as a page's text is no text of the page's (`sourcedb.stale_bot_checks`).
+        self.bot_checks = sourcedb.stale_bot_checks(con)
         self._text: dict[str, str | None] = {}
         self._readable: dict[str, str] = {}
         self._numbers: dict[str, list[float]] = {}
@@ -170,8 +174,14 @@ class Sources:
     def text(self, url: str) -> str | None:
         if url not in self._text:
             row = self.con.execute("SELECT text FROM documents WHERE url=?", (url,)).fetchone()
-            self._text[url] = row[0] if row and row[0] else None
+            self._text[url] = row[0] if row and row[0] and url not in self.bot_checks else None
         return self._text[url]
+
+    def unavailable_said(self, note: str, keys: tuple[str, ...]) -> str:
+        """Why no text is held for the sources cited, when a source's stored text reads as a bot check."""
+        stale = [url for url in dict.fromkeys(url for key in keys for url in self.urls[note].get(key, []))
+                 if url in self.bot_checks]
+        return sourcedb.stale_said(stale) if stale else "no text was fetched for the sources it cites"
 
     def readable(self, note: str, keys: tuple[str, ...]) -> list[str]:
         """The addresses behind the keys whose text was fetched, in the order the keys are cited."""
@@ -652,7 +662,7 @@ def numbers(lines: list[NoteLine], sources: Sources, units: dict[tuple[str, int]
         urls = sources.readable(line.note, line.keys)
         if not urls:
             yield Result("numbers", line.note, line.line_no, "source_text_unavailable", line.keys, "",
-                         "no text was fetched for the sources it cites", line.text)
+                         sources.unavailable_said(line.note, line.keys), line.text)
             continue
         unit = (units or {}).get((line.note, line.line_no), "")
         pinned, unread = {}, ""
@@ -1050,9 +1060,6 @@ def as_written(written: str, percents: set[Decimal]) -> str:
             f"{written} is that rate, write it as {shown}% here")
 
 
-# A code repository's page, or one of its changes: what a row about the notes' own runs links to name what it measured.
-CODE_HOST = re.compile(r"^https?://(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|git\.sr\.ht|"
-                       r"sourceforge\.net)/|/(?:pull|pulls|merge_requests|commit|commits|compare)/", re.I)
 # What `check` keeps of how many figures failed against such a page, for `status` to say what to do about them.
 CODE_FAILED = "advice: failed against a code repository"
 OWN_ADVICE = ("if they're the notes' own measurements, as counts of commits or test results, mark their heading or the "
@@ -1060,12 +1067,24 @@ OWN_ADVICE = ("if they're the notes' own measurements, as counts of commits or t
 
 
 def failed_against_code(results: list[Result], known: dict[str, dict[str, list[str]]]) -> int:
-    """How many figures failed against a source that is a code repository's page (`CODE_HOST`), alone: a link that
+    """How many figures failed against a source that is a code repository's page (`sourcedb.CODE_HOST`), alone: a link that
     names what the notes measured, more often than a source for the figure."""
     def code(r: Result) -> bool:
         urls = [url for key in r.keys for url in known.get(r.note, {}).get(key, [key])]
-        return bool(urls) and all(CODE_HOST.search(url) for url in urls)
+        return bool(urls) and all(sourcedb.CODE_HOST.search(url) for url in urls)
     return sum(r.check == "numbers" and r.verdict == FAIL and code(r) for r in results)
+
+
+def marked_and_cited(lines: list[NoteLine]) -> Iterator[Result]:
+    """A warning for each line marked MEASURED or OWN that cites a source of its own as well (`sourcedb.cites_itself`):
+    its figures are judged against that source, the marker notwithstanding, and one of the two is wrong."""
+    for line in lines:
+        if line.marked_but_cited and line.section == "notes":
+            cited = ", ".join(line.keys)
+            yield Result("citations", line.note, line.line_no, "marked_but_cited", line.keys, cited,
+                         f"the line is marked as the notes' own measurements, but cites {cited}, so its figures were "
+                         "judged against that source. If they're the notes' own, take the citation away; if they're "
+                         "the source's, take the marker away", line.text)
 
 
 def subject_said(url: str) -> str:
@@ -1248,7 +1267,7 @@ def results(ws: Workspace, con: sqlite3.Connection, workings: list[arithmetic_ch
     headers = {(path.name, line_no): header for path in note_files(ws)
                for line_no, header in table_headers(path.read_text(encoding="utf-8")).items()}
     checked = list(numbers(lines, sources, table_units(ws), headers))
-    found = [*citations(ws, lines, sources), *quotations(ws, lines, sources), *arithmetic(workings, lines),
+    found = [*citations(ws, lines, sources), *marked_and_cited(lines), *quotations(ws, lines, sources), *arithmetic(workings, lines),
              *checked, *inputs(lines, sources, checked, workings)]
     found += coverage(ws, lines, found)
     return waive(found, waivers.Ledger(ws, con))

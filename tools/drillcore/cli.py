@@ -54,11 +54,21 @@ def figure(value: float) -> str:
 
 # A status a count reads wrong beside, as a person reads it: "1 with inputs traced", not "1 inputs traced".
 SAID = {"inputs_traced": "with inputs traced", "own_measure": "own measurements, not judged"}
+# A status counted as a noun, which takes the count's number: "1 own measurement", "2 own measurements".
+COUNTED = {"own_measure": ("own measurement", ", not judged")}
 
 
 def said(status: str) -> str:
     """A status as the database and the reports write it, such as not_in_source, as a person reads it."""
     return SAID.get(status, status.replace("_", " "))
+
+
+def counted(count: int, status: str) -> str:
+    """A count of a status, as "3 not in source" or "1 own measurement, not judged"."""
+    if status in COUNTED:
+        noun, after = COUNTED[status]
+        return plural(count, noun) + after
+    return f"{count} {said(status)}"
 
 
 def cmd_where(args: argparse.Namespace) -> int:
@@ -341,7 +351,7 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
     checks = (*research.CHECKS, *(extra for extra in ("sections", "waivers") if any(r.check == extra for r in results)))
     for check in checks:
         found = [(verdict, status, n) for (name, verdict, status), n in sorted(counts.items()) if name == check]
-        print(f"{check:<11} " + ", ".join(f"{n} {said(status)}" + (" (waived)" if verdict == research.WAIVED else "")
+        print(f"{check:<11} " + ", ".join(counted(n, status) + (" (waived)" if verdict == research.WAIVED else "")
                                           for verdict, status, n in found) if found else f"{check:<11} nothing to check")
 
     def at(r: research.Result) -> str:
@@ -387,6 +397,13 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
         for r in left_open:
             print(f"  NOT JUDGED {r.check} {at(r)} [{','.join(r.keys) or '-'}] {(r.item or r.row_text)[:90]!r}: "
                   f"{r.detail or said(r.status)}")
+    # The notes' own measurements are theirs to give, and judged against nothing: a strict run names each, so a marker
+    # can't pass a figure unseen.
+    owned = [r for r in results if r.status == research.OWN_MEASURE]
+    if strict and owned:
+        print(f"Own measurements, not judged against a source ({len(owned)}):")
+        for r in owned:
+            print(f"  OWN MEASUREMENT {r.check} {at(r)} {r.row_text[:90]!r}")
     waived = sum(r.verdict == research.WAIVED for r in results)
     warned = sum(r.verdict == research.WARN for r in results)
     # How much of the notes was held to a source at all. "0 failed" means little when little was judged.
@@ -400,7 +417,7 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
     bare = research.nothing_judged(ws, list(sourcedb.note_lines(ws, con)), results)
     print(f"held to a source: {judged} judged" + (f" ({plural(quoted, 'quotation')}, {plural(judged - quoted, 'check')} of "
                                                    "figures)" if judged else "")
-          + (", not judged: " + ", ".join(f"{n} {said(status)}" for status, n in sorted(unjudged.items())) if unjudged else "")
+          + (", not judged: " + ", ".join(counted(n, status) for status, n in sorted(unjudged.items())) if unjudged else "")
           + (f"; {plural(bare, 'line')} with nothing the checks judge against a source" if bare else ""))
     # Each cited source with no text held, and what to do about it: what's waiting on it can't be judged until then.
     unread = research.unread_sources(ws, con)

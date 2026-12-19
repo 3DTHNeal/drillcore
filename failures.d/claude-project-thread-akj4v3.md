@@ -63,3 +63,27 @@
 - **Symptom:** The pilot's quotation "Scroll Up" was judged against a page its line linked for something else, not the link beside it.
 - **Cause:** A quotation was held to every link on its line, as a key on the line is.
 - **Rule:** Phrase family, not phrase: `QuotationBinding` in `tools/tests/test_own_measures.py` holds where a quotation's link stands.
+
+### 2026-12-19 A paper's link in a literature table read as the row's subject
+
+- **Symptom:** Adversarial review of round 7: `| [Drift survey](...) | 9,999 | "We call it a loud sky" |` judged nothing, figure or quotation, and `check` exited 0.
+- **Cause:** Round 7 read any first cell's link as the row's subject, where the pilot's cases were all code hosts' pages, and dropped it for quotations too.
+- **Rule:** Measure a filter before keeping it: the rule was measured on the pilot's tables of runs, never on a literature table.
+
+### 2026-12-19 MEASURED read in headings, addresses and rows that cite a source
+
+- **Symptom:** The same review: "## WHAT THE SURVEY MEASURED", `?view=OWN` in an address, and bullets after a marked table each hid figures the survey was cited for, and `--strict` passed them.
+- **Cause:** The marker was any capitalised word on the line, a heading or the prose above, and won over a citation written on the row.
+- **Rule:** Phrase family, not phrase: `OwnMarkers.test_what_is_a_marker` holds the forms that mark and those that don't.
+
+### 2026-12-19 A quotation failed for the link beside it
+
+- **Symptom:** The same review: a quotation given by one link on its line failed against the link beside it, where round 6 had found it exact.
+- **Cause:** Round 7 made the nearest link the only place to look, not the first.
+- **Rule:** Measure a filter before keeping it: what a narrowing loses is shown before it's kept.
+
+### 2026-12-19 A stored bot check still judged against
+
+- **Symptom:** The same review: `check` passed a quotation as exact against a stored "Federal Register :: Request Access" page.
+- **Cause:** Round 7 taught `status` to notice such a page, but `check` and `assay` still read its text as the source's.
+- **Rule:** Pre-review sweep: try each change on a workspace an older version made, through every command that reads it.

@@ -36,7 +36,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Container, Iterator, Mapping
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
@@ -182,9 +182,19 @@ CLAIM_COLUMNS = ("claim_id", "note_file", "description", "cik", "concepts", "per
 # Rows that say their figures were worked out rather than read from a source. They aren't looked for in one.
 WORKED_OUT = ("COMPUTED", "INFERENCE", "derived", "Derived", "Arithmetic", "arithmetic", "implied", "Implied")
 # Rows that say their figures are the notes' own measurements, as a count of commits or a test's results: MEASURED or
-# OWN, in capitals and as a word of its own, on the row, its heading or the lead-in above it. A link on such a row names
-# what was measured, not a source for the figure, so its figures aren't looked for in one.
-OWN_MEASURE = re.compile(r"(?<![\w-])(?:MEASURED|OWN)(?![\w-])")
+# OWN, in capitals and written as a tag, on the row, its heading or the lead-in straight above it. A tag is the word in
+# brackets of its own, "(MEASURED)"; a heading, list item or lead-in that opens with it, as "COMPUTED from the table
+# above:" opens, "MEASURED from the logs:" or "## OWN"; or a table cell that is the word alone, but for the first, which
+# is the row's label. "## WHAT THE SURVEY MEASURED" and "## OWN RESULTS" are headings in capitals, and say nothing of
+# where a figure comes from.
+OWN_TAG = r"(?:MEASURED|OWN)"
+OWN_MEASURE = re.compile(rf"\(\s*{OWN_TAG}\s*\)|^(?:#+\s*|[-*+]\s+)?{OWN_TAG}(?=\s*(?::|$)|\s+[a-z])"
+                         rf"|^\|(?:[^|]*\|)+?\s*{OWN_TAG}\s*(?=\|)")
+# A code repository's page, or one of its changes: what a row about the notes' own runs links to name what it measured.
+CODE_HOST = re.compile(r"^https?://(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|git\.sr\.ht|"
+                       r"sourceforge\.net)/|/(?:pull|pulls|merge_requests|commit|commits|compare)/", re.I)
+# What a marker can't stand in: code, and a quotation, someone else's words.
+MARKER_HIDDEN = re.compile(r"`[^`]*`|\"[^\"\n]*\"|“[^”\n]*”")
 # A note's list of sources, under a heading that may carry a number, as "## 5. Sources", and may call it References,
 # a Bibliography or Works cited.
 SOURCES_WORDS = r"(?:\d+(?:\.\d+)*\.?\s+)?(?:Sources|References|Bibliography|Works cited)\b"
@@ -360,6 +370,14 @@ def cited_parts(text: str, known: Container[str]) -> tuple[list[str], list[str]]
     return keys, links
 
 
+def own_marked(text: str) -> bool:
+    """Whether a line marks figures as the notes' own measurements (`OWN_MEASURE`), outside its links, addresses, code
+    and quotations: "Our runs (MEASURED)", not "[pull 17](https://.../17?view=(OWN))"."""
+    blank = " "
+    hidden = MARKER_HIDDEN.sub(blank, URL.sub(blank, MARKDOWN_LINK.sub(blank, text.strip())))
+    return bool(OWN_MEASURE.search(hidden))
+
+
 def subject_link(row: str) -> str:
     """The address a table row's first cell is, whole: `| [scanner](https://...) | 412 |` or `| https://... | 412 |`,
     or "" for none. Such a link names what the row is about, as a label does."""
@@ -371,13 +389,21 @@ def subject_link(row: str) -> str:
     return spans[0][2] if len(spans) == 1 and (linked or (spans[0][0], spans[0][1]) == (0, len(first))) else ""
 
 
-def unsourcing_subject(row: str, known: Container[str]) -> str:
+def unsourcing_subject(row: str, known: Container[str], marked: bool = False) -> str:
     """The address a table row's first cell is (`subject_link`), when the row writes it nowhere else and the notes cite
-    it: in a note with no Sources list, it names what the row is about, and cites nothing by itself. "" for none."""
+    it, and it's a code host's page (`CODE_HOST`) or the row is `marked` as the notes' own measurements: in a note with
+    no Sources list, it names what the row is about, and cites the row's figures by itself no more than a label does.
+    A paper's link in a literature table cites the row. "" for none."""
     subject = subject_link(row)
     if not subject or subject not in known or sum(url == subject for _, _, url in address_spans(row)) > 1:
         return ""
-    return subject
+    return subject if marked or CODE_HOST.search(subject) else ""
+
+
+def cites_itself(own_keys: list[str], links: list[str]) -> bool:
+    """Whether a line cites a source of its own: a key, or a link to anything but a code host's page, which on a row of
+    the notes' own measurements names what was measured. Such a line is judged, whatever marks it as the notes' own."""
+    return bool(own_keys) or any(not CODE_HOST.search(link) for link in links)
 
 
 def by_keys(known: Mapping[str, list[str]]) -> bool:
@@ -1220,14 +1246,31 @@ def bot_check(read: Extracted) -> bool:
     return read.text is not None and entry_details.challenge(read.text, read.title or "")
 
 
-def stored_bot_checks(con: sqlite3.Connection) -> list[str]:
+def stored_bot_checks(con: sqlite3.Connection, only: str | None = None) -> list[str]:
     """Each fetched address whose stored text reads as a bot check (`bot_check`), as a version before this test was
-    there stored it, in order. Only reads: `fetch --reread` is what records each as the refusal it is. Text gathered by
-    hand is the person's to judge, and `import-text` warns of it when it's loaded."""
+    there stored it, in order; or, given `only`, that address if it's one. Only reads: `fetch --reread` is what records
+    each as the refusal it is. Text gathered by hand is the person's to judge, and `import-text` warns of it when it's
+    loaded."""
     return [url for url, title, text, how in con.execute(
         "SELECT d.url, d.title, d.text, d.extractor FROM documents d JOIN fetches f ON f.url = d.url WHERE "
-        "f.http_status = 200 AND f.raw_path IS NOT NULL AND d.text_chars < ? ORDER BY d.url", (entry_details.PLACEHOLDER_CHARS,))
+        "f.http_status = 200 AND f.raw_path IS NOT NULL AND d.text_chars < ? AND (? IS NULL OR d.url = ?) ORDER BY d.url",
+        (entry_details.PLACEHOLDER_CHARS, only, only))
         if how in EXTRACTORS and not url.startswith(LOCAL) and bot_check(Extracted(title, text, ""))]
+
+
+def stale_bot_checks(con: sqlite3.Connection) -> frozenset[str]:
+    """The addresses `stored_bot_checks` gives, or none when an older database hasn't the tables to hold any. Their text
+    is a bot check's, not the page's, so nothing is judged against it until `fetch --reread` records each as refused."""
+    tables = {name for (name,) in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    return frozenset(stored_bot_checks(con)) if {"documents", "fetches"} <= tables else frozenset()
+
+
+def stale_said(urls: Iterable[str]) -> str:
+    """Why nothing was judged against sources whose stored text reads as a bot check (`stale_bot_checks`)."""
+    shown_as = ", ".join(urls)
+    return (f"the text stored for {shown_as} reads as a bot check, not the page, as a version before this one kept it, "
+            f"so nothing is judged against it: run `{identity.SLUG} fetch --reread`, then save the page from your browser "
+            f"and load it with `{identity.SLUG} import-text URL PAGE`")
 
 
 def blocked_said(title: str | None, text: str | None) -> str:
@@ -1795,11 +1838,14 @@ class NoteLine:
     pins: tuple[pages.Pin, ...] = ()
     # The heading the line sits under.
     heading: str = ""
-    # Whether the line, its heading or the prose leading into it says its figures are the notes' own measurements.
+    # Whether the line, its heading or the prose leading into it says its figures are the notes' own measurements, and
+    # the line cites no source of its own (`cites_itself`).
     own: bool = False
     # The address a table row's first cell is, whole, in a note with no Sources list: it names what the row is about,
     # and cites nothing by itself (`subject_link`).
     subject: str = ""
+    # Whether the line itself is marked as the notes' own measurements, but cites a source of its own, so it's judged.
+    marked_but_cited: bool = False
 
 
 def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
@@ -1814,7 +1860,7 @@ def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
         section_pins: dict[str, pages.Pin] = {}
         heading = ""
         section = "notes"
-        heading_worked_out = prose_worked_out = heading_own = prose_own = False
+        heading_worked_out = prose_worked_out = heading_own = prose_own = rows_led = False
         listed = by_keys(urls_by_key)
         for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             row = line.strip()
@@ -1825,28 +1871,38 @@ def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
                 section = "sources" if SOURCES_HEADING.match(row) else "gaps" if NOT_NOTES.match(row) else "notes"
                 section_keys, section_pins, heading = row_keys, row_pins, row
                 heading_worked_out, prose_worked_out = any(word in row for word in WORKED_OUT), False
-                heading_own, prose_own = bool(OWN_MEASURE.search(row)), False
+                heading_own, prose_own = own_marked(row), False
                 yield NoteLine(path.name, line_no, row, "heading", section, tuple(row_keys), "row", heading_worked_out,
                                tuple(row_pins.values()), row, heading_own)
                 continue
+            if not row and rows_led:
+                # A lead-in's marker covers the rows straight after it, and nothing after the blank line that ends them.
+                prose_own = rows_led = False
             if not row or re.fullmatch(r"\|[\s\-:|]+\|", row):
                 continue
             kind = "row" if row.startswith(("|", "- ")) else "prose"
-            subject = "" if listed else unsourcing_subject(row, urls_by_key)
-            keys, basis = binding(own_keys, [link for link in own_links if link != subject], section_keys)
+            marked_here = own_marked(row)
+            if kind == "prose":
+                prose_own, rows_led = marked_here, False
+            else:
+                rows_led = prose_own
+            marked = marked_here or heading_own or prose_own
+            subject = "" if listed else unsourcing_subject(row, urls_by_key, marked)
+            links = [link for link in own_links if link != subject]
+            keys, basis = binding(own_keys, links, section_keys)
+            cites = cites_itself(own_keys, links)
             pins = {**section_pins, **row_pins} if basis == "row" else section_pins
             if kind == "prose":
                 # Prose under a heading can name the sources for the rows below it by their keys, or say they're
                 # arithmetic or the notes' own measurements. A link in prose cites that prose alone: "the code is at
                 # [its repo](...)" cites nothing below.
                 prose_worked_out = any(word in row for word in WORKED_OUT)
-                prose_own = bool(OWN_MEASURE.search(row))
                 section_keys = section_keys + [key for key in own_keys if key not in section_keys]
                 section_pins = {**{key: pin for key, pin in row_pins.items() if key in own_keys}, **section_pins}
             worked_out = heading_worked_out or prose_worked_out or any(word in row for word in WORKED_OUT)
-            own = heading_own or prose_own or bool(OWN_MEASURE.search(row))
             yield NoteLine(path.name, line_no, row, kind, section, tuple(keys), basis, worked_out,
-                           tuple(pin for key, pin in pins.items() if key in keys), heading, own, subject)
+                           tuple(pin for key, pin in pins.items() if key in keys), heading, marked and not cites, subject,
+                           marked_here and cites)
 
 
 
@@ -1886,6 +1942,8 @@ class Held:
 
     def __init__(self, con: sqlite3.Connection) -> None:
         self.con = con
+        # A bot check an older version stored as a page's text is no text of the page's (`stale_bot_checks`).
+        self.bot_checks = stale_bot_checks(con)
         self._text: dict[str, str | None] = {}
         self._numbers: dict[tuple[str, frozenset[str]], list[float]] = {}
         self._places: dict[str, dict[float, list[tuple[int, int, str]]]] = {}
@@ -1893,7 +1951,7 @@ class Held:
     def text(self, url: str) -> str | None:
         if url not in self._text:
             row = self.con.execute("SELECT text FROM documents WHERE url=?", (url,)).fetchone()
-            self._text[url] = row[0] if row and row[0] else None
+            self._text[url] = row[0] if row and row[0] and url not in self.bot_checks else None
         return self._text[url]
 
     def numbers(self, url: str, forms: frozenset[str] = ANY_FORM) -> list[float]:

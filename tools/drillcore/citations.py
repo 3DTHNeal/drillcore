@@ -104,6 +104,9 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
     """What stands between a cited URL and its text, as (severity, kind, message), or None when its text is stored,
     whether fetched or gathered by hand."""
     if con.execute("SELECT 1 FROM documents WHERE url=? AND text_chars > 0", (url,)).fetchone():
+        if sourcedb.stored_bot_checks(con, url):
+            said = sourcedb.stale_said([url])
+            return "warning", "no_text", f"{said[0].upper()}{said[1:]}."
         return None
     fetched = con.execute("SELECT http_status, error, raw_path FROM fetches WHERE url=?", (url,)).fetchone()
     is_json = bool(fetched and fetched[2] and fetched[2].endswith(".json"))
