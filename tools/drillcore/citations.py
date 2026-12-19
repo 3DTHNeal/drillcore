@@ -106,9 +106,8 @@ def url_problem(ws: Workspace, con: sqlite3.Connection, url: str) -> tuple[Sever
         return "error", "not_fetched", f"{url} hasn't been fetched. Run `{identity.SLUG} fetch`."
     status, error, _ = fetched
     if sourcedb.blocked(error):
-        return ("error", "fetch_refused", f"{url} {error}: the site sent a check for bots in the page's place. It's "
-                f"recorded as a refusal and nothing is tried in its place: open the page in a browser, save it, and run "
-                f"`{identity.SLUG} import-text {url} PAGE`.")
+        return ("error", "fetch_refused", f"{url} {error}. That's a refusal: it's recorded and nothing is tried in its "
+                f"place. Open the page in a browser, save it, and run `{identity.SLUG} import-text {url} PAGE`.")
     if status == 200 and not error:
         if is_json:
             return "warning", "no_text", f"{url} was fetched, and is JSON. {json_advice(ws, url)}"
@@ -267,7 +266,7 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                 cited[name].add(key)
             # A link, or an address written bare, cites the page it names, as a key does.
             for _, _, url in dict.fromkeys(sourcedb.address_spans(row)):
-                if url in addresses[name] and not any(url in urls for key, urls in addresses[name].items() if key != url):
+                if url in addresses[name]:
                     found.append(Citation(name, line_no, url, "resolves", "a link to the page", row))
 
     for path in paths:

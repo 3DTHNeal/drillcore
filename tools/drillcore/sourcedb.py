@@ -1116,7 +1116,7 @@ def reread(ws: Workspace, con: sqlite3.Connection) -> dict[str, int]:
         read = Extracted(None, None, "")
         if full.is_relative_to(raw) and full.is_file():
             read = extract(ws, raw_path, Path(raw_path).suffix, content_type or "", url)
-        if bot_check(read):
+        if bot_check(read) and not url.startswith(LOCAL):
             record_blocked(con, url, blocked_said(read.title, read.text), str(con.execute(
                 "SELECT fetched_at FROM fetches WHERE url=?", (url,)).fetchone()[0]))
             counts["blocked"] = counts.get("blocked", 0) + 1
@@ -1176,6 +1176,7 @@ def drop_bot_checks(con: sqlite3.Connection) -> int:
     found = con.execute(
         "SELECT documents.url, documents.title, documents.text, fetches.fetched_at FROM documents JOIN fetches"
         " ON fetches.url = documents.url WHERE documents.text_chars < ? AND documents.extractor IN ('html', 'text')"
+        " AND documents.url NOT LIKE 'file:%'"
         " AND fetches.http_status = 200 AND fetches.error IS NULL", (entry_details.PLACEHOLDER_CHARS,)).fetchall()
     dropped = 0
     for url, title, text, at in found:
@@ -1244,7 +1245,13 @@ def capture_problem(record: Any) -> str:
     if not (isinstance(text, str) and text.strip()):
         return "\"text\" must be the page's text, and not empty"
     wrong = [field for field in ("title", "captured_at", "method") if field in record and not isinstance(record[field], str)]
-    return f"{', '.join(repr(field) for field in wrong)} must be text" if wrong else ""
+    if wrong:
+        return f"{', '.join(repr(field) for field in wrong)} must be text"
+    title = record.get("title")
+    if entry_details.placeholder(text, title if isinstance(title, str) else ""):
+        return (f"\"text\" is the bot check the site sends in the page's place ({blocked_said(title, text)}), not the "
+                "page: open the page in a browser, let it load, and gather its text again")
+    return ""
 
 
 def capture_file(ws: Workspace) -> Path:

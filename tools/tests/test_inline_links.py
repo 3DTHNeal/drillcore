@@ -305,6 +305,18 @@ class BotChecks(Links):
         self.assertIn("recorded 1 page as a bot check", out)
         self.assertIsNone(con.execute("SELECT 1 FROM documents WHERE url=?", (BLOCKED,)).fetchone())
 
+    def test_gathered_text_that_is_a_bot_check_isnt_loaded(self):
+        import json
+        self.notes(**{"01_lens": f"# Lens\n\n- The abstract gives 77 rows ([abstract]({BLOCKED})).\n"})
+        self.fetched()
+        gathered = self.root / "gathered.jsonl"
+        gathered.write_text(json.dumps({"url": BLOCKED, "title": "Just a moment...", "text": "Checking your browser."}) + "\n",
+                            encoding="utf-8")
+        _, err, code = self.run_with("import-text", str(gathered))
+        self.assertEqual(code, 1)
+        self.assertIn("bot check", err)
+        self.assertIn("Nothing was loaded", err)
+
     def test_a_saved_bot_check_isnt_loaded_but_the_page_is(self):
         self.notes(**{"01_lens": f"# Lens\n\n- The abstract gives 77 rows ([abstract]({BLOCKED})).\n"})
         self.fetched()
