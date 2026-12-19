@@ -178,6 +178,7 @@ CLAIM_COLUMNS = ("claim_id", "note_file", "description", "cik", "concepts", "per
 # Rows that say their figures were worked out rather than read from a source. They aren't looked for in one.
 WORKED_OUT = ("COMPUTED", "INFERENCE", "derived", "Derived", "Arithmetic", "arithmetic", "implied", "Implied")
 NOT_NOTES = re.compile(r"^#+\s*(Sources|Gaps and cautions)")
+SOURCES_HEADING = re.compile(r"^#+\s*Sources")
 # Where a source's text breaks a line, however it writes the break. Python's own line splitting breaks at all of these,
 # so each becomes a plain newline, and a line break is always one a reader sees.
 LINE_BREAK = re.compile("\r\n?|[\v\f\x1c-\x1e\x85  ]")
@@ -273,6 +274,30 @@ def note_body(path: Path) -> Iterator[tuple[int, str]]:
             yield line_no, row
 
 
+def source_entries(text: str) -> list[tuple[int, str]]:
+    """A note's Sources entries, as (line number, key): each line written `- **S1.** ...` under a Sources heading, or
+    elsewhere when it writes its address bare, as `- S7. The filing: https://...`. A line written so with no address,
+    or one only in a link, as "- **F1.** The first rule" or "- R1a. A repeat ([paper](https://...))", is a labelled
+    point and no source: a label names no address of its own, and isn't read as a key unless a Sources list defines it."""
+    found: list[tuple[int, str]] = []
+    listing = False
+    for line_no, line in enumerate(text.splitlines(), 1):
+        row = line.strip()
+        if row.startswith("#"):
+            listing = bool(SOURCES_HEADING.match(row))
+            continue
+        listed = KEY_LINE.match(line)
+        if listed and (listing or bare_address(line)):
+            found.append((line_no, listed.group(1)))
+    return found
+
+
+def bare_address(line: str) -> bool:
+    """Whether a line writes an address bare, not as the target of a Markdown link: `https://...` or `file:...`, but
+    not `[a paper](https://...)`."""
+    return bool(FILE_ADDRESS.search(line)) or any(not line[:found.start()].endswith("](") for found in URL.finditer(line))
+
+
 def cells(row: str) -> list[str]:
     """A table row's cells, each without the blanks around it."""
     return [cell.strip() for cell in row.strip().strip("|").split("|")]
@@ -303,8 +328,9 @@ def record_sources(ws: Workspace, con: sqlite3.Connection) -> int:
         # The Sources entry a line goes on with, as (its key, its line number, its indent): a line indented past an entry's
         # bullet, as "  Archived copy: https://..." under "- **S2.** ...", is part of it, and gives its key an address.
         entry: tuple[str, int, int] | None = None
+        entries = dict(source_entries(path.read_text(encoding="utf-8")))
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            listed = KEY_LINE.match(line)
+            listed = KEY_LINE.match(line) if number in entries else None
             indent = len(line) - len(line.lstrip())
             if listed:
                 entry = (listed.group(1), number, indent)
@@ -1314,8 +1340,7 @@ def local_address(ws: Workspace, con: sqlite3.Connection, path: Path, key: str, 
         return addresses[0], [name for _, name in rows], True
     folder = notes_folder(ws)
     defining = [name for name in names if any(
-        (listed := KEY_LINE.match(line)) and listed.group(1) == key
-        for line in (folder / name).read_text(encoding="utf-8").splitlines())]
+        listed == key for _, listed in source_entries((folder / name).read_text(encoding="utf-8")))]
     chosen = note or (defining[0] if len(defining) == 1 else names[0] if len(names) == 1 else "")
     if not chosen:
         raise NotImported(f"No Sources entry names a file for {key}, and it isn't clear which note it belongs to. "
@@ -1506,18 +1531,29 @@ def key_letters(key: str) -> str:
 
 
 def key_families(paths: list[Path], borrows: dict[str, str]) -> dict[str, frozenset[str]]:
-    """For each note, the letters a word shaped like a key must have to be read as a key it cites: "S", the usual
-    letter, and those of each key a Sources list it can use names, its own or the one note it borrows from. A note with
-    no list to use can only be citing another note's keys, so for it the letters of every key the notes define count.
-    So "Q3" is a quarter and "F370" a printer, unless a list the note can use has keys in Q or F."""
-    defined = {path.name: {match.group(1) for line in path.read_text(encoding="utf-8").splitlines()
-                           if (match := KEY_LINE.match(line))} for path in paths}
-    every = frozenset(key_letters(key) for keys in defined.values() for key in keys)
+    """For each note, what a word shaped like a key must be to be read as a key it cites (`reads_as_key`). In a note
+    with a Sources list to use, its own or the one note's it borrows from, that's the letters of a key the list names,
+    or "S", the usual letter: so "Q3" is a quarter and "F370" a printer, unless the list has keys in Q or F, and a key
+    the list lacks, a typo or a missing entry, is still read as one, and fails. A note with no list to use cites no
+    keys of its own, only another note's, so for it a word is a key only when a Sources list in the workspace defines
+    that very key, or when it's in S and the workspace's notes cite by keys at all. A label such as "F1" or "R1a" in a
+    note that cites by links is no key."""
+    defined = {path.name: {key for _, key in source_entries(path.read_text(encoding="utf-8"))} for path in paths}
+    every = frozenset(key for keys in defined.values() for key in keys)
     families: dict[str, frozenset[str]] = {}
     for name, own in defined.items():
         usable = own | defined.get(borrows.get(name, ""), set())
-        families[name] = frozenset({USUAL_LETTERS}) | (frozenset(key_letters(key) for key in usable) if usable else every)
+        if usable:
+            families[name] = frozenset({USUAL_LETTERS}) | frozenset(key_letters(key) for key in usable)
+        else:
+            families[name] = every | (frozenset({USUAL_LETTERS}) if every else frozenset())
     return families
+
+
+def reads_as_key(key: str, family: frozenset[str]) -> bool:
+    """Whether a word shaped like a key is one, for a note whose `key_families` entry is `family`: its letters, or the
+    word itself, are there."""
+    return key in family or key_letters(key) in family
 
 
 def cited_keys(ws: Workspace, con: sqlite3.Connection) -> dict[str, dict[str, list[str]]]:
@@ -1532,7 +1568,7 @@ def cited_keys(ws: Workspace, con: sqlite3.Connection) -> dict[str, dict[str, li
     found: dict[str, dict[str, list[str]]] = {}
     for path in paths:
         written = KEY_TOKEN.findall(URL.sub(" ", path.read_text(encoding="utf-8")))
-        found[path.name] = {**{key: [] for key in written if key_letters(key) in families[path.name]}, **addressed[path.name]}
+        found[path.name] = {**{key: [] for key in written if reads_as_key(key, families[path.name])}, **addressed[path.name]}
     return found
 
 
@@ -1547,9 +1583,6 @@ def without_keys(row: str, known: dict[str, list[str]]) -> str:
     """A row with its source keys and their pinpoints blanked out, so the digits in "S11" or "S1 p.147" aren't read as
     a figure."""
     return KEY_TOKEN.sub(lambda match: " " if match.group(1) in known else match.group(0), pages.without_pins(row, known))
-
-
-SOURCES_HEADING = re.compile(r"^#+\s*Sources")
 
 
 @dataclass(frozen=True)

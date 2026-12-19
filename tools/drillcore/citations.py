@@ -7,11 +7,14 @@ may also cite the keys of the one note its workspace says it borrows from, under
 the same key itself, and a line can name another note's list outright: `(file 04 sources S41, S44)` cites S41 and S44
 from the note whose file name starts with 04.
 
-Not every capital letter and number is a key: "Q3" is a quarter, "R18" a filing's note page and "F370" a printer. A
-word counts as a key only when its letters are those of a key the note can use, from its own Sources list or the one it
-borrows from, or are "S", the letter the usual `- **S1.**` uses. A note with no Sources list to use can only be citing
-another note's keys, so for it the letters of every key the workspace's notes define count. `sourcedb.key_families`
-gives these, and every other check reads a line's keys the same way (`sourcedb.cited_keys`).
+Not every capital letter and number is a key: "Q3" is a quarter, "R18" a filing's note page, "F370" a printer and "R1a"
+a label. A word counts as a key only when its letters are those of a key the note can use, from its own Sources list or
+the one it borrows from, or are "S", the letter the usual `- **S1.**` uses. A note with no Sources list to use can only
+be citing another note's keys, so for it a word counts only when a Sources list in the workspace defines that very key,
+or, where the notes cite by keys at all, when it's in S: a label in a note that cites by links fails nothing.
+`sourcedb.key_families` gives these, and every other check reads a line's keys the same way (`sourcedb.cited_keys`). A
+line written `- **S1.** ...` is a Sources entry under a Sources heading, or elsewhere when it writes its address bare
+(`sourcedb.source_entries`): "- **F1.** The first rule" is a labelled point, not an entry with no address.
 
 `drillcore citations` reports every problem here. `drillcore check` reports the same, but holds a source that hasn't
 been fetched, or whose fetch failed, was refused or gave no text, as not judged rather than failed: there, a citation
@@ -70,12 +73,7 @@ class Citation:
 
 def entries(path: Path) -> list[tuple[int, str]]:
     """A note's Sources entries, as (line number, key): each line written `- **S1.** ...`."""
-    found: list[tuple[int, str]] = []
-    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        listed = sourcedb.KEY_LINE.match(line)
-        if listed:
-            found.append((line_no, listed.group(1)))
-    return found
+    return sourcedb.source_entries(path.read_text(encoding="utf-8"))
 
 
 def json_advice(ws: Workspace, url: str) -> str:
@@ -251,7 +249,7 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                     found.append(Citation(name, line_no, key, "resolves", f"{len(addresses[name][key])} address(es)", row))
                 elif key in usable:
                     found.append(Citation(name, line_no, key, "no_url", "the Sources list names it without an address", row))
-                elif sourcedb.key_letters(key) in families[name]:
+                elif sourcedb.reads_as_key(key, families[name]):
                     found.append(Citation(name, line_no, key, "no_entry", "no Sources list this note can use names it", row))
                     elsewhere_too = sorted(other for other in defined if other != name and key in defined[other])
                     hint = (f" {', '.join(elsewhere_too)} defines it; if this note means that one, say so under [notes.borrows]."
