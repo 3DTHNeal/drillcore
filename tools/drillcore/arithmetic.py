@@ -32,8 +32,10 @@ since the words around it ("fell", "down") carry the direction; one written with
 `150.4 + 43.2 = $193.6 million`, and a table row with a Result column and an Arithmetic column. One side is arithmetic
 and the other a single number; a chain such as `2013-2015 = 11 + 9 + 4 = 24` holds each expression to the number after
 it, and words such as "about" before a number are passed over. An operator stands between spaces, or touches a
-bracket, as in `(3 − 1)/(5 − 1) × 0.40`; a times, divide or minus sign may touch its figures too, as in `9×84`, but a
-hyphen or slash between figures is a range or a date. The arithmetic may use a power (`1.05 ^ 3`), a function
+bracket, as in `(3 − 1)/(5 − 1) × 0.40`; a times or divide sign may touch its figures too, as in `9×84`, but a
+hyphen or slash between figures is a range or a date. A hyphen, dash or minus sign touching what it joins is read as one
+only where arithmetic comes before it, as in `(3−1)`, since `10−15%`, `pp. 12-(14)` and `(2025)−(2024)` are ranges, pages
+and years: unsure, nothing is read, and nothing fails. The arithmetic may use a power (`1.05 ^ 3`), a function
 touching its bracket (`avg(4.1, 3.9)`) and a figure named in braces, so `{Gross profit 2025} / {Revenue 2025} = 41.2%`
 holds the notes' own figures to the margin, and `{Revenue 2025} = 551.1` holds a figure to the one the table states.
 Here the inputs are figures copied from elsewhere, so each is read as rounded to its last digit (a whole number

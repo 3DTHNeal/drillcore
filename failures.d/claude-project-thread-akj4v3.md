@@ -21,3 +21,21 @@
 - **Symptom:** `9×84/(21×11) = 3.27` was read from 84 and `(3 − 1)/(5 − 1) × 0.40 = 0.20` from `(5 − 1)`, so both right workings failed.
 - **Cause:** An operator was read only between spaces, to keep ranges and dates out, which also kept out an operator touching a bracket or a times sign.
 - **Rule:** Phrase family, not phrase: `GluedOperators` in `tools/tests/test_arithmetic.py` holds the forms that must be read and those that mustn't.
+
+### 2026-12-19 Stored text dropped by commands that only read
+
+- **Symptom:** Adversarial review of round 6: any command that opened the database, `review` included, deleted the stored text of a genuine short page that mentioned a captcha, "access denied" or JavaScript, and `import-text` then refused to load it back.
+- **Cause:** The bot-check test matched words a page of work may say, and ran on every connection rather than only in `fetch`.
+- **Rule:** Measure a filter before keeping it: the test now reads only a challenge's own title or opening, runs only in `fetch` and `fetch --reread`, which name what they mark, and never refuses text gathered by hand.
+
+### 2026-12-19 Incidental links replacing a heading's key
+
+- **Symptom:** Adversarial review: under `## 1. Results (S1)`, a row linking a glossary was judged against the glossary alone and failed; a prose link ("the code is at [its repo]") cited every row below it.
+- **Cause:** A link was read exactly as a key, so it replaced the heading's keys on a row and joined the section's keys in prose.
+- **Rule:** Phrase family, not phrase: the shapes of link and key binding are cases in `InlineLinks` in `tools/tests/test_inline_links.py`.
+
+### 2026-12-19 Ranges and years read as glued subtractions
+
+- **Symptom:** Adversarial review: `Net debt (2025)−(2024) = 12.1`, `pp. 12-(14) = 2` and `range 10−15% = 5 points` were read as sums and failed, and a working in backticks was still read from the middle.
+- **Cause:** A minus touching its figures was read as an operator wherever it stood, and a backtick or letter before a figure joined it to a word.
+- **Rule:** Phrase family, not phrase: `GluedOperators` now holds the unsure forms, which abstain, beside those read whole.

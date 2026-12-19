@@ -188,8 +188,10 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
         url, key = states[TO_IMPORT][0]
         said.need(f"import-file PATH --key {key or 'KEY'}",
                   f"with PATH the file {url} names ({len(states[TO_IMPORT])} to import)")
-    if check and not check[1].get("judged") and not any(check[1].get(f"not judged: {waiting}") for waiting in WAITING):
-        # Nothing to step through beside a source: what's missing is a citation, so that's the step.
+    if check and not check[1].get("judged") and check[1].get("not judged: no_source_key") and not any(
+            check[1].get(f"not judged: {waiting}") for waiting in WAITING):
+        # Nothing to step through beside a source, and lines that cite none: what's missing is a citation, so that's
+        # the step. Notes with nothing to judge, as prose alone, need none, as `check` says.
         said.advise(f"nothing in the notes was judged against a source when `check` last ran. Cite the source of each "
                     f"line with a figure or a quotation, with {citations.FORMAT}; then run `{identity.SLUG} check`")
     if check and check[1].get("failed"):

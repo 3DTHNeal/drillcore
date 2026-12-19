@@ -175,7 +175,11 @@ def json_not_read(ws: workspace.Workspace, con: sqlite3.Connection) -> None:
 def cmd_fetch(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.Namespace) -> int:
     dropped = lambda count: f", dropped the text of {count} whose JSON is no longer listed to be read" if count else ""
     if args.reread:
-        read = sourcedb.reread(ws, con)
+        marked: list[tuple[str, str]] = []
+        read = sourcedb.reread(ws, con, marked)
+        for url, said in marked:
+            print(f"blocked {sourcedb.shown(url[:110])} ({sourcedb.shown(said)}: recorded as a refusal, and its text no longer "
+                  f"held; open it in a browser, save the page, and run `{identity.SLUG} import-text {sourcedb.shown(url[:110])} PAGE`)")
         by_hand = f" ({read['by_hand']} of them gathered by hand)" if read.get("by_hand") else ""
         print(f"read the text of {plural(read['read'], 'page')} again from its copy, kept {read['kept']} as it was{by_hand}"
               + dropped(read.get("dropped", 0))
@@ -430,8 +434,8 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
         keyed = sum((r.note, r.line_no) in unaddressed for r in against if r.status == "no_source_key")
         if keyed:
             advice.append(f"{keyed} cite{'s' if keyed == 1 else ''} a key that no Sources entry gives an address for: give "
-                          "each such key an entry with its address under the note's Sources heading, as each failure above "
-                          "says, or cite the page with a link instead.")
+                          "each such key an entry with its address under a Sources heading in its note, as `## Sources` "
+                          "then `- **S1.** Title. https://...`, or cite the page with a link instead.")
         if unjudged["no_source_key"] - keyed:
             uncited = unjudged["no_source_key"] - keyed
             advice.append(f"{uncited} cite{'s' if uncited == 1 else ''} no source: cite one on each row with a figure and "
@@ -545,11 +549,14 @@ def cmd_import_text(ws: workspace.Workspace, con: sqlite3.Connection, args: argp
         print(f"{capture} is a folder. Name a JSON Lines file in it, as `{identity.SLUG} import-text FILE`.", file=sys.stderr)
         return 1
     uncited: list[str] = []
+    warnings: list[str] = []
     try:
-        print(f"loaded {sourcedb.import_text(ws, con, capture, uncited)} page(s) gathered by hand")
+        print(f"loaded {sourcedb.import_text(ws, con, capture, uncited, warnings)} page(s) gathered by hand")
     except sourcedb.CaptureError as problem:
         print(problem, file=sys.stderr)
         return 1
+    for warning in warnings:
+        print(warning, file=sys.stderr)
     for url in uncited:
         print(f"{sourcedb.shown(url)} was loaded, but no note cites it: check it's written as the Sources entry writes "
               f"it, or run `{identity.SLUG} sources` if a note was just changed.", file=sys.stderr)
@@ -563,12 +570,15 @@ def import_saved_page(ws: workspace.Workspace, con: sqlite3.Connection, args: ar
         missing = "is a folder" if page.is_dir() else "doesn't exist"
         print(f"Nothing to load: {page.resolve()} {missing}.", file=sys.stderr)
         return 1
+    warnings: list[str] = []
     try:
-        size = sourcedb.import_page(ws, con, url, page, args.title or "", args.captured_at or "")
+        size = sourcedb.import_page(ws, con, url, page, args.title or "", args.captured_at or "", warnings)
     except sourcedb.CaptureError as problem:
         print(problem, file=sys.stderr)
         return 1
     print(f"loaded {size:,} characters from {page.name} as the text of {sourcedb.shown(sourcedb.clean_url(url))}")
+    for warning in warnings:
+        print(warning, file=sys.stderr)
     return 0
 
 

@@ -37,7 +37,7 @@ from dataclasses import dataclass, replace
 from assay import text as assay_text
 
 from . import pages, waivers
-from .sourcedb import NOT_NOTES, URL, cited_keys, cited_on, no_address, note_files, table_headers
+from .sourcedb import NOT_NOTES, URL, binding, cited_keys, cited_on, cited_parts, no_address, note_files, table_headers
 from .workspace import Workspace
 
 SCHEMA = """
@@ -370,7 +370,8 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
             section = cited_on(heading, known)
             section_pins = pages.pins_in(heading, known)
             continue
-        own = keys_in(block)
+        own_keys, own_links = cited_parts(block.text, known)
+        own = binding(own_keys, own_links, section)[0] if own_keys or own_links else []
         if block.kind == "blockquote":
             before = blocks[at - 1][1] if at else None
             after = blocks[at + 1][1] if at + 1 < len(blocks) else None
@@ -388,7 +389,7 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
                                    "not_a_source" if why else "", detail=why, speaker=speaker_of(said_by, said_by.index(" | ")),
                                    pins=pins_for(keys, block, lead_in, attribution)))
             continue
-        keys, basis = (own, "row") if own else (section, "section")
+        keys, basis = binding(own_keys, own_links, section)
         pins = pins_for(keys, block) if own else pins_for(keys)
         body = URL.sub(blank, CODE_SPAN.sub(blank, block.text))
         # The words around a quotation, without any quotation's own words, say who said it: in a table, the whole row.
@@ -407,9 +408,10 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
                 found.append(Quote(note_file, line_no, "inline", quoted, tuple(keys), basis, "not_a_source" if why else "",
                                    detail=why, speaker=speaker_of(around, at), pins=pins))
         if block.kind == "prose":
-            # Prose under a heading can name the sources for what follows it.
-            section += [key for key in own if key not in section]
-            section_pins = {**pages.pins_in(block.text, known), **section_pins}
+            # Prose under a heading can name the sources for what follows it by their keys; a link in it cites it alone.
+            section = section + [key for key in own_keys if key not in section]
+            section_pins = {**{key: pin for key, pin in pages.pins_in(block.text, known).items() if key in own_keys},
+                            **section_pins}
     return found
 
 

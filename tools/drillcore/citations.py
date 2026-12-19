@@ -13,8 +13,12 @@ the one it borrows from, or are "S", the letter the usual `- **S1.**` uses. A no
 be citing another note's keys, so for it a word counts only when a Sources list in the workspace defines that very key,
 or, where the notes cite by keys at all, when it's in S: a label in a note that cites by links fails nothing.
 `sourcedb.key_families` gives these, and every other check reads a line's keys the same way (`sourcedb.cited_keys`). A
-line written `- **S1.** ...` is a Sources entry under a Sources heading, or elsewhere when it writes its address bare
-(`sourcedb.source_entries`): "- **F1.** The first rule" is a labelled point, not an entry with no address.
+line written `- **S1.** ...` is a Sources entry under a Sources heading (numbered or not, or called References,
+Bibliography or Works cited), or elsewhere when it writes its address bare (`sourcedb.source_entries`): "- **F1.** The
+first rule" is a labelled point, not an entry with no address, and "- R1a. ..., per https://..." gives R1a its address
+but makes no other R a key. Where no note has a Sources list, a key in brackets of its own, "(S1)", still reads as one,
+and fails. An address a line writes outside any entry is reported only where a line with a figure or a quotation cites
+it (`sourcedb.claimed_addresses`).
 
 `drillcore citations` reports every problem here. `drillcore check` reports the same, but holds a source that hasn't
 been fetched, or whose fetch failed, was refused or gave no text, as not judged rather than failed: there, a citation
@@ -269,6 +273,7 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                 if url in addresses[name]:
                     found.append(Citation(name, line_no, url, "resolves", "a link to the page", row))
 
+    claimed = sourcedb.claimed_addresses(ws, con)
     for path in paths:
         name = path.name
         with_url = {(key, line) for key, line in con.execute(
@@ -288,10 +293,11 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                     key in cited[other] and key not in defined[other] for other in borrowers):
                 add(name, line, "warning", "unused", f"Nothing cites {key}.", key)
 
-        # An address a line writes outside any entry stands for itself, as its own key (`sourcedb.keys_by_note`).
+        # An address a line writes outside any entry stands for itself, as its own key (`sourcedb.keys_by_note`), and
+        # matters only where a line with a figure or a quotation cites it: further reading that's gone fails nothing.
         given = [(url, line, key or url, origin) for url, line, key, origin in con.execute(
             "SELECT url, line_no, source_key, origin FROM sources WHERE note_file=? AND origin IN ('cited', 'r_page')"
-            " AND (source_key IS NOT NULL OR origin='cited') ORDER BY id", (name,))]
+            " AND (source_key IS NOT NULL OR origin='cited') ORDER BY id", (name,)) if key is not None or url in claimed]
         problems = {url: url_problem(ws, con, url) for url, *_ in given}
         for url, line, key, _ in given:
             problem = problems[url]

@@ -507,10 +507,6 @@ class Rules(unittest.TestCase):
             self.assertIn(said, str(caught.exception))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class GluedOperators(unittest.TestCase):
     """A sum read whole when an operator touches a bracket, or a times or minus sign touches its figures: the working
     is read from its first figure, never from the middle. A range, a date and a ratio of words stay unread."""
@@ -550,3 +546,47 @@ class GluedOperators(unittest.TestCase):
         # A multiple stays a multiple: "2.5×" before a word or a closing bracket.
         self.assertEqual(kinds("(2.5×)"), [("(", "("), ("num", "2.5×"), (")", ")")])
         self.assertEqual(arithmetic.equations("the range 2013-2015 = 3"), [])
+
+    # Quote marks, a backtick or a letter before the first figure end what came before: the working is still read
+    # from its first figure, whole.
+    BOUNDED = (
+        ("as in `9×84/(21×11) = 3.27`", "9 × 84 / ( 21 × 11 ) = 3.27"),
+        ('"9×84/(21×11) = 3.27"', "9 × 84 / ( 21 × 11 ) = 3.27"),
+        ("“9×84/(21×11) = 3.27”", "9 × 84 / ( 21 × 11 ) = 3.27"),
+        ("'9×84/(21×11) = 3.27'", "9 × 84 / ( 21 × 11 ) = 3.27"),
+        ("x9×84/(21×11) = 3.27", "9 × 84 / ( 21 × 11 ) = 3.27"),
+    )
+
+    def test_a_working_after_a_quote_mark_or_a_letter_is_read_whole(self):
+        for line, read in self.BOUNDED:
+            with self.subTest(line=line):
+                found = arithmetic.equations(line)
+                self.assertEqual([equation.text for equation in found], [read])
+                self.assertTrue(arithmetic.recompute(found[0])[0], arithmetic.recompute(found[0])[1])
+
+    # A hyphen, dash or minus sign touching its figures is a range, a page span or two years as often as a sum: it's
+    # read as one only where what's before it is arithmetic already. Otherwise nothing is read, and nothing fails.
+    UNSURE = ("Net debt (2025)−(2024) = 12.1", "Net debt (2025)-(2024) = 12.1", "pp. 12-(14) = 2", "range 10−15% = 5 points",
+              "range 10–15% = 5 points", "see 2013−(2015) = 2")
+
+    def test_a_minus_that_may_be_a_range_or_two_years_is_not_read(self):
+        for line in self.UNSURE:
+            with self.subTest(line=line):
+                self.assertEqual([equation.text for equation in arithmetic.equations(line)], [])
+        # A quarter or a key touching a times sign is a name, and isn't read from its middle.
+        self.assertEqual(arithmetic.equations("Q4×2 = 8"), [])
+
+    def test_a_multiple_keeps_its_sign_at_a_sentence_end(self):
+        for line, read in (("The multiple is 250 / 100 = 2.5×.", "250 / 100 = 2.5×"),
+                           ("EV/EBITDA: 250 / 100 = 2.5×", "250 / 100 = 2.5×"),
+                           ("250 / 100 = 2.5×, up from 2.0×.", "250 / 100 = 2.5×"),
+                           ("250 / 100 = 2.5x.", "250 / 100 = 2.5x")):
+            with self.subTest(line=line):
+                self.assertEqual([equation.text for equation in arithmetic.equations(line)], [read])
+        # Before a figure, a bracket or a brace, the sign is a times sign.
+        kinds = [(token.kind, token.text) for token in arithmetic.lex("1.2×(1.1) = 1.32")]
+        self.assertIn(("op", "×"), kinds)
+
+
+if __name__ == "__main__":
+    unittest.main()

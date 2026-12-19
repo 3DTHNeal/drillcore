@@ -141,6 +141,8 @@ LOCAL = "file:"
 FILE_ADDRESS = re.compile(r"(?<![\w/.:])file:[^\s)>\"`\]]+")
 KEY_LINE = re.compile(r"^\s*-\s+\*{0,2}([A-Z]{1,2}\d{1,3}[a-z]?)\.\*{0,2}\s")
 KEY_TOKEN = re.compile(r"(?<![\w.\-/])([A-Z]{1,2}\d{1,3}[a-z]?)(?![\w\-])")
+# Brackets that open with a key, as a citation is written: "(S1)", "(S1, S2)", "(S1 p. 4)".
+BRACKETED = re.compile(r"\(\s*[A-Z]{1,2}\d{1,3}[a-z]?(?![\w\-])[^()\n]*\)")
 SEC_FOLDER = re.compile(r"https://www\.sec\.gov/Archives/edgar/data/\d+/\d+/")
 R_TOKEN = re.compile(r"(?<![\w])R(\d{1,3})(?:\.htm)?(?![\w])")
 # A number not glued to a preceding ASCII letter or digit, so "S11", "Q3" and "F3300" are skipped, but allowed to
@@ -177,8 +179,11 @@ CLAIM_COLUMNS = ("claim_id", "note_file", "description", "cik", "concepts", "per
                  "tolerance")
 # Rows that say their figures were worked out rather than read from a source. They aren't looked for in one.
 WORKED_OUT = ("COMPUTED", "INFERENCE", "derived", "Derived", "Arithmetic", "arithmetic", "implied", "Implied")
-NOT_NOTES = re.compile(r"^#+\s*(Sources|Gaps and cautions)")
-SOURCES_HEADING = re.compile(r"^#+\s*Sources")
+# A note's list of sources, under a heading that may carry a number, as "## 5. Sources", and may call it References,
+# a Bibliography or Works cited.
+SOURCES_WORDS = r"(?:\d+(?:\.\d+)*\.?\s+)?(?:Sources|References|Bibliography|Works cited)\b"
+SOURCES_HEADING = re.compile(rf"^#+\s*{SOURCES_WORDS}", re.I)
+NOT_NOTES = re.compile(rf"^#+\s*(?:{SOURCES_WORDS}|Gaps and cautions)", re.I)
 # Where a source's text breaks a line, however it writes the break. Python's own line splitting breaks at all of these,
 # so each becomes a plain newline, and a line break is always one a reader sees.
 LINE_BREAK = re.compile("\r\n?|[\v\f\x1c-\x1e\x85  ]")
@@ -208,7 +213,6 @@ def connect(ws: Workspace) -> sqlite3.Connection:
         if column not in {row[1] for row in con.execute(f"PRAGMA table_info({table})")}:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
     narrow_fetches(con)
-    drop_bot_checks(con)
     return con
 
 
@@ -276,11 +280,17 @@ def note_body(path: Path) -> Iterator[tuple[int, str]]:
 
 
 def source_entries(text: str) -> list[tuple[int, str]]:
-    """A note's Sources entries, as (line number, key): each line written `- **S1.** ...` under a Sources heading, or
-    elsewhere when it writes its address bare, as `- S7. The filing: https://...`. A line written so with no address,
-    or one only in a link, as "- **F1.** The first rule" or "- R1a. A repeat ([paper](https://...))", is a labelled
-    point and no source: a label names no address of its own, and isn't read as a key unless a Sources list defines it."""
-    found: list[tuple[int, str]] = []
+    """A note's Sources entries, as (line number, key): each line written `- **S1.** ...` under a Sources heading
+    (`SOURCES_HEADING`), or elsewhere when it writes its address bare, as `- S7. The filing: https://...`. A line written
+    so with no address, or one only in a link, as "- **F1.** The first rule" or "- R1a. A repeat ([paper](https://...))",
+    is a labelled point and no source: a label names no address of its own, and isn't read as a key unless a Sources
+    list defines it."""
+    return [(line_no, key) for line_no, key, _ in placed_entries(text)]
+
+
+def placed_entries(text: str) -> list[tuple[int, str, bool]]:
+    """A note's Sources entries (`source_entries`), each with whether it stands under a Sources heading."""
+    found: list[tuple[int, str, bool]] = []
     listing = False
     for line_no, line in enumerate(text.splitlines(), 1):
         row = line.strip()
@@ -289,7 +299,7 @@ def source_entries(text: str) -> list[tuple[int, str]]:
             continue
         listed = KEY_LINE.match(line)
         if listed and (listing or bare_address(line)):
-            found.append((line_no, listed.group(1)))
+            found.append((line_no, listed.group(1), listing))
     return found
 
 
@@ -333,9 +343,26 @@ def cited_on(text: str, known: Container[str]) -> list[str]:
     """What a line, heading or paragraph cites, in order: each source key it writes that the note can use, then each
     address it writes, in a link or bare, that the notes cite (`keys_by_note` gives each such address as a key of its
     own). A link cites the page it names just as a key does."""
-    keys = [key for key in KEY_TOKEN.findall(text) if key in known]
-    links = [url for _, _, url in address_spans(text) if url in known]
+    keys, links = cited_parts(text, known)
     return list(dict.fromkeys(keys + links))
+
+
+def cited_parts(text: str, known: Container[str]) -> tuple[list[str], list[str]]:
+    """What a line cites (`cited_on`), as the keys it writes and the addresses it writes, apart."""
+    keys = list(dict.fromkeys(key for key in KEY_TOKEN.findall(text) if key in known))
+    links = list(dict.fromkeys(url for _, _, url in address_spans(text) if url in known))
+    return keys, links
+
+
+def binding(own_keys: list[str], own_links: list[str], section: list[str]) -> tuple[list[str], str]:
+    """The keys a row cites, and whether from the row or its section, given the keys and links it writes and those its
+    heading and lead-in give. A key written on the row replaces the section's; a link only adds to them, since a row
+    links a page in passing (a definition, a glossary) as often as to cite it."""
+    if own_keys:
+        return list(dict.fromkeys(own_keys + own_links)), "row"
+    if own_links:
+        return list(dict.fromkeys(section + own_links)), "row"
+    return section, "section"
 
 
 def record_sources(ws: Workspace, con: sqlite3.Connection) -> int:
@@ -1089,7 +1116,7 @@ def fetch(ws: Workspace, con: sqlite3.Connection, retry_failed: bool = False,
     return counts
 
 
-def reread(ws: Workspace, con: sqlite3.Connection) -> dict[str, int]:
+def reread(ws: Workspace, con: sqlite3.Connection, marked: list[tuple[str, str]] | None = None) -> dict[str, int]:
     """Read the text again from the raw copy of every page fetched, as this version reads a page, without fetching
     anything. A page whose copy is missing, or whose text can't be read now (a PDF with no pdftotext on the path), keeps
     the text it has. JSON is read as `[sources] read_json` now lists it: the text read from the JSON of an address no
@@ -1100,14 +1127,18 @@ def reread(ws: Workspace, con: sqlite3.Connection) -> dict[str, int]:
     where this reads none, and a site that doesn't trust a client sends something else in the page's place. Only a JSON
     address the workspace now lists is read in its place, as `sync_json` reads it.
 
+    A copy that reads as a bot check (`bot_check`) is recorded as one, as `fetch` records it, and `marked` gets its
+    address and what the record now says; one recorded so before that no longer reads as one has its text back.
+
     Returns how many were read and how many kept, with how many of those kept were gathered by hand and how many were
     dropped, when any were."""
     raw = (ws.data / "raw").resolve()
     listed = json_addresses(ws)
     by_hand = {url for url, how in con.execute("SELECT url, extractor FROM documents") if how is not None and how not in EXTRACTORS}
     counts = {"read": 0, "kept": 0}
-    for url, content_type, raw_path in con.execute(
-            "SELECT url, content_type, raw_path FROM fetches WHERE http_status = 200 AND raw_path IS NOT NULL ORDER BY url").fetchall():
+    for url, content_type, raw_path, error in con.execute(
+            "SELECT url, content_type, raw_path, error FROM fetches WHERE http_status = 200 AND raw_path IS NOT NULL"
+            " ORDER BY url").fetchall():
         if url in by_hand and url not in listed:
             counts["kept"] += 1
             counts["by_hand"] = counts.get("by_hand", 0) + 1
@@ -1117,10 +1148,17 @@ def reread(ws: Workspace, con: sqlite3.Connection) -> dict[str, int]:
         if full.is_relative_to(raw) and full.is_file():
             read = extract(ws, raw_path, Path(raw_path).suffix, content_type or "", url)
         if bot_check(read) and not url.startswith(LOCAL):
-            record_blocked(con, url, blocked_said(read.title, read.text), str(con.execute(
-                "SELECT fetched_at FROM fetches WHERE url=?", (url,)).fetchone()[0]))
-            counts["blocked"] = counts.get("blocked", 0) + 1
+            if not blocked(error):
+                said = blocked_said(read.title, read.text)
+                record_blocked(con, url, said, str(con.execute("SELECT fetched_at FROM fetches WHERE url=?", (url,)).fetchone()[0]))
+                counts["blocked"] = counts.get("blocked", 0) + 1
+                if marked is not None:
+                    marked.append((url, said))
             continue
+        if blocked(error) and read.text is not None:
+            # Recorded as a bot check before, by a test this version no longer holds it to: it's the page after all.
+            con.execute("UPDATE fetches SET error=NULL WHERE url=?", (url,))
+            con.execute("DELETE FROM fetch_failures WHERE url=?", (url,))
         if read.text is None:
             if url not in listed and con.execute("DELETE FROM documents WHERE url=? AND extractor='json'", (url,)).rowcount:
                 counts["dropped"] = counts.get("dropped", 0) + 1
@@ -1145,9 +1183,9 @@ BLOCKED_SAID = "answered with a bot check, not the page"
 
 
 def bot_check(read: Extracted) -> bool:
-    """Whether what was read from a page is a bot check, a challenge or a request for JavaScript a site sent in its
-    place (`entry_details.placeholder`): a refusal of this client, not the page."""
-    return read.text is not None and entry_details.placeholder(read.text, read.title or "")
+    """Whether what was read from a page is a bot check a site sent in its place (`entry_details.challenge`): a refusal
+    of this client, not the page. Only `fetch` and `fetch --reread` hold a page to this, and each says what it marks."""
+    return read.text is not None and entry_details.challenge(read.text, read.title or "")
 
 
 def blocked_said(title: str | None, text: str | None) -> str:
@@ -1168,25 +1206,6 @@ def record_blocked(con: sqlite3.Connection, url: str, said: str, at: str) -> Non
     con.execute("UPDATE fetches SET error=? WHERE url=?", (said, url))
     con.execute("INSERT OR REPLACE INTO fetch_failures(url, kind, since, fetched_at) VALUES (?,?,?,?)",
                 (url, "refused", failing_since(con, url, "refused", at), at))
-
-
-def drop_bot_checks(con: sqlite3.Connection) -> int:
-    """Take out the text of every page fetched before this version knew a bot check for one, and record each as
-    `fetch` now does (`record_blocked`). Text gathered by hand is left alone. Returns how many were taken out."""
-    found = con.execute(
-        "SELECT documents.url, documents.title, documents.text, fetches.fetched_at FROM documents JOIN fetches"
-        " ON fetches.url = documents.url WHERE documents.text_chars < ? AND documents.extractor IN ('html', 'text')"
-        " AND documents.url NOT LIKE 'file:%'"
-        " AND fetches.http_status = 200 AND fetches.error IS NULL", (entry_details.PLACEHOLDER_CHARS,)).fetchall()
-    dropped = 0
-    for url, title, text, at in found:
-        if entry_details.placeholder(text or "", title or ""):
-            record_blocked(con, url, blocked_said(title, text), at)
-            dropped += 1
-    if dropped:
-        con.commit()
-    return dropped
-
 
 
 def gathered_note(status: int | None, method: str, captured_at: str, error: str | None = None) -> str | None:
@@ -1245,13 +1264,15 @@ def capture_problem(record: Any) -> str:
     if not (isinstance(text, str) and text.strip()):
         return "\"text\" must be the page's text, and not empty"
     wrong = [field for field in ("title", "captured_at", "method") if field in record and not isinstance(record[field], str)]
-    if wrong:
-        return f"{', '.join(repr(field) for field in wrong)} must be text"
-    title = record.get("title")
-    if entry_details.placeholder(text, title if isinstance(title, str) else ""):
-        return (f"\"text\" is the bot check the site sends in the page's place ({blocked_said(title, text)}), not the "
-                "page: open the page in a browser, let it load, and gather its text again")
-    return ""
+    return f"{', '.join(repr(field) for field in wrong)} must be text" if wrong else ""
+
+
+def gathered_warning(url: str, title: str | None, text: str) -> str:
+    """What to say of text gathered by hand that reads as a bot check (`bot_check`). It's loaded as given all the same:
+    only the person who gathered it knows what the page showed them."""
+    shown_as = " ".join((title or text or "").split())[:80]
+    return (f"{shown(url)}: the text loaded for it reads as a bot check (\"{shown(shown_as)}\"). It was loaded as you gave "
+            f"it; if it isn't the page, open the page in a browser, let it load, and run `{identity.SLUG} import-text` again.")
 
 
 def capture_file(ws: Workspace) -> Path:
@@ -1259,14 +1280,15 @@ def capture_file(ws: Workspace) -> Path:
     return ws.data / "raw" / "browser_capture.jsonl"
 
 
-def import_text(ws: Workspace, con: sqlite3.Connection, path: Path | None = None, uncited: list[str] | None = None) -> int:
+def import_text(ws: Workspace, con: sqlite3.Connection, path: Path | None = None, uncited: list[str] | None = None,
+                warnings: list[str] | None = None) -> int:
     """Load page text gathered another way than by this tool's reading of a fetch, from data/raw/browser_capture.jsonl:
     one JSON object a line, with url, title, text, captured_at and method. It's for a site that refuses automated
     clients, and equally for an address that fetched but whose copy holds no text this reads.
 
     The fetch's own record is kept true. A refusal is noted as one, another failure as that failure, and a fetch that
     succeeded as nothing at all: its record carries no note of anything going wrong, and loses one an earlier version
-    left there."""
+    left there. Text that reads as a bot check is loaded all the same, and `warnings` gets a line saying so."""
     path = path or capture_file(ws)
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()
@@ -1291,7 +1313,10 @@ def import_text(ws: Workspace, con: sqlite3.Connection, path: Path | None = None
     loaded = 0
     for record in pages:
         url, text, method = clean_url(record["url"]), tidy(record["text"]), record.get("method", "by hand")
-        keep_text(con, url, Extracted(record.get("title"), text, method))
+        read = Extracted(record.get("title"), text, method)
+        if warnings is not None and bot_check(read):
+            warnings.append(gathered_warning(url, read.title, text))
+        keep_text(con, url, read)
         fetched = con.execute("SELECT http_status, error FROM fetches WHERE url=?", (url,)).fetchone()
         if fetched:
             con.execute("UPDATE fetches SET error=? WHERE url=?",
@@ -1305,7 +1330,8 @@ def import_text(ws: Workspace, con: sqlite3.Connection, path: Path | None = None
 SAVED_PAGE = "from a saved file"
 
 
-def import_page(ws: Workspace, con: sqlite3.Connection, url: str, path: Path, title: str = "", captured_at: str = "") -> int:
+def import_page(ws: Workspace, con: sqlite3.Connection, url: str, path: Path, title: str = "", captured_at: str = "",
+                warnings: list[str] | None = None) -> int:
     """Load a page saved from a browser (HTML, PDF or text) as the text of an address the notes cite, read as a fetch
     of it would be read. The file is kept by its hash beside the fetched copies, and the fetch's own record stays true,
     as `import_text` keeps it. Returns the number of characters read; raises CaptureError, saying why, when the address
@@ -1328,11 +1354,8 @@ def import_page(ws: Workspace, con: sqlite3.Connection, url: str, path: Path, ti
                   else "save the page as HTML, PDF or text" if ext not in (".html", ".pdf", ".txt")
                   else "the file holds no text")
         raise CaptureError(f"{path}: no text could be read from it: {reason}. Nothing was loaded.")
-    if bot_check(read):
-        if not there:
-            (ws.root / raw_path).unlink(missing_ok=True)
-        raise CaptureError(f"{path}: this is the bot check the site sends in the page's place ({blocked_said(read.title, read.text)}), "
-                           "not the page. Open the page in a browser, let it load, and save it again. Nothing was loaded.")
+    if warnings is not None and bot_check(read):
+        warnings.append(gathered_warning(url, title or read.title, read.text))
     keep_text(con, url, dataclasses.replace(read, title=title or read.title, how=SAVED_PAGE))
     fetched = con.execute("SELECT http_status, error FROM fetches WHERE url=?", (url,)).fetchone()
     if fetched:
@@ -1638,7 +1661,14 @@ def key_families(paths: list[Path], borrows: dict[str, str]) -> dict[str, frozen
     keys of its own, only another note's, so for it a word is a key only when a Sources list in the workspace defines
     that very key, or when it's in S and the workspace's notes cite by keys at all. A label such as "F1" or "R1a" in a
     note that cites by links is no key."""
-    defined = {path.name: {key for _, key in source_entries(path.read_text(encoding="utf-8"))} for path in paths}
+    texts = {path.name: path.read_text(encoding="utf-8") for path in paths}
+    placed = {name: placed_entries(text) for name, text in texts.items()}
+    # What makes a note one that cites by keys: an entry under a Sources heading, or one in the usual S elsewhere. A
+    # labelled point that happens to write an address, as "- R1a. A repeat, per https://...", defines its own key and
+    # no family: the note's other labels (R2b, "- S2. Stage two") stay labels.
+    defined = {name: {key for _, key, headed in entries if headed or key_letters(key) == USUAL_LETTERS}
+               for name, entries in placed.items()}
+    alone = {name: {key for _, key, _ in entries} - defined[name] for name, entries in placed.items()}
     every = frozenset(key for keys in defined.values() for key in keys)
     families: dict[str, frozenset[str]] = {}
     for name, own in defined.items():
@@ -1647,7 +1677,19 @@ def key_families(paths: list[Path], borrows: dict[str, str]) -> dict[str, frozen
             families[name] = frozenset({USUAL_LETTERS}) | frozenset(key_letters(key) for key in usable)
         else:
             families[name] = every | (frozenset({USUAL_LETTERS}) if every else frozenset())
+        families[name] |= frozenset(alone[name] | alone.get(borrows.get(name, ""), set()))
+        if USUAL_LETTERS not in families[name]:
+            # Where no note cites by keys, a key in the usual S, written as a citation is, in brackets of its own, as
+            # "(S1)" or "(S1, S2)", is still one: it cites a list that isn't there, and fails. "Scenario S1" is a label.
+            families[name] |= bracketed_keys(texts[name])
     return families
+
+
+def bracketed_keys(text: str) -> frozenset[str]:
+    """Each key in the usual S a note writes as a citation, in brackets that open with it: "(S1)", "(S1, S2)" or
+    "(S1 p. 4)"."""
+    return frozenset(key for group in BRACKETED.finditer(URL.sub(" ", text)) for key in KEY_TOKEN.findall(group.group(0))
+                     if key_letters(key) == USUAL_LETTERS)
 
 
 def reads_as_key(key: str, family: frozenset[str]) -> bool:
@@ -1711,7 +1753,8 @@ class NoteLine:
 
 def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
     """Every line of every note that holds anything, with the keys it cites, as `cited_keys` reads them: a key the
-    line writes is its own, with or without an address, and replaces those of its heading."""
+    line writes is its own, with or without an address, and replaces those of its heading; a link it writes adds to
+    them (`binding`). A heading's keys and links, and the keys of prose under it, go to the lines below."""
     paths = note_files(ws)
     usable = cited_keys(ws, con)
     for path in paths:
@@ -1723,7 +1766,8 @@ def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
         heading_worked_out = prose_worked_out = False
         for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             row = line.strip()
-            row_keys = cited_on(row, urls_by_key)
+            own_keys, own_links = cited_parts(row, urls_by_key)
+            row_keys = list(dict.fromkeys(own_keys + own_links))
             row_pins = pages.pins_in(row, urls_by_key)
             if row.startswith("#"):
                 section = "sources" if SOURCES_HEADING.match(row) else "gaps" if NOT_NOTES.match(row) else "notes"
@@ -1735,16 +1779,43 @@ def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
             if not row or re.fullmatch(r"\|[\s\-:|]+\|", row):
                 continue
             kind = "row" if row.startswith(("|", "- ")) else "prose"
+            keys, basis = binding(own_keys, own_links, section_keys)
+            pins = {**section_pins, **row_pins} if basis == "row" else section_pins
             if kind == "prose":
-                # Prose under a heading can name the sources for the rows below it, or say they're arithmetic.
+                # Prose under a heading can name the sources for the rows below it by their keys, or say they're
+                # arithmetic. A link in prose cites that prose alone: "the code is at [its repo](...)" cites nothing below.
                 prose_worked_out = any(word in row for word in WORKED_OUT)
-                section_keys += [key for key in row_keys if key not in section_keys]
-                section_pins = {**row_pins, **section_pins}
-            keys, basis = (row_keys, "row") if row_keys else (section_keys, "section")
-            pins = row_pins if row_keys else section_pins
+                section_keys = section_keys + [key for key in own_keys if key not in section_keys]
+                section_pins = {**{key: pin for key, pin in row_pins.items() if key in own_keys}, **section_pins}
             worked_out = heading_worked_out or prose_worked_out or any(word in row for word in WORKED_OUT)
             yield NoteLine(path.name, line_no, row, kind, section, tuple(keys), basis, worked_out,
                            tuple(pin for key, pin in pins.items() if key in keys), heading)
+
+
+
+# What a line may write with digits that is no figure: a list's number, a year, as in "[Smith 2019]".
+LIST_NUMBER = re.compile(r"^\s*(?:[-*+]\s+)?\d+[.)]\s")
+YEAR_LIKE = re.compile(r"(?<![\d.,])(?:1[89]|20)\d\d(?![\d.,%])")
+
+
+def holds_claim(line: NoteLine, known: Container[str]) -> bool:
+    """Whether a line of a note writes something a source must bear out: a figure, other than a year or a list's
+    number, outside its addresses and keys, or a quotation."""
+    body = KEY_TOKEN.sub(lambda match: " " if match.group(1) in known else match.group(0), URL.sub(" ", line.text))
+    body = YEAR_LIKE.sub(" ", LIST_NUMBER.sub(" ", body))
+    return line.text.startswith(">") or bool(re.search(r"\d|[\"“”]", body))
+
+
+def claimed_addresses(ws: Workspace, con: sqlite3.Connection) -> set[str]:
+    """Each address a note writes outside any Sources entry, in a link or bare, that a line with a figure or a
+    quotation cites (`holds_claim`), itself or by its heading. A link in further reading, or in prose that only says
+    where something is, is cited by no claim: nothing a note says stands or falls with it."""
+    found: set[str] = set()
+    known = cited_keys(ws, con)
+    for line in note_lines(ws, con):
+        if line.section == "notes" and line.kind != "heading" and holds_claim(line, known.get(line.note, {})):
+            found.update(key for key in line.keys if URL.match(key) or key.startswith(LOCAL))
+    return found
 
 
 class Held:
