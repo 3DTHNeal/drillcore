@@ -258,6 +258,10 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                 else:
                     continue
                 cited[name].add(key)
+            # A link, or an address written bare, cites the page it names, as a key does.
+            for _, _, url in dict.fromkeys(sourcedb.address_spans(row)):
+                if url in addresses[name] and not any(url in urls for key, urls in addresses[name].items() if key != url):
+                    found.append(Citation(name, line_no, url, "resolves", "a link to the page", row))
 
     for path in paths:
         name = path.name
@@ -278,8 +282,10 @@ def examine(ws: Workspace, con: sqlite3.Connection) -> tuple[list[Citation], lis
                     key in cited[other] and key not in defined[other] for other in borrowers):
                 add(name, line, "warning", "unused", f"Nothing cites {key}.", key)
 
-        given = con.execute("SELECT url, line_no, source_key, origin FROM sources WHERE note_file=? AND origin IN ('cited', 'r_page')"
-                            " AND source_key IS NOT NULL ORDER BY id", (name,)).fetchall()
+        # An address a line writes outside any entry stands for itself, as its own key (`sourcedb.keys_by_note`).
+        given = [(url, line, key or url, origin) for url, line, key, origin in con.execute(
+            "SELECT url, line_no, source_key, origin FROM sources WHERE note_file=? AND origin IN ('cited', 'r_page')"
+            " AND (source_key IS NOT NULL OR origin='cited') ORDER BY id", (name,))]
         problems = {url: url_problem(ws, con, url) for url, *_ in given}
         for url, line, key, _ in given:
             problem = problems[url]

@@ -37,7 +37,7 @@ from dataclasses import dataclass, replace
 from assay import text as assay_text
 
 from . import pages, waivers
-from .sourcedb import KEY_TOKEN, NOT_NOTES, URL, cited_keys, no_address, note_files, table_headers
+from .sourcedb import NOT_NOTES, URL, cited_keys, cited_on, no_address, note_files, table_headers
 from .workspace import Workspace
 
 SCHEMA = """
@@ -329,9 +329,12 @@ def _blocks(text: str) -> Iterator[tuple[str, _Block | None]]:
 
 
 def _blockquote_text(text: str, known: Collection[str]) -> str:
-    """A blockquote's words without the citation after them, as in "(S3)" or "-- S3", or the quote marks around them."""
+    """A blockquote's words without the citation after them, as in "(S3)", "-- S3" or "([a paper](https://...))", or
+    the quote marks around them."""
     key = "|".join(re.escape(k) for k in sorted(known, key=len, reverse=True)) or r"(?!)"
-    cited = rf"(?:{key})(?:\s*[,;]\s*(?:{key}))*"
+    # A key, an address, or a link to one: `[a paper](https://...)`.
+    one = rf"(?:\[[^\]]*\]\((?:{key})\)|{key})"
+    cited = rf"{one}(?:\s*[,;]\s*{one})*"
     text = re.sub(rf"\s*(?:[-–—]+\s*)?[(\[]?\s*{cited}\s*[)\]]?[.,]?\s*$", "", text.strip())
     if len(text) > 1 and text[0] in "\"“" and text[-1] in "\"”" and not INLINE.search(text[1:-1]):
         text = text[1:-1]
@@ -349,7 +352,7 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
     section_pins: dict[str, pages.Pin] = {}
 
     def keys_in(block: _Block | None) -> list[str]:
-        return [key for key in dict.fromkeys(KEY_TOKEN.findall(block.text)) if key in known] if block else []
+        return cited_on(block.text, known) if block else []
 
     def pins_for(keys: list[str], *blocks: _Block | None) -> tuple[pages.Pin, ...]:
         """The pinpoints the keys are cited with, in the blocks they're read from, or under the section's heading."""
@@ -364,7 +367,7 @@ def find_quotes(note_file: str, text: str, known: Collection[str], elsewhere: re
 
     for at, (heading, block) in enumerate(blocks):
         if block is None:
-            section = [key for key in dict.fromkeys(KEY_TOKEN.findall(heading)) if key in known]
+            section = cited_on(heading, known)
             section_pins = pages.pins_in(heading, known)
             continue
         own = keys_in(block)

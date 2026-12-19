@@ -1137,7 +1137,8 @@ def unread_sources(ws: Workspace, con: sqlite3.Connection, failing: bool = False
     failures, as `figures` doesn't, names those too."""
     found: list[tuple[str, str, str]] = []
     for url in dict.fromkeys(url for (url,) in con.execute(
-            "SELECT url FROM sources WHERE origin IN ('cited', 'r_page') AND source_key IS NOT NULL ORDER BY id")):
+            "SELECT url FROM sources WHERE origin IN ('cited', 'r_page') AND (source_key IS NOT NULL OR origin='cited')"
+            " ORDER BY id")):
         problem = citation_check.url_problem(ws, con, url)
         if problem is not None and (VERDICT[problem[1]] == NOT_JUDGED or failing):
             found.append((url, problem[1], problem[2]))

@@ -36,7 +36,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
@@ -319,6 +319,24 @@ def table_headers(text: str) -> dict[int, list[str]]:
     return headers
 
 
+def address_spans(line: str) -> list[tuple[int, int, str]]:
+    """Each address a line writes, web or local, as (start, end, the address as it's fetched), in order."""
+    web = [(m.start(), m.end(), clean_url(m.group(0))) for m in URL.finditer(line)]
+    # A `file:` inside a web address, as in ?doc=file:annual.pdf, is part of that address, not a local file.
+    local = [(m.start(), m.end(), clean_url(m.group(0))) for m in FILE_ADDRESS.finditer(line)
+             if not any(start <= m.start() < end for start, end, _ in web)]
+    return sorted(web + local)
+
+
+def cited_on(text: str, known: Container[str]) -> list[str]:
+    """What a line, heading or paragraph cites, in order: each source key it writes that the note can use, then each
+    address it writes, in a link or bare, that the notes cite (`keys_by_note` gives each such address as a key of its
+    own). A link cites the page it names just as a key does."""
+    keys = [key for key in KEY_TOKEN.findall(text) if key in known]
+    links = [url for _, _, url in address_spans(text) if url in known]
+    return list(dict.fromkeys(keys + links))
+
+
 def record_sources(ws: Workspace, con: sqlite3.Connection) -> int:
     """Record every URL the notes cite. Returns the number of distinct URLs known afterwards."""
     con.execute("DELETE FROM sources WHERE origin IN ('cited', 'r_page')")
@@ -336,11 +354,7 @@ def record_sources(ws: Workspace, con: sqlite3.Connection) -> int:
                 entry = (listed.group(1), number, indent)
             elif line.strip() and (entry is None or indent <= entry[2]):
                 entry = None
-            web = [(m.start(), m.end(), clean_url(m.group(0))) for m in URL.finditer(line)]
-            # A `file:` inside a web address, as in ?doc=file:annual.pdf, is part of that address, not a local file.
-            local = [(m.start(), m.end(), clean_url(m.group(0))) for m in FILE_ADDRESS.finditer(line)
-                     if not any(start <= m.start() < end for start, end, _ in web)]
-            spans = sorted(web + local)
+            spans = address_spans(line)
             if not spans:
                 continue
             key, at = (entry[0], entry[1]) if entry else (None, number)
@@ -1512,10 +1526,16 @@ def find_number(sorted_values: list[float], value: float, decimals: int, cjk: bo
 def keys_by_note(con: sqlite3.Connection, names: list[str], borrows: dict[str, str]) -> dict[str, dict[str, list[str]]]:
     """For each note, the URLs behind each source key it can use: its own, and for a key it doesn't define, those of
     the one note its workspace says it borrows from. Two notes may both have an S1, so nothing is guessed: without
-    that setting a key the note doesn't define is no key at all."""
+    that setting a key the note doesn't define is no key at all. An address a note writes outside any Sources entry,
+    as an inline link `[a paper](https://...)` or bare, is a key of its own, standing for itself: a line that writes it
+    cites it (`cited_on`)."""
     own: dict[str, dict[str, list[str]]] = {name: {} for name in names}
-    for note_file, key, url in con.execute("SELECT note_file, source_key, url FROM sources WHERE source_key IS NOT NULL ORDER BY id"):
-        own.setdefault(note_file, {}).setdefault(key, []).append(url)
+    for note_file, key, url in con.execute("SELECT note_file, source_key, url FROM sources WHERE source_key IS NOT NULL"
+                                           " OR origin='cited' ORDER BY id"):
+        # An address a line writes outside any entry, in a link or bare, is cited by itself: it's its own key.
+        urls = own.setdefault(note_file, {}).setdefault(key or url, [])
+        if url not in urls:
+            urls.append(url)
     return {name: {**own.get(borrows.get(name, ""), {}), **own[name]} for name in names}
 
 
@@ -1623,7 +1643,7 @@ def note_lines(ws: Workspace, con: sqlite3.Connection) -> Iterator[NoteLine]:
         heading_worked_out = prose_worked_out = False
         for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             row = line.strip()
-            row_keys = [key for key in KEY_TOKEN.findall(row) if key in urls_by_key]
+            row_keys = cited_on(row, urls_by_key)
             row_pins = pages.pins_in(row, urls_by_key)
             if row.startswith("#"):
                 section = "sources" if SOURCES_HEADING.match(row) else "gaps" if NOT_NOTES.match(row) else "notes"

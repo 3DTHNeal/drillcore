@@ -13,7 +13,7 @@ from unittest import mock
 
 from support import WORKSPACE, run_cli
 
-from drillcore import citations, entry_details, identity, sourcedb, status
+from drillcore import identity, research, sourcedb
 from drillcore.workspace import Workspace
 
 PAPER = "https://example.com/papers/drift-survey.html"
@@ -65,11 +65,6 @@ class Links(unittest.TestCase):
     def fetched(self, pages: dict | None = None) -> None:
         self.run_with("sources", pages=pages)
         self.run_with("fetch", pages=pages)
-
-    def results(self) -> list[dict[str, str]]:
-        import csv
-        with (self.root / "data" / "research_checks.csv").open(encoding="utf-8") as kept:
-            return list(csv.DictReader(kept))
 
     def connect(self) -> sqlite3.Connection:
         con = sourcedb.connect(Workspace(self.root))
@@ -150,3 +145,96 @@ class Labels(Links):
         self.notes(**{"01_lens": f"# Lens\n\n- Scenario S1 gives 42 hits ([survey]({PAPER})).\n"})
         families = sourcedb.key_families(sourcedb.note_files(Workspace(self.root)), {})
         self.assertFalse(sourcedb.reads_as_key("S1", families["01_lens.md"]))
+
+
+LINKED = f"""# Lens notes
+
+## Findings
+
+- The survey covered 1,284 stars ([survey]({PAPER})).
+- The scanner reads 512 channels ([readme]({CODE})).
+- The scanner reads 999 channels ([readme]({CODE})).
+- Each candidate had 42 hits ([readme]({CODE})).
+- The array has 64 dishes, and 42 hits each ([survey]({PAPER}); [array]({OTHER})).
+- A bare address: hits above 3.5 sigma, {CODE}
+- The paper says "a narrowband signal repeats every 27 days" ([survey]({PAPER})).
+- The readme says "reads 640 channels" ([readme]({CODE})).
+
+The table below is from the readme ([readme]({CODE})).
+
+| Item | Value |
+|---|---|
+| Channels | 512 |
+| Dishes | 64 |
+"""
+
+
+class InlineLinks(Links):
+    """A link on a line cites the page it names, as a key would: the line's figures and quotations are judged against
+    that page, and only that page, and a line with none inherits what its prose names, as with keys."""
+
+    def statuses(self) -> dict[tuple[str, int], list[str]]:
+        """Each check's results by line, passes too, as `check` last judged them."""
+        found: dict[tuple[str, int], list[str]] = {}
+        for result in research.results(Workspace(self.root), self.connect()):
+            found.setdefault((result.check, result.line_no), []).append(result.status)
+        return found
+
+    def test_a_line_is_judged_against_the_page_its_link_names(self):
+        self.notes(**{"01_lens": LINKED})
+        self.fetched()
+        out, err, code = self.run_with("check")
+        self.assertEqual(code, 1, out + err)
+        self.assertNotIn("Nothing in the notes was judged", err)
+        found = self.statuses()
+        self.assertEqual(found[("numbers", 5)], ["supported"])
+        self.assertEqual(found[("numbers", 6)], ["supported"])
+        self.assertIn("not_in_source", found[("numbers", 7)])
+        # 42 is on the survey's page, not the readme's this line links to.
+        self.assertIn("not_in_source", found[("numbers", 8)])
+        # A line that links two pages is judged against both, as a line citing two keys is.
+        self.assertEqual(found[("numbers", 9)], ["supported"])
+        self.assertEqual(found[("numbers", 10)], ["supported"])
+        self.assertEqual(found[("quotations", 11)], ["exact"])
+        self.assertEqual(found[("quotations", 12)], ["not_in_source"])
+        # Rows with no link of their own take the one the prose before them names.
+        self.assertEqual(found[("numbers", 18)], ["supported"])
+        self.assertIn("not_in_source", found[("numbers", 19)])
+        self.assertIn("held to a source: ", out)
+        self.assertNotIn("held to a source: 0 judged", out)
+        self.assertIn(f"FAIL numbers 01_lens.md:7 [{CODE}]", out)
+
+    def test_citations_reads_each_link_as_a_citation_and_says_what_stands_between_it_and_its_text(self):
+        self.notes(**{"01_lens": LINKED + f"\n- A refused page has 7 rows ([refused]({OTHER})).\n"})
+        pages = {**PAGES, OTHER: (403, b"")}
+        self.fetched(pages)
+        out, _, code = self.run_with("citations", pages=pages)
+        self.assertEqual(code, 1)
+        self.assertIn(f"{OTHER} refused the automated fetch", out)
+        self.assertNotIn(PAPER, out)
+        out, _, _ = self.run_with("check", pages=pages)
+        self.assertIn(OTHER, out)
+        self.assertIn(f"{identity.SLUG} import-text", out)
+
+    def test_keys_bind_as_before_beside_links(self):
+        self.notes(**{"01_keyed": f"# Keyed\n\n## Results (S1)\n\n- Hits: 42.\n- Channels: 512 ([readme]({CODE})).\n"
+                                  f"- Stars: 1,284 (S1).\n\n## Sources\n\n- **S1.** Survey. {PAPER}\n"})
+        self.fetched()
+        self.run_with("check")
+        found = self.statuses()
+        self.assertEqual(found[("numbers", 5)], ["supported"])
+        self.assertEqual(found[("numbers", 6)], ["supported"])
+        self.assertEqual(found[("numbers", 7)], ["supported"])
+        con = self.connect()
+        lines = {line.line_no: line.keys for line in sourcedb.note_lines(Workspace(self.root), con)}
+        self.assertEqual(lines[5], ("S1",))
+        self.assertEqual(lines[6], (CODE,))
+        self.assertEqual(lines[7], ("S1",))
+
+    def test_a_blockquote_attributed_by_a_link_is_judged_against_it(self):
+        for attribution in (f" ([survey]({PAPER}))", f" — [the survey]({PAPER})", f" {PAPER}", f" ({PAPER})."):
+            with self.subTest(attribution=attribution):
+                self.notes(**{"01_lens": f"# Lens\n\n> \"A narrowband signal repeats every 27 days.\"{attribution}\n"})
+                self.fetched()
+                self.run_with("check")
+                self.assertEqual(self.statuses()[("quotations", 3)], ["exact"])
