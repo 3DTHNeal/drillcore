@@ -92,7 +92,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     made = workspace.create(Path(args.folder), args.name or "")
     print(f"Made a workspace at {made.root}")
     print(f"Put your notes, as Markdown files, in {made.root / 'research'}, then run `{identity.SLUG} sources` and "
-          f"`{identity.SLUG} fetch`.")
+          f"`{identity.SLUG} fetch`. Each line with a figure or a quotation cites its source with {citations.FORMAT}.")
     if args.use:
         pointer = workspace.point_at(made.root)
         print(f"{pointer.name} now names it, so every command here uses it.")
@@ -430,11 +430,12 @@ def cmd_check(ws: workspace.Workspace, con: sqlite3.Connection, args: argparse.N
         keyed = sum((r.note, r.line_no) in unaddressed for r in against if r.status == "no_source_key")
         if keyed:
             advice.append(f"{keyed} cite{'s' if keyed == 1 else ''} a key that no Sources entry gives an address for: give "
-                          "each such key an entry with its address.")
+                          "each such key an entry with its address under the note's Sources heading, as each failure above "
+                          "says, or cite the page with a link instead.")
         if unjudged["no_source_key"] - keyed:
             uncited = unjudged["no_source_key"] - keyed
             advice.append(f"{uncited} cite{'s' if uncited == 1 else ''} no source: cite one on each row with a figure and "
-                          "for each quotation.")
+                          f"for each quotation, with {citations.FORMAT}.")
         untraced = sum(r.status in research.NOT_HELD for r in results)
         if untraced:
             advice.append(f"{plural(untraced, 'input')} of a worked-out figure {'is' if untraced == 1 else 'are'} traced "

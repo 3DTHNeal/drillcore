@@ -43,6 +43,9 @@ from . import entry_details, identity, references, sourcedb, waivers
 from .workspace import Workspace
 
 Severity = Literal["error", "warning"]
+# How a line cites a source, said where nothing was judged for want of one.
+FORMAT = ("a key, as (S1), with an entry `- **S1.** Title. https://...` under a Sources heading, or a link to the page, as "
+          "[title](https://...)")
 # Another note's list, named outright: "file 04 sources S41, S44" or "file 04 source S41".
 ELSEWHERE = re.compile(r"\bfile (\d{2}) sources? ((?:[A-Z]{1,2}\d{1,3}[a-z]?(?:,\s*|\s+and\s+)?)+)")
 

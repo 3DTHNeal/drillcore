@@ -320,3 +320,55 @@ class BotChecks(Links):
         self.assertEqual(code, 0, out)
         con = self.connect()
         self.assertIn("bot check", con.execute("SELECT error FROM fetches WHERE url=?", (BLOCKED,)).fetchone()[0])
+
+
+class NothingJudged(Links):
+    """When `check` judged nothing against a source because nothing cites one, `check` and `status` say how to cite."""
+
+    def test_status_shows_how_to_cite_rather_than_review(self):
+        self.notes(**{"01_lens": "# Lens\n\n- R1a held in 3 of 4 runs.\n- The scanner reads 512 channels.\n"
+                                 "- The paper says \"a narrowband signal repeats\".\n"})
+        self.fetched()
+        _, err, code = self.run_with("check")
+        self.assertEqual(code, 1)
+        self.assertIn("Nothing in the notes was judged against a source", err)
+        self.assertIn("(S1)", err)
+        self.assertIn("[title](https://", err)
+        out, _, _ = self.run_with("status")
+        next_step = out.split("Next: ", 1)[1]
+        self.assertIn("nothing in the notes was judged against a source", next_step)
+        self.assertIn("- **S1.**", next_step)
+        self.assertIn("Sources heading", next_step)
+        self.assertIn("[title](https://", next_step)
+        self.assertNotIn("review", next_step)
+
+    def test_status_says_review_once_something_was_judged(self):
+        self.notes(**{"01_lens": f"# Lens\n\n- The scanner reads 999 channels ([readme]({CODE})).\n"})
+        self.fetched()
+        self.run_with("check")
+        out, _, _ = self.run_with("status")
+        self.assertIn(f"Next: `{identity.SLUG} review`", out)
+
+    def test_status_waits_on_text_rather_than_saying_how_to_cite(self):
+        self.notes(**{"01_lens": f"# Lens\n\n- The scanner reads 512 channels ([readme]({CODE})).\n"
+                                 f"- The survey covered 1,284 stars ([survey]({PAPER})).\n"})
+        pages = {PAPER: PAGES[PAPER], CODE: (403, b"")}
+        self.fetched(pages)
+        (self.root / "research" / "01_lens.md").write_text(
+            f"# Lens\n\n- The scanner reads 512 channels ([readme]({CODE})).\n", encoding="utf-8")
+        self.run_with("check", pages=pages)
+        out, _, _ = self.run_with("status", pages=pages)
+        self.assertIn(f"Next: `{identity.SLUG} import-text {CODE} PAGE`", out)
+
+    def test_advice_for_a_key_with_no_address_says_where_the_entry_goes(self):
+        self.notes(**{"01_keyed": "# Keyed\n\n- Hits: 42 (S1).\n\n## Sources\n\n- **S1.** A book with no address.\n"})
+        self.fetched()
+        _, err, _ = self.run_with("check")
+        self.assertIn("1 cites a key that no Sources entry gives an address for", err)
+        self.assertIn("under the note's Sources heading", err)
+
+    def test_init_says_how_to_cite(self):
+        out, _, code = run_cli("init", str(self.root.parent / "fresh"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("- **S1.**", out)
+        self.assertIn("[title](https://", out)

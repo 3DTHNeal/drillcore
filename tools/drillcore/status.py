@@ -17,7 +17,7 @@ from typing import Any
 
 from assay import seal as assay_seal
 
-from . import identity, overlap, record, sourcedb
+from . import citations, identity, overlap, record, sourcedb
 from .workspace import Workspace
 
 # How a cited address stands, in the order `status` lists them.
@@ -25,6 +25,8 @@ WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, BLOCKED, FAILED, NO_TEXT = (
     "with text", "not fetched", "made up", "refused", "blocked by a bot check", "failed", "fetched, no text read")
 JSON_UNREAD, PDF_UNREAD = "JSON not listed under read_json", "PDF with no text read"
 TO_IMPORT, IMPORTED = "file to import", "imported file"
+# What `check` leaves not judged while a cited source's text is missing: that's the step then, not how to cite.
+WAITING = ("source_text_unavailable", "input_not_judged")
 ORDER = (WITH_TEXT, NOT_FETCHED, MADE_UP, REFUSED, BLOCKED, FAILED, NO_TEXT, JSON_UNREAD, PDF_UNREAD, TO_IMPORT, IMPORTED)
 
 
@@ -37,6 +39,10 @@ class Report:
     def need(self, command: str, why: str) -> None:
         """Make `command` the next one, unless something more pressing already is."""
         self.next_ = self.next_ or f"`{identity.SLUG} {command}`, {why}"
+
+    def advise(self, what: str) -> None:
+        """Make `what`, something to do in the notes, the next step, unless something more pressing already is."""
+        self.next_ = self.next_ or what
 
 
 def plural(count: int, word: str) -> str:
@@ -182,6 +188,10 @@ def summarise(ws: Workspace, con: sqlite3.Connection, notes: list[Path], drafts:
         url, key = states[TO_IMPORT][0]
         said.need(f"import-file PATH --key {key or 'KEY'}",
                   f"with PATH the file {url} names ({len(states[TO_IMPORT])} to import)")
+    if check and not check[1].get("judged") and not any(check[1].get(f"not judged: {waiting}") for waiting in WAITING):
+        # Nothing to step through beside a source: what's missing is a citation, so that's the step.
+        said.advise(f"nothing in the notes was judged against a source when `check` last ran. Cite the source of each "
+                    f"line with a figure or a quotation, with {citations.FORMAT}; then run `{identity.SLUG} check`")
     if check and check[1].get("failed"):
         said.need("review", "to step through what `check` failed beside its source")
     if states[PDF_UNREAD]:
