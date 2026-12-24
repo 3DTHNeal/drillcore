@@ -313,5 +313,46 @@ class Published(unittest.TestCase):
         self.assertEqual((CODE_ROOT / "validation" / "RESULTS.md").read_text(encoding="utf-8"), validate.render(fresh))
 
 
+class Quoted(unittest.TestCase):
+    """Every rate in the README's table is what results.json gives, and so is the corpus's size in the one sentence each of
+    two pages gives it in. The table is held whole, so it can't leave out a class of error the checks do badly on. The words
+    around the table aren't held: when a rate moves, read them again."""
+
+    HEADER = "| What was planted | Notes: `check` | Notes: `figures` | Drafts: `assay` |"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.results = json.loads((CODE_ROOT / "validation" / "results.json").read_text(encoding="utf-8"))
+        cls.readme = (CODE_ROOT / "README.md").read_text(encoding="utf-8")
+
+    def cell(self, checker: str, expect: str, variants: tuple[str, ...] | None) -> str:
+        picked = [r for r in self.results["rows"] if r["checker"] == checker and r["expect"] == expect
+                  and (variants is None or r["variant"] in variants)]
+        if not picked:
+            return "–"
+        failed, flagged = (sum(r["outcome"] in outcomes for r in picked) for outcomes in (("fail",), ("fail", "warn")))
+        return f"{100 * failed / len(picked):.0f}% / {100 * flagged / len(picked):.0f}%"
+
+    def test_the_readmes_table_is_what_the_results_give(self):
+        rows = [(label, "error", variants) for label, variants in validate.CLASSES]
+        rows.append(("nothing: the claim is right", "correct", None))
+        wanted = [f"| {label} | " + " | ".join(self.cell(checker, expect, variants) for checker in ("check", "figures", "assay")) + " |"
+                  for label, expect, variants in rows]
+        lines = self.readme.splitlines()
+        self.assertEqual(lines.count(self.HEADER), 1, "the README has no table under this header")
+        start = lines.index(self.HEADER) + 2
+        end = next(i for i in range(start, len(lines)) if not lines[i].startswith("|"))
+        self.assertEqual(lines[start:end], wanted)
+
+    def test_each_page_gives_the_corpus_its_real_size(self):
+        cases, claims = self.results["corpus"]["cases"], self.results["corpus"]["claims"]
+        self.assertEqual(cases, 5, "the pages below write the number of cases as a word")
+        guide = (CODE_ROOT / "validation" / "README.md").read_text(encoding="utf-8")
+        for page, text, words in (("README.md", self.readme, f"{claims} labelled claims in five fictional cases"),
+                                  ("validation/README.md", guide, f"five cases with {claims} labelled claims")):
+            with self.subTest(page):
+                self.assertTrue(words in text, f"{page} doesn't say {words!r}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,11 @@
 ![Python 3.11 to 3.14](https://img.shields.io/badge/python-3.11%20%E2%80%93%203.14-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A core is a column of rock pulled straight out of the ground, boxed, labelled with where it came from, and sent to the assay lab. Drillcore does that for research: it pulls the raw sources a set of notes cites, keeps them with where they came from, and checks every figure in the notes against the source it names.
+**Drillcore catches figures, quotations and sums in your research that the sources don't back.** It keeps copies of the sources your notes cite, checks the notes against those copies, then checks a draft against the notes. Plain Python code gives every verdict, with no AI model, and it needs nothing but Python, plus `pdftotext` for PDFs. `check`, `assay` and `proof` exit 1 on a failure, so a script or CI can stop on one.
+
+It doesn't catch everything, and [how well it works](#how-well-it-works) is measured. A pass means the source holds the figure or the words. It doesn't mean the source is right, or that the figure is about what your sentence says. A person still has to read for that.
+
+The name comes from mining. A core is a column of rock pulled straight out of the ground, boxed, labelled with where it came from, and sent to the assay lab.
 
 The code is here; the notes, the database and the fetched sources live in a workspace, a folder outside this repository. Everything in this repository's examples and screenshots is fictional.
 
@@ -17,6 +21,59 @@ The code is here; the notes, the database and the fetched sources live in a work
 Every figure, quotation and calculation in a set of notes should trace to a raw copy of the source it cites, and the ones that don't should be caught before they reach a draft. Drillcore keeps the sources, checks the notes against them, and checks a draft against the notes. It checks what you wrote; it never writes the notes or the report for you.
 
 ![drillcore check finds a $999.9M figure that isn't in the source it cites](docs/screenshots/check.png)
+
+## How well it works
+
+[validation/](validation/README.md) plants errors of known kinds, one at a time, in notes and drafts that are otherwise right, and counts what the checks say. Each cell is how often the check failed the line, then how often it failed it or warned. A dash means that check wasn't given that kind of error.
+
+| What was planted | Notes: `check` | Notes: `figures` | Drafts: `assay` |
+|---|---|---|---|
+| a digit wrong (figures and workings) | 98% / 100% | 97% / 99% | 98% / 99% |
+| a quotation's words changed | 100% / 100% | – | 100% / 100% |
+| cites a source that doesn't hold it | 100% / 100% | 100% / 100% | – |
+| a true figure of another period, line or date | 25% / 31% | 0% / 72% | 0% / 55% |
+| a rounding of a figure for another line or period | – | – | 50% / 100% |
+| the right digits at the wrong scale or unit | 100% / 100% | 0% / 0% | 0% / 80% |
+| nothing: the claim is right | 0% / 8% | 0% / 0% | 0% / 0% |
+
+- **It's strong on slips.** A changed digit or a reworded quotation rarely gets through.
+- **It's weak on a true figure in the wrong place**, such as last year's revenue given as this year's. The source does hold that figure. `check` passes most of these without a word, and `figures` and `assay` warn of some and fail none, so read the warnings: an exit status won't tell you.
+- **No one check is enough.** `figures` passes the right digits at the wrong scale, which `check` fails.
+- **It's a small test.** It has 95 labelled claims in five fictional cases, written by the AI assistant that also works on the tool, and some rows rest on a handful of claims. [RESULTS.md](validation/RESULTS.md) gives the counts, the intervals, every miss and every false alarm.
+
+Some things it doesn't judge at all:
+
+- In notes, `check` reads figures in table rows and bullets. It doesn't judge a figure in a paragraph, or a paraphrase. It judges quotations wherever they stand, and it says how many lines gave it nothing to judge.
+- It doesn't judge a line that cites no source, or whose source has no text yet. `check` counts those apart from passes, and still exits 0 unless you give it `--strict` or nothing at all was judged.
+- `check` sets dates aside, and doesn't compare a figure's sign with its source's.
+
+## Where it's used
+
+Two other projects run parts of it now, each from its own copy, and a third used it while it was written. All three share one author with Drillcore, so they show what it's been put to, not that anyone else vouches for it.
+
+**[Pyrite](https://github.com/3DTHNeal/pyrite)**, a job-search tool, uses its fact checker to hold every résumé and letter it drafts to its user's own record.
+
+- **What runs:** Pyrite's own gate, built on a copy of `tools/assay`, which checks numbers, names, links, specialist terms and unsupported claims against the user's fact bank. The assay began in Pyrite and moved here. The rules for job titles, roles, dates and page limits are Pyrite's.
+- **When, and what a failure does:** it runs on every draft before it can be marked ready to send. A draft that fails is blocked, with each reason.
+- **Also:** from its copy of `tools/drillcore`, Pyrite reads AI session transcripts for its AI usage review, and offers `codedocs` to an agent as a tool that reports and blocks nothing.
+- **What it doesn't do there:** Pyrite doesn't run Drillcore's `fetch`, `check` or `assay` commands, and a pass says the draft matches the record, not that the record is true.
+- **Check it:** [how the fact check works](https://github.com/3DTHNeal/pyrite/blob/main/docs/inside-fact-check.md), [the tool for agents](https://github.com/3DTHNeal/pyrite/blob/main/docs/agents.md), and the version each copy is at, for [the assay](https://github.com/3DTHNeal/pyrite/blob/main/tools/assay/mirror.txt) and [the rest](https://github.com/3DTHNeal/pyrite/blob/main/tools/drillcore/mirror.txt).
+
+**[technosig surveys](https://3dthneal.github.io/technosig-surveys/)**, a public site of code surveys, uses it to hold survey pages to the research behind them. The code that makes the site, technosig, is private.
+
+- **What runs:** `drillcore assay`, from technosig's own copy of both packages. Each page is a draft, and its notes are that lens's write-up and what the run wrote out for that repository.
+- **When, and what a failure does:** it runs before a page is published. A page that states a count or a percentage those sources don't give isn't published.
+- **What it doesn't do there:** it sets dates, years, commit hashes and versions written like v2.1 aside, doesn't compare signs, doesn't judge whether the words around a figure are right, and passes a wrong figure the sources give for something else. It covers the survey pages of six lenses (fence, life, demon, sandpile, kinnebrook and theseus), not the watchmaker surveys, notes, explainers, methods page or home page.
+- **Check it:** the site says what the check does and misses under [How this site is checked](https://3dthneal.github.io/technosig-surveys/#how-this-site-is-checked). The code that runs it can't be read from outside.
+
+**[Materials First](https://3dthneal.github.io/materials-first/)**, a finished Executive MBA capstone report, was checked with Drillcore while it was written. Drillcore was built alongside it, and this was before its first release.
+
+- **What ran:** the tool itself, on the report's private workspace: the notes against stored copies of their sources, the headline financials against the figures companies tagged for the SEC, and the report's figures against the notes.
+- **The result:** the published run, of 15 November 2026, judged 4,147 quotations and figures in the notes. It ended with none failing, once 9 it had flagged were accepted by hand, each for a stated reason. It gave 498 warnings, and left others unjudged, 1,134 inputs to worked-out figures among them.
+- **What it didn't do there:** the report's own tables were checked by hand, and reading it through still found mistakes the checks hadn't ([its log of AI use](https://3dthneal.github.io/materials-first/report.html#appendix-b) lists those passes). Nothing in its repository runs Drillcore now.
+- **Check it:** the report's [check record](https://3dthneal.github.io/materials-first/report.html#check-record) has the counts, what drew the warnings and what wasn't judged. The workspace isn't public.
+
+A copy changes only when someone mirrors it again, so Pyrite's and technosig's can be behind this repository. [Work on it](#work-on-it) says how that's done.
 
 ## What it does now
 
@@ -222,7 +279,7 @@ Every setting lives in `workspace.toml`. [`example/workspace.toml`](example/work
 - `proof` judging a narrative citation of two authors the list doesn't have, "Smith and Jones (2023)", which today it passes over, since "Sales and Marketing (2024)" reads the same way.
 - `review` stepping through a draft's claims as well, each beside the note row and the source passage behind it, as `evidence` links them.
 - `check` reporting a claim a person marked as disagreeing with its source, until the line changes.
-- A dashboard, once the template Drillcore was made from grows one.
+- A dashboard.
 
 ## Run it
 
@@ -252,7 +309,7 @@ Then, after any change under `tools/`:
 .venv/Scripts/python.exe -m mypy
 ```
 
-The assay in `tools/assay` and the rest of Drillcore in `tools/drillcore` are kept here and nowhere else. [Pyrite](https://github.com/3DTHNeal/pyrite), a job-search tool, carries a copy of each: once a change to either merges, `python tools/mirror_assay.py <pyrite clone>` copies both into a Pyrite branch, each with its own `mirror.txt` stamp of version and digest, and that branch goes in as its own pull request. A test in Pyrite fails on any edit made to either copy, and `--check` says whether the copies match. Raise `__version__` in `tools/assay/__init__.py` when a verdict could change, since every seal records it.
+The assay in `tools/assay` and the rest of Drillcore in `tools/drillcore` are kept here and nowhere else. [Two projects](#where-its-used) carry a copy of each, and neither copy follows this repository by itself. For [Pyrite](https://github.com/3DTHNeal/pyrite), once a change to either merges, `python tools/mirror_assay.py <pyrite clone>` copies both into a Pyrite branch, each with its own `mirror.txt` stamp of version and digest, and that branch goes in as its own pull request. A test in Pyrite fails on any edit made to either copy, and `--check` says whether the copies match. technosig, whose repository is private, takes both from a commit of this repository with a script of its own. Raise `__version__` in `tools/assay/__init__.py` when a verdict could change, since every seal records it.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says what's welcome and what CI runs, and `CLAUDE.md` has the rules the code is held to.
 

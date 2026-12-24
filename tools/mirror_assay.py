@@ -2,7 +2,8 @@
 a mirror of each.
 
 This repository is where both are kept and changed. Pyrite carries a copy of each, so it can use them without a second
-install, and this is the only way those copies should change. For each package it replaces every file in the clone's
+install, and this is the only way those copies should change. technosig carries a copy of each too, which a script of its
+own makes: this one knows only Pyrite. For each package it replaces every file in the clone's
 copy with this one's and writes mirror.txt beside them: the package's version and a digest of its files, and for this
 tool's package the digest of the assay it was mirrored with. A test in Pyrite recomputes each digest, so an edit made to
 a copy there fails until it's carried here and mirrored back.
