@@ -10,7 +10,7 @@ Drillcore's goal is that **every figure, quotation and calculation in a set of n
 
 1. **Keeps the sources.** It reads the notes, finds every address they cite, fetches each one once and keeps the raw bytes with where and when they came from. A source that later changes or vanishes is still there to check against.
 2. **Checks the notes against them.** Every source key resolves to an address, every quotation appears word for word, every worked-out figure recomputes from its working, and every number in a sourced row is in the source that row names.
-3. **Checks a draft against the notes.** Every figure in a draft must be in the notes as written, every link one the notes give, and no confidential name may appear.
+3. **Checks a draft against the notes.** Every figure in a draft must be in the notes, as written or as a fair rounding of one, every link one the notes give, and no confidential name may appear.
 
 It checks what you wrote. It never writes or rewrites the notes or the report for you.
 
