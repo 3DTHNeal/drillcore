@@ -1,14 +1,12 @@
 # Drillcore
 
-![Drillcore: every figure in your notes, checked against the source it cites](docs/images/social-preview.png)
-
 [![CI](https://github.com/3DTHNeal/drillcore/actions/workflows/ci.yml/badge.svg)](https://github.com/3DTHNeal/drillcore/actions/workflows/ci.yml)
 ![Python 3.11 to 3.14](https://img.shields.io/badge/python-3.11%20%E2%80%93%203.14-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **Drillcore catches figures, quotations and sums in your research that the sources don't back.** It keeps copies of the sources your notes cite, checks the notes against those copies, then checks a draft against the notes. Plain Python code gives every verdict, with no AI model, and it needs nothing but Python, plus `pdftotext` for PDFs. `check`, `assay` and `proof` exit 1 on a failure, so a script or CI can stop on one.
 
-It doesn't catch everything, and [how well it works](#how-well-it-works) is measured. A pass means the source holds the figure or the words. It doesn't mean the source is right, or that the figure is about what your sentence says. A person still has to read for that.
+It doesn't catch everything, and [how well it works](#how-well-it-works) is measured. A pass means the source, or for a draft the notes, holds the figure or the words. It doesn't mean the source is right, or that the figure is about what your sentence says. A person still has to read for that.
 
 The name comes from mining. A core is a column of rock pulled straight out of the ground, boxed, labelled with where it came from, and sent to the assay lab.
 
@@ -64,7 +62,7 @@ Two other projects run parts of it now, each from its own copy, and a third used
 - **What runs:** `drillcore assay`, from technosig's own copy of both packages. Each page is a draft, and its notes are that lens's write-up and what the run wrote out for that repository.
 - **When, and what a failure does:** it runs before a page is published. A page that states a count or a percentage those sources don't give isn't published.
 - **What it doesn't do there:** it sets dates, years, commit hashes and versions written like v2.1 aside, doesn't compare signs, doesn't judge whether the words around a figure are right, and passes a wrong figure the sources give for something else. It covers the survey pages of six lenses (fence, life, demon, sandpile, kinnebrook and theseus), not the watchmaker surveys, notes, explainers, methods page or home page.
-- **Check it:** the site says what the check does and misses under [How this site is checked](https://3dthneal.github.io/technosig-surveys/#how-this-site-is-checked). The code that runs it can't be read from outside.
+- **Check it:** the site says what the check does and misses under [How this site is checked](https://3dthneal.github.io/technosig-surveys/#how-this-site-is-checked), and its repository says [which pages it covers](https://github.com/3DTHNeal/technosig-surveys#how-pages-are-checked). The code that runs it can't be read from outside.
 
 **[Materials First](https://3dthneal.github.io/materials-first/)**, a finished Executive MBA capstone report, was checked with Drillcore while it was written. Drillcore was built alongside it, and this was before its first release.
 
