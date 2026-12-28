@@ -669,24 +669,15 @@ class Half(unittest.TestCase):
 # Each line with a number written in a way that can't be anything else, what it's read as, and evidence that gives it.
 FORMS = [
     ("Raised USD900K.", "900000", ("Raised $900K", "Raised USD 900K", "Raised USD900K", "Raised $900,000")),
-    ("Raised usd900k.", "900000", ("Raised $900K",)),
-    ("Raised EUR2.4m.", "2400000", ("Raised €2.4M", "Raised EUR 2.4m", "Raised 2.4m EUR", "Raised 2.4m euros", "Raised €2.4m")),
-    ("Raised USD3 million.", "3000000", ("Raised $3M", "Raised USD3 million")),
+    ("Raised EUR2.4M.", "2400000", ("Raised €2.4M", "Raised EUR 2.4M", "Raised 2.4M EUR", "Raised €2.4m")),
     ("Paid EUR3.000.000.", "3000000", ("Paid €3M", "Paid EUR3.000.000")),
     ("Paid EUR 3.000.000.", "3000000", ("Paid €3M",)),
     ("Paid SEK9,000.", "9000", ("Paid SEK 9,000",)),
+    ("Paid USD1,250,500.75.", "1250500.75", ("Paid $1,250,500.75",)),
     ("Saved $3.000.000 a year.", "3000000", ("Saved $3M a year", "Saved $3,000,000 a year", "Saved $3.000.000 a year")),
     ("Saved $7_000.", "7000", ("Saved $7,000",)),
     ("Paid USD 7_000 mm.", "7000", ("Paid USD 7_000 mm", "Paid USD 7,000 mm")),
-    ("Shipped 9.000.000 units.", "9000000", ("Shipped 9 million units", "Units shipped: 9.000.000")),
     ("Shipped 9_000 units.", "9000", ("Shipped 9,000 units", "Shipped 9_000 units", "Units: 9_000")),
-    ("Ran 4O test benches.", "40", ("Ran 40 test benches", "Ran 4O test benches")),
-    ("Ran 1o0 test benches.", "100", ("Ran 100 test benches",)),
-    ("Shipped 1O,OOO units.", "10000", ("Shipped 10,000 units",)),
-    ("Saved $1,OOO,OOO.", "1000000", ("Saved $1M", "Saved $1,OOO,OOO")),
-    ("Raised $4OK.", "40000", ("Raised $40K",)),
-    ("Cut the build time 4O%.", "40", ("Cut the build time 40%",)),
-    ("Made the build 1O-fold faster.", "10x", ("Made the build 10x faster",)),
     ("A 35-percent improvement.", "35", ("A 35% improvement", "Improved it 35 percent", "A 35-percent improvement")),
     ("A 35-per-cent improvement.", "35", ("A 35% improvement",)),
     ("A 35-percentage-point rise.", "35", ("Rose 35 percentage points",)),
@@ -694,15 +685,18 @@ FORMS = [
 # The digits of each, given for something else.
 ELSEWHERE = ("Ran 8 benches, 2 labs, 3 lines, 4 sites, 7 robots, 9 teams, 10 carts, 1 van, 2.5 days, 15 posts, 20 racks, 25 maps, 35 parts, 900 pins, "
              "5 bays, 6 docks, 16 pens, 64 keys.")
-# What only looks like one, and the figures left to their digits: fractions, "x8", "7-figure" and a multiple above ten in words.
+# What only looks like one, and what's left to its digits: a letter O for a zero, a code or a scale in small letters, two
+# dotted groups with no currency beside them, fractions, "x8", "7-figure" and a multiple above ten in words.
 LOOKALIKES = [
-    "Used GPT-4o, GPT 4O and CO2 sensors.", "Read H2O levels.", "Set the mode to 0o755.", "Used the 4O model daily.", "Held 1o1 coaching.", "Ran 18O and 1O2 studies.",
-    "Shipped in 2024, OK to use.", "Filed 2024,OK.", "Kept I2C and O2 lines.", "Released v1.200.300.", "Released 1.200.300.", "Set it to 192.168.100.200 there.",
-    "Named it test_7_000.", "Set the part to 7_000.", "Measured 3.300 V rails.", "Milled to 1.250 inches.", "Drew parts in CAD2019.", "Met EUR6 rules.", "Wore EUR42 boots.",
-    "Flew the ILS28 approach.", "Cut the build time by 2/3.", "2/3 of the fleet runs it.", "Cut it by ⅔.", "Moved it by 3/4 of an inch.", "Led phase 2/3.",
+    "Used GPT-4o, GPT 4O and CO2 sensors.", "Compared GPT-4/4O, Claude 3 and 4O.", "Used the 4O model daily.", "Used 4O Mini and 4O vision.", "Ran 4O test benches.",
+    "Shipped 1O,OOO units.", "Saved $4OK.", "Cut the build time 4O%.", "Ran 1o0 test benches.", "Held 1o1 coaching.", "Shipped in 2024, OK to use.", "Set the mode to 0o755.",
+    "Raised usd900k.", "Raised usd900K.", "Raised USD900k.", "Raised EUR2.4m.", "Raised eur3.000.000.", "Raised USD3 million.", "Raised USD900.", "Drew a 5m CAD model of the hull.",
+    "Lifts 5m pounds.", "Raised 2.4m euros.", "Raised 2.4m EUR.", "Raised EUR 2.4m.", "Ran EUR9,000 m of cable.", "Paid EUR1.250,75.",
+    "Moved the 192.168.100 subnet.", "Moved the 192.168.100.0/24 subnet.", "Moved 10.100.200 hosts.", "Shipped 9.000.000 units.", "Released v1.200.300.", "Released 1.200.300.",
+    "Set it to 192.168.100.200 there.", "Named it test_7_000.", "Measured 3.300 V rails.", "Milled to 1.250 inches.", "Drew parts in CAD2019.", "Met EUR6 rules.",
+    "Wore EUR42 boots.", "Flew the ILS28 approach.", "Cut the build time by 2/3.", "2/3 of the fleet runs it.", "Cut it by ⅔.", "Moved it by 3/4 of an inch.",
     "Made the build x8 faster.", "Fitted x8 GPUs.", "Won the award for sales x3.", "Sped up the build 8-times.", "Paid for itself 8 times over.",
-    "Closed a 7-figure deal.", "Saved 7 figures a year.", "Trimmed the paper to 4 figures.", "Cut the build time twentyfold.", "Cut it twenty-fold.",
-    "Made it a twenty-fivefold gain.", "Shipped by 3/4.", "Ran 24/7.",
+    "Closed a 7-figure deal.", "Saved 7 figures a year.", "Cut the build time twentyfold.", "Cut it twenty-fold.", "Made it a twenty-fivefold gain.", "Ran 24/7.",
 ]
 
 
@@ -728,8 +722,8 @@ class WrittenAnotherWay(unittest.TestCase):
                         self.assertEqual(self.found(line, f"{known}. Ran 40 vans, 10 of them blue.", policy), [])
 
     def test_each_one_knows_its_place(self):
-        self.assertEqual([q.text for q in numbers.quantities("Raised USD900K on 4O% and $3.000.000 and 7_000 units.")],
-                         ["USD900K", "4O%", "$3.000.000", "7_000"])
+        self.assertEqual([q.text for q in numbers.quantities("Raised USD900K on 40% and $3.000.000 and 7_000 units.")],
+                         ["USD900K", "40%", "$3.000.000", "7_000"])
 
     def test_a_dot_before_three_digits_is_read_both_ways(self):
         # 7.000 hours is 7,000 to some and 7 to others. It's blocked only when neither is held.
@@ -745,13 +739,13 @@ class WrittenAnotherWay(unittest.TestCase):
 
     def test_what_only_looks_like_one_is_read_as_it_was(self):
         plain = dataclasses.replace(EXACT, forms=False)
+        self.assertEqual(numbers.quantities("Set the part to 7_000."), numbers.quantities("Set the part to 7_000.", plain))
         for line in LOOKALIKES:
             with self.subTest(line):
                 self.assertEqual(numbers.quantities(line), numbers.quantities(line, plain))
                 now, was = numbers.evidence(line), numbers.evidence(line, policy=plain)
-                self.assertEqual((now.percents, now.spelled, now.multiples, now.spaced), (was.percents, was.spelled, was.multiples, was.spaced))
-                # Digits grouped by dots or underscores alone may hold a claim that says what they count.
-                self.assertLessEqual(now.numbers - was.numbers, {"1200300", "7000"})
+                self.assertEqual((now.numbers, now.percents, now.spelled, now.multiples, now.spaced),
+                                 (was.numbers, was.percents, was.spelled, was.multiples, was.spaced))
 
     def test_evidence_that_writes_one_holds_what_it_did_besides(self):
         lines = [*LOOKALIKES, *EDGES, *(line for line, *_ in FORMS)]
@@ -764,6 +758,12 @@ class WrittenAnotherWay(unittest.TestCase):
                 self.assertEqual(self.found(line, line), [])
                 # Without amounts, as the exact check asks for it, it holds none.
                 self.assertFalse(numbers.evidence(line, amounts_too=False).number_amounts)
+
+    def test_a_small_m_or_a_letter_o_holds_nothing_new(self):
+        for body, known in (("Managed a $5M budget.", "Drew a 5m CAD model of the hull."), ("Handled 5M records.", "Lifts 5m pounds."),
+                            ("Raised $2.4M.", "Raised 2.4m euros."), ("Ran 40 rigs.", "Used 4O daily.")):
+            with self.subTest(body):
+                self.assertEqual(len(self.found(body, known)), 1)
 
     def test_a_hyphened_percentage_is_no_plain_number(self):
         self.assertEqual(self.found("Ran 35 benches.", "A 35-percent improvement."), [("number", "35")])
@@ -779,10 +779,10 @@ class WrittenAnotherWay(unittest.TestCase):
 
     def test_the_measured_policy_reads_a_page_as_it_did(self):
         self.assertFalse(MEASURED.forms)
-        self.assertEqual(self.found("Sold 9_000 units on 4O rigs.", "Sold 9 units on 4 rigs.", MEASURED), [])
+        self.assertEqual(self.found("Sold 9_000 units on 4 rigs.", "Sold 9 units on 4 rigs.", MEASURED), [])
 
     def test_a_long_line_is_read_in_linear_time(self):
-        for piece in ("9.000.000", "4O ", "1O", "O1", "1_000", "USD9", "1:1s ", "$1.000", "35-percent ", "7_000 units "):
+        for piece in ("9.000.000", "$9.000.000", "1_000", "USD9", "1:1s ", "$1.000", "35-percent ", "7_000 units "):
             with self.subTest(piece):
                 def took(size: int, piece: str = piece) -> float:
                     text, runs = piece * size, 1
