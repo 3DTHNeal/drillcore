@@ -2,6 +2,7 @@
 import re
 import time
 import unittest
+from unittest import mock
 
 from support import CODE_ROOT  # noqa: F401  (set up before the assay is imported)
 
@@ -50,39 +51,45 @@ class PercentHoweverWritten(unittest.TestCase):
             with self.subTest(pattern):
                 self.assertEqual([m.span() for m in claims.mentions(pattern, text)], [m.span() for m in re.finditer(pattern, text, re.I)])
 
-    def test_an_exception_the_pattern_makes_for_a_percentage_holds_however_its_written(self):
-        # Each pattern lets one figure stand and blocks the others, and a respelling mustn't get round it.
-        for pattern in (r"uptime by (?!12%)\d+\s*(?:%|percent)", r"uptime by (?!12%|12 percent)\d+\s*(?:%|percent)", r"uptime(?! by 12%).{0,20}",
-                        r"uptime by (?:(?!12%)[^x])\d*\s*(?:%|per ?cent)", r"uptime by \d+(?<!12)(?<!12%)%", r"uptime by \b12\b(?!%).*it", r"uptime by 12[^%]*it", r"uptime by 12[^]%]*it",
-                        r"\[?uptime by (?!12%)\d+\s*(?:%|percent)"):
-            with self.subTest(pattern):
-                self.assertEqual(claims.mentions(pattern, "Raised uptime by 12% on it."), [])
-                self.assertFalse(claims.explain("Raised uptime by 12% on it.", [pattern], [pattern], DENY)["blocked"])
-        for pattern in (r"uptime by (?!12%)\d+%", r"uptime by (?!12%|12 percent)\d+%", r"uptime(?! by 12%) by \d\d%"):
+    def test_what_an_exception_lets_by_stays_let_by_however_its_written(self):
+        """Whatever a plain search leaves out because of an exception isn't found by respelling it. The list crosses each
+        way to make an exception for 12% with each way to write 12%."""
+        ends = (r"(?:%|percent)", r"(?:%|per ?cent|pct)", r"\W?(?:%|percent)")
+        before = (r"(?!12\b)", r"(?!12%)", r"(?!12\W)", r"(?!12)", r"(?!(?:12|15)\b)", r"(?!12 ?(?:%|per))", r"(?!12(?:%| percent|-percent))")
+        patterns = [rf"by {refused}\d+{gap}{end}" for refused in before for gap in ("", r"\s?", r"\s*") for end in ends]
+        patterns += [r"\b(?!12\b)\d+\s*(?:%|percent) on", r"(?<!12)% on", r"(?<!\b12)(?:%| percent) on", r"(?<! 12)\s?(?:%|percent) on", r"by \d+(?<!12)\s?(?:%|percent)",
+                     r"uptime(?! by 12%).{0,20}%", r"by 12[^%]*it", r"by 12[^]%]*it(?:%|)", r"by \d+[^ ]*%? on", r"by \d+[^a-z]*%? on it%?", r"by 12\b(?!%).*it", r"by 12\b(?! ?per)\D*it",
+                     r"(?x) by [ ] (?!12\b) \d+ \s? (?:%|percent)", r"(?:by )(?<!\d)(?!12\b)\d+ ?%"]
+        for pattern in patterns:
+            for written in ("12%", "12 %", "12 percent", "12-percent", "12percent", "12 per cent", "12 pct"):
+                text = f"Raised uptime by {written} on it."
+                with self.subTest(pattern, written=written):
+                    self.assertEqual([m.span() for m in claims.mentions(pattern, text)], [m.span() for m in re.finditer(pattern, text, re.I)])
+
+    def test_a_character_that_mustnt_stand_beside_it_is_no_such_exception(self):
+        for pattern in (r"(?<!\d)35%", r"(?<![\d.])35 ?%", r"(?<!\d)\d\d%(?!\w)", r"by [^.]{0,20}35%", r"\(?by 35%(?![\w%])"):
             for written in WRITTEN[:9]:
                 with self.subTest(pattern, written=written):
-                    self.assertEqual([m.group() for m in claims.mentions(pattern, f"Raised uptime by {written} on it.")], [f"uptime by {written}"])
-        # An exception refuses the place it's made at, and no other that its words run into.
-        self.assertIn("by 35-percent", " ".join(m.group() for m in claims.mentions(r"[^%]{0,9}35%", "5 per cent by  by 35-percent. . 12%35%35 percent")))
-        # What a pattern finds as written stands, whatever it lets by in another spelling.
-        self.assertEqual(len(claims.mentions(r"uptime by (?!12%)\d+\s*(?:%|percent)", "Raised uptime by 12 percent, then uptime by 15 pct.")), 2)
-        # A lookahead that names no percentage is no exception to one, and a bracket or an escape is read as what it is.
-        for pattern in (r"by 35%(?! of plan)", r"by [(?!%]?35%", r"\(?!?by 35%", r"(?i:by) (?P<n>35)(?!%%)%"):
-            with self.subTest(pattern):
-                self.assertEqual([m.group() for m in claims.mentions(pattern, "Up by 35 percent on it.")], ["by 35 percent"])
-        self.assertEqual([m.group() for m in claims.mentions(r"by 35(?! ).*it", "Up by 35 percent on it.")], ["by 35 percent on it"])
+                    self.assertEqual(len(claims.mentions(pattern, f"Raised uptime by {written} on it.")), 1)
+        self.assertEqual(claims.mentions(r"(?<!\d)35%", "Raised uptime by 135 percent."), [])
+
+    def test_a_bracket_that_refuses_the_sign_is_read_at_once(self):
+        # Respelled, each "35%" would start a search over all that follows: 20 seconds for 20,000 characters.
+        with mock.patch.object(claims, "_found_written") as respelled:
+            self.assertEqual(claims.mentions(r"\d+[^%]*uptime", "35% " * 5000), [])
+        respelled.assert_not_called()
 
     def test_a_percentage_over_a_line_break_is_found(self):
         self.assertEqual([m.group() for m in claims.mentions(r"by 35%", "Up by 35\npercent on it.")], ["by 35\npercent"])
         self.assertEqual(claims.mentions(r"35%", "Ran 35\n\npercent of it."), [])
 
-    def test_one_claim_is_marked_once(self):
+    def test_one_claim_is_said_once(self):
         text = "Cut 5 percent of cost, then 12% more uptime."
-        found = claims.explain(text, [], [r"\d+%[^.]*uptime"], DENY)
-        self.assertEqual([text[hit["start"]:hit["end"]] for hit in found["hits"]], ["5 percent of cost, then 12% more uptime"])
-        # A denied claim inside a claim made is still shown for what it is.
-        found = claims.explain("Cut 5 percent of cost, not 12% more uptime.", [], [r"\d+%[^.]*uptime"], DENY)
-        self.assertEqual([hit["kind"] for hit in found["hits"]], ["claim", "denied"])
+        for pattern in (r"\d+% .*uptime|\d+% more uptime", r"\d+%[^.]*uptime"):
+            found = claims.mentions(pattern, text)
+            with self.subTest(pattern):
+                self.assertEqual([m.group() for m in found], ["12% more uptime"])
+                self.assertEqual(len(claims.explain(text, [], [pattern], DENY)["hits"]), 1)
 
     def test_a_number_that_mustnt_be_a_percentage_isnt_found_in_one(self):
         # The pattern names 12 of something, never 12%. Read as "12 percent" it would match for what isn't there.

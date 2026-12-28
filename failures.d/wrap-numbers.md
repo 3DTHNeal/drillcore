@@ -1,14 +1,14 @@
 ### 2026-12-28 Figures read in new forms blocked true lines
 
-- **Symptom:** review of the forms "x8", "2/3" and "7-figure" found true lines newly blocked ("by 3/4 of an inch", "layer 2/3 of the network", "x8 GPUs", "available by 2/3") and evidence that gave the figure not holding it ("fell two thirds", "a 2M USD deal").
-- **Cause:** a form was read as a figure unless a list of exceptions named its context, and the look-alikes tested were ones the lists already held.
-- **Rule:** Phrase family, not phrase. A new form counts only where the words beside it say so, and a held-out set of lines, written after the code, measures it.
+- **Symptom:** two reviews in a row of the forms "x8", "2/3", "7-figure" and "twentyfold" found true lines newly blocked ("by 3/4 of an inch", "won the award for sales x3", "shut the line down by 3/4") and evidence that held a figure it didn't give. The guards added after the first review moved the faults, and the second found as many.
+- **Cause:** each form is also an ordinary way to write a count, a day, a part's name or a measure, and only the sentence's meaning tells them apart.
+- **Rule:** Proposed: a check that blocks reads a new form only where it can't be anything else. What needs its context read is a warning.
 
-### 2026-12-28 A guard no test held
+### 2026-12-28 An exception got round by a respelling
 
-- **Symptom:** eight guards in the new readers could be taken out one at a time with the suite still green.
-- **Cause:** the look-alikes in the test passed for another reason, such as having no word of change beside them.
-- **Rule:** Proposed: a guard is kept only with a line that fails without it, shown by taking the guard out.
+- **Symptom:** a pattern for any percentage but one, `by (?!12\b)\d+\s?(?:%|percent)`, found "by 12%" itself.
+- **Cause:** the text was tried in other spellings, and in "12percent" the `\b` no longer held, so the exception didn't refuse.
+- **Rule:** Proposed: what a person's rule lets by is decided on the text as written, never on a copy.
 
 ### 2026-12-28 A mirror's stamp left behind
 
