@@ -552,6 +552,19 @@ class WordDrafts(Judged):
 
 
 class Claims(Judged):
+    def test_a_percentage_in_a_rule_is_found_however_the_draft_writes_it(self):
+        self.settings(r"""[assay]
+forbidden = ['margin of 35%']
+unsupported = ['uptime by 35%', 'cut cost by 12 percent']
+judgments = ['a poor 35%']""")
+        for written in ("35%", "35 percent", "35-percent", "35 per cent", "35 pct"):
+            with self.subTest(written):
+                self.draft(f"Raised uptime by {written} on it. We have not cut cost by 12%.\n\nA margin of {written}.\n\nThat was a poor {written} of it.\n")
+                self.assertEqual([(r.verdict, r.item) for r in self.results("claims")],
+                                 [("fail", f"Raised uptime by {written} on it."), ("pass", "cut cost by 12%")])
+                self.assertEqual([(r.line, r.verdict, r.item) for r in self.results("names")], [(3, "fail", f"margin of {written}")])
+                self.assertEqual([(r.line, r.verdict) for r in self.results("judgments")], [(5, "fail")])
+
     def test_an_unsupported_claim_fails_unless_the_sentence_denies_it(self):
         self.settings('[assay]\nunsupported = ["record year"]')
         self.draft("# Draft\n\nIt was a record year for the company.\nIt was not a record year.\n")

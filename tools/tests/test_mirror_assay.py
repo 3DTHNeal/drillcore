@@ -129,6 +129,42 @@ class Mirror(unittest.TestCase):
         self.assertIn("version 0.", stale.read_text(encoding="utf-8"))
         self.assertTrue(edited.read_text(encoding="utf-8").endswith("/* changed in Pyrite */\n"))
 
+    def test_a_change_to_the_assay_alone_reaches_both_stamps(self):
+        # The tool's own files are the same, but its stamp names the assay it goes with, which a test in Pyrite reads.
+        self.run_mirror()
+        for target, line in ((self.target, "sha256"), (self.whole, "assay")):  # As the last mirror left them, of an older assay.
+            older = "0" * 64
+            if line == "sha256":
+                (target / "links.py").write_text("# as it was\n", encoding="utf-8", newline="\n")
+                older = mirror_assay.digest(target)
+            stamp = target / mirror_assay.STAMP
+            text = stamp.read_text(encoding="utf-8")
+            stamp.write_text(text.replace(f"\n{line} {mirror_assay.digest(ASSAY.source)}", f"\n{line} {older}"), encoding="utf-8", newline="\n")
+        code, said = self.run_mirror("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(f"Pyrite's tools/{identity.SLUG} differs from this one.", said)
+        code, said = self.run_mirror()  # No --force: nobody edited either copy.
+        self.assertEqual(code, 0)
+        self.assertNotIn("already matches", said)
+        self.assertIn(f"\nassay {mirror_assay.digest(ASSAY.source)}\n", (self.whole / mirror_assay.STAMP).read_text(encoding="utf-8"))
+        self.assertEqual(self.run_mirror("--check")[0], 0)
+        # And with its own files alone out of step with nothing but that line.
+        stamp = self.whole / mirror_assay.STAMP
+        stamp.write_text(stamp.read_text(encoding="utf-8").replace("\nassay ", "\nassay 0"), encoding="utf-8", newline="\n")
+        code, said = self.run_mirror("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("Pyrite's tools/assay matches this one", said)
+        self.assertEqual(self.run_mirror()[0], 0)
+        self.assertEqual(self.run_mirror("--check")[0], 0)
+
+    def test_a_stamp_checked_out_with_other_line_endings_still_matches(self):
+        self.run_mirror()
+        for target in (self.target, self.whole):
+            stamp = target / mirror_assay.STAMP
+            stamp.write_bytes(stamp.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertEqual(self.run_mirror("--check")[0], 0)
+        self.assertIn("already matches", self.run_mirror()[1])
+
     def test_a_copy_never_mirrored_needs_force(self):
         shutil.copytree(DRILLCORE.source, self.whole, ignore=shutil.ignore_patterns("__pycache__"))
         code, said = self.run_mirror()
