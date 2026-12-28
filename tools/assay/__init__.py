@@ -13,7 +13,7 @@ that: nothing here may import from outside this package except a short list of s
 - `terms`: specialist terms the sources never use, and terms borrowed from a reference text that isn't evidence.
 - `names`: confidential names, blocked however they're split, joined, pluralized or respelled with digits.
 - `titles`: titles and credentials put together from real words, which no title of the evidence gives whole.
-- `claims`: unsupported claims, and when a sentence names one only to deny it.
+- `claims`: unsupported claims, however their percentages are written, and when a sentence names one only to deny it.
 - `links`: web addresses, domains and emails the sources don't write.
 - `binding`: each figure held to the facts a passage cites, read by their ids, rather than to any fact anywhere.
 - `seal`: hashes that tie a verdict to the exact text, sources and rules it judged, and to this version of the checker.
@@ -43,5 +43,5 @@ A tool builds its own gate from these, adding the rules particular to what it wr
 # reads a figure by what it says where it was read by its digits alone, or not at all: x8, 8-times, twentyfold, 7-figure,
 # 2/3 and ⅔, $3.000.000, 7_000, USD900K and 4O. Evidence holds one that it gives in any form, and works none out. One dot
 # before three digits, 7.000, is read both ways. "35-percent" is a percentage, and the ones of "weekly 1:1s" are no
-# figures.
+# figures. It adds `claims.mentions`, which finds a pattern with a percentage however the text or the pattern writes it.
 __version__ = "1.11.0"
