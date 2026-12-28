@@ -39,5 +39,9 @@ A tool builds its own gate from these, adding the rules particular to what it wr
 # whole units, and the measured policy does: 62 cents is $0.62, and evidence giving 30 cents supports $0.30. A figure in
 # cents is matched at that scale only, and never as one written in whole units: 62 cents is no $62 and no $620,000, nor
 # 620 of anything. A bare 62 may be in cents by a unit stated elsewhere, so it and 62 cents hold each other. It adds
-# `numbers.readings`, each way evidence may hold a figure, and `numbers.evidence_in`, evidence from quantities read.
-__version__ = "1.10.0"
+# `numbers.readings`, each way evidence may hold a figure, and `numbers.evidence_in`, evidence from quantities read. 1.11
+# reads a figure by what it says where it was read by its digits alone, or not at all: x8, 8-times, twentyfold, 7-figure,
+# 2/3 and ⅔, $3.000.000, 7_000, USD900K and 4O. Evidence holds one that it gives in any form, and works none out. One dot
+# before three digits, 7.000, is read both ways. "35-percent" is a percentage, and the ones of "weekly 1:1s" are no
+# figures.
+__version__ = "1.11.0"

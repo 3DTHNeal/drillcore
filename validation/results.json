@@ -1,7 +1,7 @@
 {
  "versions": {
   "tool": "0.1.0",
-  "assay": "1.10.0"
+  "assay": "1.11.0"
  },
  "corpus": {
   "cases": 5,
