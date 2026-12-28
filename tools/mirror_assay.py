@@ -120,6 +120,13 @@ def recorded(folder: Path) -> str | None:
     return found.group(1) if found else None
 
 
+def as_stamped(package: Package, folder: Path) -> bool:
+    """Whether the clone's mirror.txt is the one this package would get now, line for line. A package's own files may be the
+    same while the assay its stamp names isn't."""
+    path = folder / STAMP
+    return path.is_file() and path.read_text(encoding="utf-8") == stamp(package)
+
+
 def uncommitted() -> list[str]:
     """Changes to the mirrored packages here that aren't committed, as git status lists them."""
     done = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", *(f"tools/{p.name}" for p in PACKAGES)],
@@ -158,11 +165,11 @@ def main(argv: list[str] | None = None) -> int:
     for package in PACKAGES:
         target = clone / "tools" / package.name
         ours, theirs = digest(package.source), digest(target) if target.is_dir() else None
-        states.append((package, target, ours, theirs, recorded(target)))
+        states.append((package, target, theirs == ours and as_stamped(package, target), theirs, recorded(target)))
     if args.check:
         differ = False
-        for package, _target, ours, theirs, stamped in states:
-            if theirs == ours and stamped == ours:
+        for package, _target, matches, _theirs, _stamped in states:
+            if matches:
                 print(f"Pyrite's tools/{package.name} matches this one, version {version(package.source)}.")
             else:
                 differ = True
@@ -177,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         problems = []
         # Each copy is named by its place in the clone, as git names it there, so a message reads the same anywhere.
-        for package, _target, _ours, theirs, stamped in states:
+        for package, _target, _matches, theirs, stamped in states:
             if theirs is not None and stamped is None:
                 problems.append(f"Pyrite's tools/{package.name} has never been mirrored, so nothing says whether it was "
                                 f"changed in Pyrite. Compare it with tools/{package.name} here, then pass --force to "
@@ -189,8 +196,8 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(problems) + "\nNothing was mirrored.", file=sys.stderr)
             return 1
     copied = False
-    for package, target, ours, theirs, stamped in states:
-        if theirs == ours and stamped == ours:
+    for package, target, matches, _theirs, _stamped in states:
+        if matches:
             print(f"Pyrite's tools/{package.name} already matches this one, version {version(package.source)}.")
             continue
         mirror(package, target)

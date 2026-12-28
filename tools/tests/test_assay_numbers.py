@@ -731,6 +731,88 @@ LOOKALIKES = [
     "Ran the lab for three quarters.", "Cut the cost by a half.", "Three quarters of the fleet runs it.", "Nine-tenths of the fleet runs it.",
 ]
 
+# The digits of any figure below, each given for something else, so a line that blocks does so for what it says.
+DIGITS = f"{ELSEWHERE} Ran 5 bays, 6 docks, 11 pens, 12 cups, 16 pins, 64 keys, 11 mugs, 50 lamps, 90 cards, 250 jars, 3.25 lb, 1.25 lb."
+# A figure in ordinary wording that says a change, a share or an amount, and what it's read as.
+CLAIMED = [
+    ("Paid EUR3.000.000.", "3000000"), ("Saved EUR3.250.000 a year.", "3250000"), ("Saved USD3.000.000 a year.", "3000000"), ("Paid SEK3.000.000.", "3000000"),
+    ("Lost $-3.000.000 that year.", "3000000"), ("Closed a $3.000.000-plus deal.", "3000000"),
+    ("Raised usd900k.", "900000"), ("Raised SGD900K.", "900000"), ("Raised SEK900K.", "900000"), ("Raised NZD900K.", "900000"),
+    ("Reduced scrap by up to 2/3.", "2/3"), ("Reduced scrap by as much as 2/3.", "2/3"), ("Reduced scrap by ~2/3.", "2/3"), ("Reduced scrap by an average of 2/3.", "2/3"),
+    ("Reduced scrap by 2/3rds.", "2/3"), ("Cut the build time 2/3.", "2/3"), ("Cut the build time to 2/3.", "2/3"), ("Cut 2/3 off the build time.", "2/3"),
+    ("Reduced scrap ⅔.", "2/3"), ("Won 9/10 bids.", "9/10"), ("2/3 of last year's sales were mine.", "2/3"), ("2/3 of revenue growth came from it.", "2/3"),
+    ("Reduced average monthly manufacturing and rework scrap by 2/3.", "2/3"), ("Ran it in 2/3 the time.", "2/3"), ("Automated 2/3 of the tests.", "2/3"),
+    ("The suite covers 2/3 of the code.", "2/3"), ("Cut scrap by 2/3 across both plants.", "2/3"), ("Cut finished-goods scrap by 2/3.", "2/3"), ("Revenue was up by 2/3.", "2/3"),
+    ("Managed 7 figures in ad spend.", "7-figure"), ("Saved over 7 figures.", "7-figure"), ("Saved 7 figures in year one.", "7-figure"), ("Closed a mid-7-figure deal.", "7-figure"),
+    ("Closed a 7\u2011figure deal.", "7-figure"),
+    ("Achieved x8 throughput.", "8x"), ("Revenue x8 in two years.", "8x"), ("Grew revenue X8.", "8x"), ("Scaled users x64.", "64x"), ("Made the build x64 faster.", "64x"),
+    ("Grew the business 8 times over.", "8x"), ("Cut the build time 8 times over.", "8x"), ("Raised throughput to x8.", "8x"),
+    ("Made the build 4Ox faster.", "40x"), ("Made the build x1O faster.", "10x"), ("Cut the build time 1O-fold.", "10x"), ("Used ×1OO less power.", "100x"),
+    ("Cut the build time twenty-fold.", "20x"), ("Cut scrap by 2/3 (audited).", "2/3"), ("Scrap is down 2/3.", "2/3"), ("Scrap fell 2/3 in a year.", "2/3"),
+    ("Scrap dropped to 1/3.", "1/3"), ("On 9/10 of days it held.", "9/10"), ("Handles x8 the load.", "8x"), ("Made the build x3-x4 faster.", "3x"),
+    ("Made the build x3-x4 faster.", "4x"), ("Revenue up X8.", "8x"), ("Reduced the time to close by 2/3.", "2/3"), ("Improved on-time delivery by 2/3.", "2/3"), ("Rebuilt 2/3 of the stack.", "2/3"),
+    ("Sped up the build x8.", "8x"), ("Grew x3 in a year.", "3x"), ("Got a speedup of x8.", "8x"), ("Runs 8-times faster.", "8x"), ("Outdid the old line by ⅔.", "2/3"),
+    ("Raised usage to 4/5.", "4/5"), ("Reducing scrap by 2/3 was the first job.", "2/3"), ("Took revenue to 8 figures.", "8-figure"), ("Saved us 8 figures.", "8-figure"),
+    ("Saved the company 8 figures.", "8-figure"),
+]
+# A true line, and a source that gives the same figure in other words. The digits are somewhere too, so it's only judged by
+# what it says.
+HELD = [
+    ("Paid EUR9.000.", "Paid EUR9.000"), ("Paid USD1.250.", "Paid USD1.250"), ("Paid USD1.250.", "Paid $1,250"), ("Saved EUR3.250.000 a year.", "Saved €3.25M a year"),
+    ("Raised usd900k.", "Raised $900K"), ("Released 1.200.300.", "Released v1.200.300"),
+    *(("Cut scrap by 2/3.", known) for known in ("Reduced scrap two thirds", "Scrap fell two thirds in a year", "Scrap down two thirds", "Cut scrap by 2/3rds")),
+    *(("Cut scrap by 1/3.", known) for known in ("Reduced scrap a third", "Reduced scrap one third", "Scrap fell a third", "Scrap fell a third in a year")),
+    ("Took ½ the time.", "Took half the time"), ("1/2 of users stayed.", "Half of users stayed"), ("1/2 of users stayed.", "Half the users stayed"),
+    ("1/3 of users pay.", "A third of users pay"), ("Cut scrap by 1/3.", "Beat the scrap goal by a third"),
+    ("2/3 of the fleet runs it.", "Two of three robots run it"), ("2/3 of the fleet runs it.", "Two out of three robots run it"),
+    ("9/10 of tests pass.", "Nine of ten tests pass"), ("9/10 of tests pass.", "Nearly nine in ten tests pass"),
+    ("Made it x8 faster.", "Speedup: x8"), ("Made it x8 faster.", "A speedup of x8"), ("Made it x8 faster.", "The PCIe work gave x8"),
+    ("Made it x20 faster.", "Made it twenty times faster"), ("Cut it twentyfold.", "Cut it twenty times"), ("Cut it twenty-fold.", "Cut it 20x"), ("Cut it twenty-fivefold.", "Cut it 25x"),
+    *(("Closed a 7-figure deal.", known) for known in ("Closed a 2.4 million dollar deal", "Closed a 2M USD deal", "Closed a ¥2M deal", "Closed a 7-digit deal",
+                                                       "Closed a two million dollar deal", "Closed a 2.4-million-euro deal", "Closed a seven-digit deal")),
+]
+# A true line whose digits its source gives, for a measure, a numbered thing, a count, a day or a score: nothing in it says a
+# change, a share or an amount. By its digits it passes, as it did.
+TRUE = [
+    ("Moved the mount by 3/4 of an inch.", "0.75 inch"), ("Held gaps to under 1/2 millimeter.", "0.5 mm"), ("Held it to under 1/2 degree.", "0.5 degree"), ("Aligned it to about ½ pixel.", "0.5 pixel"),
+    ("Reduced the error by 1/4 LSB.", "0.25 LSB"), ("Cut the drift by 1/2 micron.", "0.5 micron"), ("Raised the rack by 3/4 yard.", "0.75 yard"), ("Cut the gap by 1/8 in on both sides.", "0.125 in"),
+    ("Raised the deck by 1/4 to 1/2 inch.", "a half inch"), ("Reduced play by 3/8 and 1/2 inch.", "inches"), ("Cut the runout by 1/2 mil.", "0.5 mil"), ("Lowered the seat by 3/4 of a turn.", "a turn"),
+    ("Configured layer 2/3 of the campus network.", "Layer 2 and layer 3"), ("Led wave 2/3 of the migration.", "Waves 2 and 3"), ("Supervised lines 2/3 as shift lead.", "Lines 2 and 3"),
+    ("Taught Physics 1/2 as an adjunct.", "Physics 1 and 2"), ("Moved ROS 1/2 as well.", "ROS 1 and 2"), ("Improved lane 2/3 throughput.", "Lanes 2 and 3"), ("Reduced scrap on line 2/3.", "Lines 2 and 3"),
+    ("Maintained building 2/3 of the campus.", "Buildings 2 and 3"), ("Improved Python 2/3 faster than planned.", "Python 2 and 3"),
+    ("Scaled training to x8 GPUs.", "8 GPUs"), ("Grew the node to x4 CPUs.", "4 CPUs"), ("Raised reliability with x2 redundant pumps.", "2 redundant pumps"), ("Improved bandwidth on x16 DRAM.", "x16 DRAM"),
+    ("Raised throughput on a PCIe x8 card.", "a PCIe x8 card"), ("Raised throughput over PCIe x8.", "PCIe x8"), ("Improved cooling on the H100 x8.", "8 H100s"), ("Improved speed on x64.", "64-bit"),
+    ("Grew the node to x4.", "4 CPUs"), ("Cut the rack to x2 sleds.", "2 sleds"), ("Raised yield on lots x2 and x3.", "Lots x2 and x3"),
+    ("Available by 1/5.", "January 5"), ("Can relocate by 2/3.", "February 3"), ("Cut scrap 10%. Available by 1/5.", "Cut scrap 10%, January 5"), ("Cut scrap 10% by 2/3.", "Cut scrap 10%, February 3"),
+    ("Grew the team to 12 by 2/3.", "12 people, February 3"), ("Cut the menu and shipped by 2/3.", "February 3"), ("Starting 3/4 the plant ran two shifts.", "March 4"),
+    ("Kept satisfaction of over 9/10.", "9.4 out of 10"), ("Raised satisfaction to 9/10.", "9 out of 10"), ("Raised the rating to over 4/5.", "4 of 5 stars"),
+    ("Drew 7 figures in the sales report.", "7 figures"), ("Made 7 figures in Illustrator.", "7 figures"), ("Improved 7 figures in the paper.", "7 figures"), ("Tested it 8 times over.", "8 tests"),
+    ("Cut over to the new system by 2/3.", "February 3"), ("Finish the scrap cut by 3/4.", "March 4"), ("The line was down 2/3 and 2/4.", "February 3 and 4"), ("Improve onboarding by 3/4, then hire.", "March 4"),
+    ("Cut 14 days of lead time by 5/6.", "14 days, May 6. Ran 14 jigs"), ("Raised funds x2 for the shelter.", "2 drives"),
+    ("Cut scrap. Available by 1/5.", "January 5"), ("Cut scrap last year. In town by 1/5.", "January 5"), ("Improved bandwidth on x16.", "x16"), ("Raised yield on lots x8 and x9.", "Lots 8 and 9"), ("Charted 7 figures in revenue.", "7 figures"),
+    ("Made layer 2/3 faster.", "Layers 2 and 3"), ("Shipped HTTP 1/2 faster than planned.", "HTTP 1 and 2"), ("Raised ratings for speed 4/5.", "4 of 5"),
+    ("The score for efficiency dropped to 4/5.", "4 of 5"), ("Boosted X5 sales in two regions.", "the X5"),
+    ("Lifted x3 weekly.", "3 a week"), ("Improved x64 in the compiler.", "64-bit"), ("Improved handling in crypto\\x509.", "509 keys"), ("Lifted X5 in two regions.", "the X5"), ("Raised the bench 3/4 of a foot.", "0.75 foot"), ("Reduced backlash by 1/2 of a tooth.", "0.5 tooth"),
+    ("Fitted x2 lifts.", "2 lifts"), ("Ran it x3 the same week.", "3 runs"), ("Fixed the X5 faster than planned.", "the X5"),
+]
+# Words that give no share, multiple or sum, though they hold the same ones as a source that does.
+GIVES_NONE = [
+    ("Cut scrap by 1/2.", ("Done in half an hour", "Started in half days", "Left by half past nine", "Worked half the day", "Scored in the first half of the game")),
+    ("Cut scrap by 1/4.", ("Done by a quarter past nine", "Rose for a quarter", "Closed a quarter early", "Ran it over a quarter")),
+    ("9/10 of tests pass.", ("Ran it nearly nine in ten days",)),
+    ("Cut scrap by 3/4.", ("Beat plan by three quarters running", "Grew three quarters in a row")),
+    ("Cut scrap by 1/3.", ("Reduced a third vendor's scrap", "Improved it a third time", "One of three founders", "Moved it by a third of an inch")),
+    ("Cut scrap by 2/3.", ("Moved it two thirds of a mile", "Won two of three-day events", "8 of 12")),
+    ("Made it x8 faster.", ("Fitted a PCIe x8 card", "Bought x8 GPUs", "Bought x8 monitors", "PCIe x8", "Fitted an x8 slot")),
+    ("Closed a 7-figure deal.", ("Set a 7-digit code", "Moved 2 million pounds of steel", "Served 2 million users")),
+]
+
+
+def written(line: str) -> list[str]:
+    """A line as it's given, as a check reads it, and as an item of a list with another before it."""
+    read = assay_text.matchable(line)
+    return list(dict.fromkeys((line, read, f"- {read}", f"Built the lab\n- {read}\n- Kept it running", f"He said it. {read}")))
+
 
 class FormsReadPast(unittest.TestCase):
     """A figure is judged by what it says however it's written: by the digits in it, or not at all, a made-up one passed."""
@@ -741,7 +823,7 @@ class FormsReadPast(unittest.TestCase):
 
     def test_one_no_source_gives_is_blocked_though_its_digits_are_somewhere(self):
         for line, kind, value, _given in FORMS:
-            for body in dict.fromkeys((line, assay_text.matchable(line))):
+            for body in written(line):
                 with self.subTest(body):
                     self.assertIn((kind, value), self.found(body, ELSEWHERE))
                     self.assertTrue(numbers.number_errors("Draft", body, ELSEWHERE, "there"))
@@ -753,6 +835,43 @@ class FormsReadPast(unittest.TestCase):
                     with self.subTest(body, known=held):
                         # Any other number of the line is held, so only its figure is judged.
                         self.assertEqual(self.found(body, f"{held}. Two regions, twenty steps, 8 ways."), [])
+
+    def test_one_in_ordinary_wording_is_blocked_though_its_digits_are_somewhere(self):
+        for line, value in CLAIMED:
+            for body in written(line):
+                with self.subTest(body):
+                    self.assertIn(value, [f.value for f in numbers.number_findings(body, DIGITS)])
+
+    def test_every_line_is_held_by_itself(self):
+        lines = [line for table in (FORMS, CLAIMED, HELD, TRUE) for line, *_ in table]
+        codes = ("USD", "EUR", "GBP", "JPY", "SEK", "NZD", "CAD", "usd", "EUR ", "$", "€", "¥")
+        lines += [f"Paid {code}{amount} there." for code in codes for amount in ("3.000.000", "9.000", "1.250", "900K", "2.4m", "3,000,000", "1O,OOO", "12_500")]
+        for line in [*lines, *LOOKALIKES, "Made it 1O-fold.", "Made it 4O.5x.", "Made it ×1OO less.", "Made it x1O faster.", "Raised usd900k by 2/3rds.", "Paid USD 7_000 mm."]:
+            for body in written(line):
+                with self.subTest(body):
+                    self.assertEqual(self.found(body, body), [])
+
+    def test_a_source_that_plainly_gives_it_holds_it(self):
+        for line, known in HELD:
+            for body, held in ((line, known), (assay_text.matchable(line), assay_text.matchable(known))):
+                with self.subTest(body, known=held):
+                    self.assertEqual(self.found(body, f"{held}. {DIGITS}"), [])
+                    if not re.search(r"\D\d\.\d{3}\.$", body):  # EUR9.000 is a 9 too, which is there.
+                        self.assertTrue(self.found(body, DIGITS))
+
+    def test_words_that_say_something_else_hold_none(self):
+        for line, sources in GIVES_NONE:
+            for known in sources:
+                with self.subTest(line, known=known):
+                    self.assertTrue(self.found(line, f"{known}. {DIGITS}"))
+
+    def test_a_true_line_that_says_no_change_share_or_amount_is_read_by_its_digits(self):
+        plain = dataclasses.replace(EXACT, forms=False)
+        for line, known in TRUE:
+            for body in written(line):
+                with self.subTest(body):
+                    self.assertEqual(self.found(body, f"{known}. {DIGITS}"), [])
+                    self.assertEqual(numbers.quantities(body), numbers.quantities(body, plain))
 
     def test_a_policy_with_kinds_set_aside_reads_them_the_same(self):
         policy = Policy(set_aside=("year", "date", "day"))
@@ -778,7 +897,7 @@ class FormsReadPast(unittest.TestCase):
     def test_the_same_shapes_saying_something_else_are_read_as_they_were(self):
         plain = dataclasses.replace(EXACT, forms=False)
         for line in LOOKALIKES:
-            for body in dict.fromkeys((line, assay_text.matchable(line))):
+            for body in written(line):
                 with self.subTest(body):
                     # But for the other reading of a dot before three digits, which only another number can hold.
                     self.assertEqual([dataclasses.replace(q, also=()) for q in numbers.quantities(body)], numbers.quantities(body, plain))
@@ -792,7 +911,8 @@ class FormsReadPast(unittest.TestCase):
                 self.assertEqual(self.found(body, "It came to 7 mm."), [])
         self.assertEqual(self.found("Measured 0.125 mm.", "Shipped 125 units."), [("number", "0.125")])
         # What a source writes with a dot is its decimal, so it holds no 7,000.
-        self.assertEqual(self.found("Ran it for 7,000 hours.", "Milled to 7.000 mm."), [("number", "7000")])
+        for body in ("Ran it for 7,000 hours.", "Ran it for 7_000 hours."):
+            self.assertEqual(self.found(body, "Milled to 7.000 mm."), [("number", "7000")])
 
     def test_a_share_is_held_by_the_percentage_it_rounds_to_and_no_other(self):
         self.assertEqual(self.found("Cut it by ¾.", "Cut it 75.0%"), [])
